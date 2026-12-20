@@ -7,6 +7,8 @@ final class LaserView: UIView {
 
     private var trails: [Trail] = []
     private var current: Trail?
+    /// Holds every line, so they fade as one picture rather than glow and core each on their own.
+    private let lines = CALayer()
     private let dot = CALayer()
     private var fadeTask: Task<Void, Never>?
 
@@ -15,6 +17,7 @@ final class LaserView: UIView {
         isUserInteractionEnabled = false
         layer.anchorPoint = .zero
         layer.zPosition = 40
+        layer.addSublayer(lines)
         dot.isHidden = true
         dot.zPosition = 1
         dot.borderColor = UIColor.white.cgColor
@@ -32,7 +35,8 @@ final class LaserView: UIView {
         fadeTask?.cancel()
         quietly {
             // Anything not yet gone comes back, so a circle and the arrow to it are seen together.
-            for trail in trails { [trail.glow, trail.core].forEach { $0.removeAllAnimations(); $0.opacity = 1 } }
+            lines.removeAnimation(forKey: "fade")
+            lines.opacity = 1
             var trail = current ?? begin(at: points[0], color: color, zoom: zoom)
             for point in points {
                 // Through the middle of each step, with the point itself as the bend, which rounds off the joins.
@@ -58,7 +62,7 @@ final class LaserView: UIView {
             line.lineJoin = .round
             line.strokeColor = color.cgColor
             line.lineWidth = width / zoom
-            layer.addSublayer(line)
+            lines.addSublayer(line)
         }
         trail.glow.shadowColor = color.cgColor
         trail.glow.shadowOpacity = 0.9
@@ -95,7 +99,7 @@ final class LaserView: UIView {
         fadeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self else { return }
-            for trail in self.trails { [trail.glow, trail.core].forEach(Self.fade) }
+            self.fade()
             try? await Task.sleep(for: .seconds(Self.fading))
             if !Task.isCancelled { self.clear() }
         }
@@ -104,20 +108,29 @@ final class LaserView: UIView {
     func clear() {
         fadeTask?.cancel()
         current = nil
-        dot.isHidden = true
-        for trail in trails { [trail.glow, trail.core].forEach { $0.removeFromSuperlayer() } }
+        quietly {
+            dot.isHidden = true
+            for trail in trails { [trail.glow, trail.core].forEach { $0.removeFromSuperlayer() } }
+            lines.removeAnimation(forKey: "fade")
+            lines.opacity = 1
+        }
         trails = []
     }
 
-    private static let fading = 0.6
+    private static let fading = 0.5
 
-    private static func fade(_ line: CAShapeLayer) {
+    /// One smooth fade. Setting the opacity quietly matters: otherwise Core Animation adds its own quicker fade, which
+    /// ends first and lets this one show through again at nearly full strength.
+    private func fade() {
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1
-        fade.duration = fading
-        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        line.add(fade, forKey: "fade")
-        line.opacity = 0
+        fade.fromValue = lines.presentation()?.opacity ?? 1
+        fade.toValue = 0
+        fade.duration = Self.fading
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        quietly {
+            lines.opacity = 0
+            lines.add(fade, forKey: "fade")
+        }
     }
 
     private func quietly(_ change: () -> Void) {

@@ -71,61 +71,6 @@ struct FingerTapTests {
     }
 }
 
-@MainActor struct SteadierTests {
-    private func stroke(_ points: [CGPoint]) -> PKStroke {
-        PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points.enumerated().map { index, point in
-            PKStrokePoint(location: point, timeOffset: Double(index) * 0.01, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1.5)
-        }, creationDate: Date(timeIntervalSinceReferenceDate: 1000)))
-    }
-
-    private func drift(_ stroke: PKStroke, from ideal: (CGPoint) -> CGFloat) -> CGFloat {
-        let off = stroke.path.interpolatedPoints(by: .distance(2)).map { ideal($0.location) }
-        return (off.map { $0 * $0 }.reduce(0, +) / CGFloat(off.count)).squareRoot()
-    }
-
-    @Test func eachLevelIsCalmerThanTheLast() throws {
-        let shaky = stroke((0...120).map { CGPoint(x: CGFloat($0) * 3, y: 100 + sin(CGFloat($0) * 0.43) * 1.4 + sin(CGFloat($0) * 0.9)) })
-        let drifts = [shaky] + [Stabilisation.light, .medium, .strong].compactMap { Steadier.steadied(shaky, $0, zoom: 1) }
-        let off = drifts.map { drift($0) { abs($0.y - 100) } }
-        #expect(off.count == 4)
-        #expect(off[0] > off[1] && off[1] > off[2] && off[2] > off[3], "\(off)")
-        #expect(off[3] < off[0] * 0.2, "\(off)")
-        #expect(Steadier.steadied(shaky, .off, zoom: 1) == nil)
-    }
-
-    @Test func aShakyCircleComesOutRound() throws {
-        let shaky = stroke((0...160).map { step -> CGPoint in
-            let angle = CGFloat(step) * 0.039, radius = 60 + sin(CGFloat(step) * 0.8) * 1.5
-            return CGPoint(x: 100 + cos(angle) * radius, y: 100 + sin(angle) * radius)
-        })
-        func off(_ point: CGPoint) -> CGFloat { abs(point.distance(to: CGPoint(x: 100, y: 100)) - 60) }
-        let steady = try #require(Steadier.steadied(shaky, .strong, zoom: 1))
-        #expect(drift(steady, from: off) < drift(shaky, from: off) * 0.35)
-    }
-
-    /// Humps the size of a joined-up "mmmm" must still be humps.
-    @Test func smallLettersKeepTheirShape() throws {
-        let letters = stroke((0...200).map { CGPoint(x: CGFloat($0) * 1.2, y: 100 - abs(sin(CGFloat($0) * 0.13)) * 14) })
-        let steady = try #require(Steadier.steadied(letters, .strong, zoom: 1)), box = steady.path.interpolatedPoints(by: .distance(1)).map(\.location)
-        let middle = box.filter { (100...140).contains($0.x) }.map(\.y)
-        #expect(try #require(middle.max()) - (try #require(middle.min())) > 10)
-    }
-
-    /// Undo and shapes both find strokes by these.
-    @Test func itIsStillTheSameStroke() throws {
-        let rough = stroke((0...60).map { CGPoint(x: CGFloat($0) * 4, y: 100 + sin(CGFloat($0)) * 1.5) })
-        let steady = try #require(Steadier.steadied(rough, .medium, zoom: 1))
-        #expect(steady.path.creationDate == rough.path.creationDate)
-        let first = try #require(rough.path.first).location, start = try #require(steady.path.first).location
-        #expect(first.distance(to: start) < 4)
-
-        let change = try #require(InkChange(from: [], to: [rough])), became = [rough.signature: steady]
-        #expect(change.undone(in: [steady], steadied: became).isEmpty)
-        let rubbedOut = try #require(InkChange(from: [rough], to: []))
-        #expect(rubbedOut.undone(in: [], steadied: became).map(\.signature) == [steady.signature])
-    }
-}
-
 @MainActor struct PaperSpacingTests {
     private func defaults() -> UserDefaults { UserDefaults(suiteName: UUID().uuidString)! }
     private func root() -> URL { URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory) }

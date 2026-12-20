@@ -89,13 +89,6 @@ struct ToolPalette: View {
             }
             if tool == .pen || tool == .highlighter {
                 Divider()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Stabilisation")
-                    Picker("Stabilisation", selection: $tools.stabilisation) { ForEach(Stabilisation.allCases, id: \.self) { Text($0.label) } }
-                        .pickerStyle(.segmented)
-                    note("Smooths shaky lines just after you lift.")
-                }
-                Divider()
                 Toggle("Hold to neaten shapes", isOn: $tools.neatShapes)
                 note("Draw a shape, then keep still before lifting.")
             }

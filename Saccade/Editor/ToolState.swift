@@ -57,9 +57,6 @@ final class ToolState {
     /// Draw a rough shape and hold still to make it neat.
     var neatShapes: Bool { didSet { defaults.set(neatShapes, forKey: "neatShapes") } }
 
-    /// Calms shaky strokes as they're finished.
-    var stabilisation: Stabilisation { didSet { defaults.set(stabilisation.rawValue, forKey: "stabilisation") } }
-
     var laserColor: String { didSet { defaults.set(laserColor, forKey: "laserColor") } }
     /// How long what it drew stays, in seconds.
     var laserTime: Double { didSet { defaults.set(laserTime, forKey: "laserTime") } }
@@ -90,7 +87,6 @@ final class ToolState {
         eraserWidth = d.double(forKey: "eraserWidth")
         fingerDraws = d.bool(forKey: "fingerDraws")
         neatShapes = d.bool(forKey: "neatShapes")
-        stabilisation = d.string(forKey: "stabilisation").flatMap(Stabilisation.init) ?? .off
         laserColor = d.string(forKey: "laserColor") ?? Self.laserColors[0]
         laserTime = d.double(forKey: "laserTime")
     }

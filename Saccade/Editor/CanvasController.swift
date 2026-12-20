@@ -33,10 +33,6 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     /// Where the eraser has been since ink was last recorded.
     private var eraserPasses: [NeatCut.Pass] = []
     private var eraserTask: Task<Void, Never>?
-    /// Strokes to steady at the next pause, by signature, and what earlier ones became.
-    private var unsteady: Set<Int> = []
-    private var steadied: [Int: PKStroke] = [:]
-    private var steadyTask: Task<Void, Never>?
     private var loadingInk = false
     private var usingTool = false
     private var inkReloadPending = false
@@ -169,7 +165,6 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     private func applyTool() {
         finishErasing()
-        finishSteadying()
         let tool = tools.pencilKitTool
         let fingerDraws = EditorModel.isMac || tools.fingerDraws
         // Picking up a pen puts down the photo or text box; a pen already in hand waits until that's done.
@@ -545,7 +540,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     private func inkChanged() {
         guard !eraserPasses.isEmpty else {
-            if let change = recordInk(), change.old.isEmpty, canvas.tool is PKInkingTool { steady(change.new) }
+            recordInk()
             return
         }
         // Wait for a pause: the ink may need swapping, and PencilKit drops a touch that lands in the middle of that.
@@ -570,41 +565,6 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     func finishInk() {
         finishErasing()
         if !usingTool, !loadingInk, !shapes.isBusy { recordInk() }
-        finishSteadying()
-    }
-
-    /// Steadies new strokes at the next pause. Like erasing, it can't happen while the pen may be about to come down.
-    private func steady(_ strokes: [PKStroke]) {
-        guard tools.stabilisation != .off else { return }
-        unsteady.formUnion(strokes.map(\.signature))
-        steadyTask?.cancel()
-        steadyTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            if !Task.isCancelled { self?.finishSteadying() }
-        }
-    }
-
-    private func finishSteadying() {
-        guard !unsteady.isEmpty, !usingTool, !loadingInk, !shapes.isBusy else { return }
-        steadyTask?.cancel()
-        var strokes = canvas.drawing.strokes, changed: [Int: Int] = [:]
-        // New strokes are at the end, so this stops long before it has looked through a full notebook.
-        for index in strokes.indices.reversed() {
-            guard !unsteady.isEmpty else { break }
-            let signature = strokes[index].signature
-            guard unsteady.remove(signature) != nil,
-                  let better = Steadier.steadied(strokes[index], tools.stabilisation, zoom: canvas.zoomScale) else { continue }
-            strokes[index] = better
-            changed[index] = signature
-        }
-        unsteady = []
-        guard !changed.isEmpty else { return }
-        loadingInk = true
-        canvas.drawing = PKDrawing(strokes: strokes)
-        loadingInk = false
-        // Not a step of its own: undoing the stroke takes back the steadied one.
-        recordedInk = canvas.drawing.strokes
-        for (index, signature) in changed { steadied[signature] = recordedInk[index] }
     }
 
     /// Makes whatever has happened to the ink since the last step one step to undo.
@@ -628,7 +588,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         recordedInk = strokes
         doc.undoManager.beginUndoGrouping()
         doc.undoManager.registerUndo(withTarget: self) { controller in
-            MainActor.assumeIsolated { controller.setInk(change.undone(in: controller.canvas.drawing.strokes, steadied: controller.steadied), saves: true) }
+            MainActor.assumeIsolated { controller.setInk(change.undone(in: controller.canvas.drawing.strokes), saves: true) }
         }
         if erased { keepText(from: before, to: strokes) }
         doc.undoManager.endUndoGrouping()
@@ -648,7 +608,6 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     /// Hands changed ink to the document, page by page.
     func commitInk() {
         finishErasing()
-        finishSteadying()
         inkTask?.cancel()
         guard isViewLoaded, !loadingInk, !shapes.isBusy else { return }
         if !isBoard, !usingTool {
@@ -684,7 +643,6 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         usingTool = true
-        steadyTask?.cancel()
         inkBeforeErasing = tools.eraserIsBorrowed ? Self.signature(canvas.drawing.strokes) : nil
     }
 

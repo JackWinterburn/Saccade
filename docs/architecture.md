@@ -42,7 +42,6 @@ One `PKCanvasView` spans the whole document, so a stroke, lasso or scroll can cr
 - **Undo.** PencilKit's own undo steps stop working once the app puts ink on the canvas itself. `InkCanvas` hides the undo manager from PencilKit, and `InkChange` records each change as the run of strokes that differs.
 - **PencilKit's tap menu.** It takes the keyboard from a new text box, so the app's own tap goes first everywhere except the lasso on empty paper.
 - **Tap to undo.** UIKit's tap recogniser counts a resting palm as another finger, so it misses most taps made straight after writing. `FingerTaps` instead follows each touch from `TouchWatcher`. One counts if it lands with the Pencil off the page, is no bigger than a fingertip, and is brief and still. If something else is down, it waits 0.6 seconds to see whether that was a hand.
-- **Stabilisation.** PencilKit has no setting for it and won't let a live stroke be changed, so `Steadier` replaces the stroke once it ends. Each point moves to a weighted curve through its neighbours, as many as that curve can pass through without straying, so long lines are calmed and letters aren't flattened. The swap isn't an undo step: `InkChange` is told what each stroke became.
 - **Laser pointer.** `LaserView` is layers above the canvas. It never touches the note.
 - **Keyboard.** The canvas works out for itself how far to scroll for a text box or shape. `scrollRectToVisible` ignores the negative inset that hides the spare page.
 - **Palm rejection.** `ToolState.fingerDraws` sets PencilKit's drawing policy. It turns itself off the first time an Apple Pencil touches the page.
@@ -121,6 +120,5 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - A shape belongs to one page, so shapes on different pages can't be joined.
 - Password-protected PDFs have to be unlocked before importing.
 - Photos are limited to 10 MB each (`PhotoLimit.bytes`).
-- Stabilised lines settle just after the Pencil lifts, not while drawing.
 - Fills and words in shapes are always beneath the ink, so a shape can't cover handwriting.
 - Adding or deleting a page from a menu clears the undo history, because ink undo steps refer to positions on the old layout.

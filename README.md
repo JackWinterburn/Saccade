@@ -138,8 +138,6 @@ Double-tap or squeeze the Pencil to borrow the eraser. It changes back to your l
 
 Fingers draw until a Pencil first touches the page. From then on only the Pencil draws, and fingers scroll and zoom. Change this with **Draw with finger** in the pen settings.
 
-**Stabilisation** is there too, for the pen and highlighter. It has three strengths, and is off to begin with. Lines are smoothed just after you lift the Pencil, not while you draw, because PencilKit gives apps no way to change a line in progress. Corners and small letters are left nearly alone.
-
 ## Laser pointer
 
 Draw with it to point something out. Lines stay while you keep going, then fade after 1, 2 or 4 seconds. Nothing is added to the note. Tap the tool again for its colour and timing.
