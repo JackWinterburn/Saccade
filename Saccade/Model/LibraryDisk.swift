@@ -298,6 +298,7 @@ enum Merge {
         var result = a
         result.items += b.items.filter { item in !a.items.contains { $0.id == item.id } }
         result.marks += b.marks.filter { mark in !a.marks.contains { $0.id == mark.id } }
+        result.shapes += b.shapes.filter { shape in !a.shapes.contains { $0.id == shape.id } }
         return result
     }
 

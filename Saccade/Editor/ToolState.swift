@@ -54,6 +54,9 @@ final class ToolState {
     /// Off means only Apple Pencil draws, so a resting palm or a scrolling finger never leaves a mark.
     var fingerDraws: Bool { didSet { defaults.set(fingerDraws, forKey: "fingerDraws") } }
 
+    /// Draw a rough shape and hold still to make it neat.
+    var neatShapes: Bool { didSet { defaults.set(neatShapes, forKey: "neatShapes") } }
+
     /// The eraser was picked up with the Pencil itself, so it goes back once it has rubbed something out.
     @ObservationIgnored private(set) var eraserIsBorrowed = false
     @ObservationIgnored private var previous: Tool = .pen
@@ -66,7 +69,7 @@ final class ToolState {
 
     init() {
         let d = UserDefaults.standard
-        d.register(defaults: ["penWidth": 2.5, "highlighterWidth": 24.0, "eraserWidth": 18.0, "erasesWholeStrokes": false, "fingerDraws": true])
+        d.register(defaults: ["penWidth": 2.5, "highlighterWidth": 24.0, "eraserWidth": 18.0, "erasesWholeStrokes": false, "fingerDraws": true, "neatShapes": true])
         tool = d.string(forKey: "tool").flatMap(Tool.init) ?? .pen
         penStyle = d.string(forKey: "penStyle").flatMap(PenStyle.init) ?? .pen
         penColor = d.string(forKey: "penColor") ?? Self.penColors[0]
@@ -76,6 +79,7 @@ final class ToolState {
         erasesWholeStrokes = d.bool(forKey: "erasesWholeStrokes")
         eraserWidth = d.double(forKey: "eraserWidth")
         fingerDraws = d.bool(forKey: "fingerDraws")
+        neatShapes = d.bool(forKey: "neatShapes")
     }
 
     /// The first time a Pencil touches the screen, stop fingers drawing. The user can turn it back on.

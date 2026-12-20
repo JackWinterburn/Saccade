@@ -180,10 +180,12 @@ struct EditorView: View {
         let stacked = sizeClass != .regular
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
-            if model.canRead, model.editingItem == nil { ReadButton(model: model) }
+            if model.canRead, model.editingItem == nil, model.shapes == nil { ReadButton(model: model) }
             Group {
                 if let item = model.editingItem {
                     ItemBar(model: model, item: item)
+                } else if let shapes = model.shapes {
+                    ShapeBar(model: model, shapes: shapes)
                 } else if let mark = model.activeMark {
                     MarkBar(model: model, reference: mark)
                 } else if model.selection != nil {
@@ -308,6 +310,40 @@ private struct ItemBar: View {
         }
         .padding(4)
         .floatingBar()
+    }
+}
+
+private struct ShapeBar: View {
+    let model: EditorModel
+    let shapes: ShapeSelection
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if shapes.count > 1 { labelled("Separate", "square.on.square.dashed") { model.canvas?.separateShapes() } }
+            if shapes.canJoin { labelled("Join", "link") { model.canvas?.joinShapes() } }
+            BarButton("Duplicate", "plus.square.on.square") { model.canvas?.duplicateShapes() }
+            BarButton("Delete", "trash") { model.canvas?.deleteShapes() }
+            Button { model.canvas?.endEditing() } label: {
+                Text("Done").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent).padding(.horizontal, 14).frame(height: 40).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(4)
+        .floatingBar()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(shapes.name) selected")
+    }
+
+    private func labelled(_ title: LocalizedStringKey, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 10)
+                .frame(height: 40)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 

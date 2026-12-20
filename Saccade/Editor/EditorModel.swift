@@ -27,6 +27,7 @@ final class EditorModel {
     var selection: TextSelection?
     var activeMark: MarkReference?
     var editingItem: Item?
+    var shapes: ShapeSelection?
     /// The highlight whose note is being written.
     var noteEditor: MarkReference?
     var errorMessage: String?
@@ -308,12 +309,14 @@ final class EditorModel {
 
     // MARK: Undo
 
-    func undo(showing: Bool = false) { replay(showing, "Undo", "arrow.uturn.backward", doc.undoManager.canUndo, doc.undoManager.undo) }
-    func redo(showing: Bool = false) { replay(showing, "Redo", "arrow.uturn.forward", doc.undoManager.canRedo, doc.undoManager.redo) }
+    func undo(showing: Bool = false) { replay(showing, "Undo", "arrow.uturn.backward", \.canUndo, doc.undoManager.undo) }
+    func redo(showing: Bool = false) { replay(showing, "Redo", "arrow.uturn.forward", \.canRedo, doc.undoManager.redo) }
 
-    private func replay(_ showing: Bool, _ name: LocalizedStringKey, _ symbol: String, _ possible: Bool, _ action: () -> Void) {
+    private func replay(_ showing: Bool, _ name: LocalizedStringKey, _ symbol: String, _ check: KeyPath<UndoManager, Bool>, _ action: () -> Void) {
+        canvas?.finishErasing()
         // Puts down a photo or text box first, so its frame can't be left behind by the change.
         canvas?.endEditing()
+        let possible = doc.undoManager[keyPath: check]
         if possible { action() }
         guard showing else { return }
         let notice = Notice(text: possible ? name : "Nothing to \(symbol.hasSuffix("backward") ? "undo" : "redo")", symbol: symbol)

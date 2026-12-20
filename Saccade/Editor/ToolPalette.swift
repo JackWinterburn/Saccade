@@ -70,6 +70,13 @@ struct ToolPalette: View {
                     LabeledContent("Width") { Slider(value: $tools.eraserWidth, in: ToolState.eraserWidths).frame(width: 200) }
                 }
             }
+            if tool != .eraser {
+                Divider()
+                Toggle("Hold to neaten shapes", isOn: $tools.neatShapes)
+                Text("Draw a shape, then keep still before lifting.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.quiet)
+            }
             if !EditorModel.isMac {
                 Divider()
                 Toggle("Draw with finger", isOn: $tools.fingerDraws)

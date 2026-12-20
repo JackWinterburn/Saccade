@@ -22,7 +22,12 @@ final class ItemEditor: UIView, UITextViewDelegate {
 
     static let reach: CGFloat = 22
 
-    init(item: Item, page: Page, zoom: CGFloat, photoURL: @escaping (String) -> URL) {
+    private let undo: UndoManager
+    /// The canvas around it has none to offer.
+    override var undoManager: UndoManager? { undo }
+
+    init(undo: UndoManager, item: Item, page: Page, zoom: CGFloat, photoURL: @escaping (String) -> URL) {
+        self.undo = undo
         self.item = item
         pageID = page.id
         pageSize = page.size

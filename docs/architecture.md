@@ -33,8 +33,24 @@ One `PKCanvasView` spans the whole document, so a stroke, lasso or scroll can cr
 - **Editing a photo or text box.** `ItemEditor` lifts the item above the ink while it is selected, then puts it back.
 - **Eraser ring.** `EraserRing` follows the touch or pointer. `PKEraserTool(.bitmap)` changes width with speed, which no ring could show, so the eraser is `.fixedWidthBitmap`. PencilKit measures that width on screen, not on the page. The whole-stroke eraser has no public size; its 10-point reach was measured.
 - **Borrowed eraser.** An eraser chosen with the Pencil goes back when a stroke ends and the ink has changed. `TouchWatcher` reports touches without taking part in recognition.
+- **Cutting neat lines.** PencilKit erases by masking, and on perfectly straight strokes its masks leave sides that fade away. `NeatCut` replaces those with shorter strokes. It waits for a quarter-second pause, because PencilKit drops a touch that lands while its ink is being swapped.
+- **Undo.** PencilKit's own undo steps stop working once the app puts ink on the canvas itself. `InkCanvas` hides the undo manager from PencilKit, and `InkChange` records each change as the run of strokes that differs.
+- **PencilKit's tap menu.** It takes the keyboard from a new text box, so the app's own tap goes first everywhere except the lasso on empty paper.
 - **Tap to undo.** Two-finger taps are ignored for 0.7 seconds after the Pencil was last down, because a resting hand can look like one.
 - **Palm rejection.** `ToolState.fingerDraws` sets PencilKit's drawing policy. It turns itself off the first time an Apple Pencil touches the page.
+
+## Shapes
+
+A shape is an ordinary PencilKit stroke, so the lasso, eraser, export and older versions all treat it as ink. Beside it, the page's JSON holds a `Shape`: its geometry, its group, and the stroke's creation date in milliseconds, which is how the two find each other.
+
+- **Recognising.** `ShapeController` watches the touch. After 450 ms within 5 points it passes the path to `ShapeRecognizer`, which has no state and no UIKit. It prefers to find nothing over finding the wrong thing, because handwriting often pauses.
+- **Holding on.** PencilKit's live stroke is cancelled and `ShapePreview` draws the neat one until the touch lifts.
+- **Weight.** PencilKit's point sizes don't match its tool widths. `PenMemory` copies the weight of the last real stroke from the same pen, and measured factors stand in until there is one.
+- **Moving.** Geometry is kept in the stroke's own coordinates. When the lasso moves a stroke it changes only the transform, so the record needs no update.
+- **Snapping.** `ShapeSnap.fit` slides one corner onto an anchor, then turns and stretches the shape slightly if a second corner can reach one too. That is how a roof lands on both corners of a house.
+- **Joining.** Shapes are joined if they share a group *and* still touch. A piece carried off with the lasso has therefore left, with nothing to clean up.
+- **Reshaping.** `ShapeSnap.reshape` moves one handle and brings attached ends along. A handle that snaps goes exactly to the anchor, even if a square ends up slightly off square.
+- **Erasing.** A partly erased shape is plain ink. Its record stays while the note is open, so undo can bring the shape back, and is dropped the next time the note opens if it is more than a day old.
 
 ## Speed reading
 
@@ -62,7 +78,7 @@ A library is a folder, with one folder per note and one file per library folder:
     note.json             title, kind, page list, folder
     source.pdf            the imported PDF, never modified
     reading.json          speed-reading position
-    pages/<page id>.json  photos, text boxes, highlights
+    pages/<page id>.json  photos, text boxes, highlights, shapes
     ink/<page id>.ink     PencilKit drawing
     photos/<file>
 ```
@@ -78,13 +94,15 @@ Imported PDFs are never changed. `Exporter` draws a flattened copy when you expo
 Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choose, and iCloud Drive moves the files.
 
 - **Safe access.** `LibraryDisk` makes its reads and writes of note files through `NSFileCoordinator`. `LibraryPresenter` hears about outside changes, and the open note reloads any page it has no unsaved edits on.
-- **Conflicts.** When iCloud reports two versions of a file, `Merge` combines them: strokes by creation date, items and highlights by id, and page lists by keeping every page. Because it is a union, something erased on one device can come back if the same page was edited on another while offline. That is deliberate: it never loses work.
+- **Conflicts.** When iCloud reports two versions of a file, `Merge` combines them: strokes by creation date, items, highlights and shapes by id, and page lists by keeping every page. Because it is a union, something erased on one device can come back if the same page was edited on another while offline. That is deliberate: it never loses work.
 - **Folders.** The later change to a folder wins. A deleted folder leaves a marker behind, so a device that was offline can't bring it back. If two devices each move one folder into the other, both show at the top level. A note's folder is merged separately from its contents (`filedAt`), so writing on one device doesn't undo filing on another.
 - **Changing folder.** `LibraryDisk.absorb` carries notes across when you start or stop syncing. It records which versions have already been folded in, so a side with nothing new gives way to the other, and only real divergence is merged.
 - **Limits.** "Delete for good" removes a note from the current folder only. A copy left from before you started syncing comes back if you stop.
 
 ## Known limits
 
+- Hexagons are the hardest shape to recognise. A very rough one may come out as a pentagon or circle.
+- A shape belongs to one page, so shapes on different pages can't be joined.
 - Password-protected PDFs have to be unlocked before importing.
 - Photos are limited to 10 MB each (`PhotoLimit.bytes`).
 - Adding or deleting a page, or changing the paper, clears the undo history, because ink undo steps refer to positions on the old layout.

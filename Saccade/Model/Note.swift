@@ -90,11 +90,38 @@ struct Mark: Codable, Identifiable, Hashable, Sendable {
     var createdAt = Date()
 }
 
+/// What makes a stroke a shape. The ink itself is an ordinary stroke, so it can be erased, lassoed and exported like
+/// any other; this remembers the points behind it.
+struct Shape: Codable, Identifiable, Hashable, Sendable {
+    /// When the stroke was made, in milliseconds, which is how a stroke is told from others.
+    let id: Int64
+    /// In the stroke's own coordinates, so moving the stroke moves the shape.
+    var geometry: ShapeGeometry
+    /// Touching shapes with the same group are handled as one.
+    var group = UUID()
+
+    var drawnAt: Date { Self.date(id) }
+    static func date(_ id: Int64) -> Date { Date(timeIntervalSinceReferenceDate: Double(id) / 1000) }
+}
+
 struct PageContent: Codable, Hashable, Sendable {
     var items: [Item] = []
     var marks: [Mark] = []
+    var shapes: [Shape] = []
 
-    var isEmpty: Bool { items.isEmpty && marks.isEmpty }
+    init(items: [Item] = [], marks: [Mark] = [], shapes: [Shape] = []) {
+        self.items = items
+        self.marks = marks
+        self.shapes = shapes
+    }
+
+    /// Pages saved before shapes existed don't have them.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        items = try values.decodeIfPresent([Item].self, forKey: .items) ?? []
+        marks = try values.decodeIfPresent([Mark].self, forKey: .marks) ?? []
+        shapes = try values.decodeIfPresent([Shape].self, forKey: .shapes) ?? []
+    }
 }
 
 /// Where the reader left off.

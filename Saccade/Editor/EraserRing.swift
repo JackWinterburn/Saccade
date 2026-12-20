@@ -44,8 +44,9 @@ final class EraserRing: UIView {
 final class TouchWatcher: UIGestureRecognizer {
     var onPencil: () -> Void = {}
     var onPencilLifted: () -> Void = {}
-    /// The one touch on the canvas, or nil when it lifts or a second joins it.
-    var onMove: (UITouch?) -> Void = { _ in }
+    /// The one touch on the canvas, or nil when it lifts or a second joins it. With it, everywhere it has been since
+    /// the last time: a Pencil reports more often than the screen is drawn.
+    var onMove: (UITouch?, [UITouch]) -> Void = { _, _ in }
     private var active: Set<UITouch> = []
 
     init() {
@@ -59,35 +60,36 @@ final class TouchWatcher: UIGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         active.formUnion(touches)
-        report(touches)
+        report(touches, event)
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { report(touches) }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { report(touches, event) }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         let hadPencil = touches.contains { $0.type == .pencil }
-        lift(touches)
+        lift(touches, event)
         // After the stroke, so changing the drawing policy can't cut it short.
         if hadPencil { DispatchQueue.main.async(execute: onPencilLifted) }
     }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
 
     override func reset() {
         active = []
-        onMove(nil)
+        onMove(nil, [])
     }
 
-    private func lift(_ touches: Set<UITouch>) {
+    private func lift(_ touches: Set<UITouch>, _ event: UIEvent) {
         active.subtract(touches)
-        report(touches)
+        report(touches, event)
         if active.isEmpty { state = .failed }
     }
 
-    private func report(_ touches: Set<UITouch>) {
+    private func report(_ touches: Set<UITouch>, _ event: UIEvent) {
         if touches.contains(where: { $0.type == .pencil }) { onPencil() }
         // A palm resting beside the Pencil doesn't count.
         let pencil = active.first { $0.type == .pencil }
-        onMove(pencil ?? (active.count == 1 ? active.first : nil))
+        guard let touch = pencil ?? (active.count == 1 ? active.first : nil) else { return onMove(nil, []) }
+        onMove(touch, touches.contains(touch) ? event.coalescedTouches(for: touch) ?? [touch] : [touch])
     }
 }

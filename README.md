@@ -10,6 +10,7 @@ Notes, PDF annotation and speed reading for iPad, iPhone and Mac. One native app
 
 - **Read without moving your eyes.** Words from a PDF appear one at a time at a fixed point. Pause to see the whole sentence, or go back to the page with your place marked.
 - **Mark up PDFs.** Highlight, draw, type, add photos, and put blank note pages between PDF pages. The original file is never changed.
+- **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
 - **Use Apple Pencil.** Pressure, tilt and palm rejection come from Apple's PencilKit.
@@ -45,7 +46,7 @@ On each device: **More (…) > Sync between devices > Choose a sync folder**, th
 
 Notes are kept in a `Saccade` folder there. Each page is its own file, so editing different pages on two devices never conflicts. If two devices change the same page while offline, both sets of changes are kept.
 
-Update Saccade on every device at the same time. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted.
+Update Saccade on every device at the same time. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped.
 
 ## Speed reading
 
@@ -81,6 +82,22 @@ Scanned PDFs are read with on-device text recognition.
 
 On iPad and iPhone, tap the page with two fingers to undo and three to redo. Pinch to zoom.
 
+## Shapes
+
+Draw a shape with the pen or highlighter and keep still for half a second before lifting. It becomes a neat line, curve, arrow, circle, oval, triangle, square, rectangle, other four-sided shape, pentagon, hexagon or star. Keep holding and move to change its size, or turn it.
+
+**Arrows:** draw the line and its head in one go, or draw a V on the end of a line and hold.
+
+**Joining.** When a new shape comes near the corner, end, side middle or centre of another, it snaps on and the two are joined. Joined shapes are selected and moved as one.
+
+**Changing a shape.** With the lasso, tap on or inside it. Then:
+
+- Drag it to move it, or drag a dot to reshape it. Anything attached follows.
+- **Separate** takes joined shapes apart. **Join** puts touching ones back together.
+- **Duplicate** and **Delete** are beside them.
+
+If a shape snaps when you meant to write, undo it. To turn the feature off, tap the pen again and switch off **Hold to neaten shapes**.
+
 ## Eraser
 
 A ring shows exactly what the eraser will remove, whether you use a Pencil, a finger or a mouse. Set its size by tapping the eraser again. The size is measured on screen, so zoom in for finer work.
@@ -102,6 +119,7 @@ Photos can be up to 10 MB each. The limit is `PhotoLimit.bytes` in `Saccade/Mode
 | `Saccade/App` | Start-up, menus, colours |
 | `Saccade/Model` | Notes, storage, sync and merging |
 | `Saccade/Editor` | Canvas, pages, tools, PDF export |
+| `Saccade/Shapes` | Recognising, snapping and editing shapes |
 | `Saccade/Reader` | Word extraction, pacing, the reading view |
 | `Saccade/Library` | Library screen, folders, deleted notes, sync settings |
 

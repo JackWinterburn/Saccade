@@ -51,6 +51,16 @@ final class NoteDocument {
         renderer = PageRenderer(pdf: pdf)
         text = TextIndex(pdf: pdf)
         for (file, data) in files { apply(file, data) }
+        forgetErasedShapes()
+    }
+
+    /// Records outlive their strokes while a note is open, so undo can bring a shape back whole. A day's grace covers
+    /// ink that is still on its way from another device. Nothing is written until the page next changes.
+    private func forgetErasedShapes() {
+        for (page, content) in contents where !content.shapes.isEmpty {
+            let drawn = Set((drawings[page]?.strokes ?? []).map(\.shapeID))
+            contents[page]?.shapes.removeAll { !drawn.contains($0.id) && $0.drawnAt.timeIntervalSinceNow < -86400 }
+        }
     }
 
     func content(_ page: UUID) -> PageContent { contents[page] ?? PageContent() }
@@ -75,6 +85,21 @@ final class NoteDocument {
     func setDrawing(_ drawing: PKDrawing, page: UUID) {
         drawings[page] = drawing
         touch(PageFile(page: page, kind: .ink))
+        followShapes(to: page)
+    }
+
+    /// The lasso can carry a shape to another page. Its record goes along.
+    private func followShapes(to page: UUID) {
+        let here = Set((drawings[page]?.strokes ?? []).map(\.shapeID)).subtracting(content(page).shapes.map(\.id))
+        guard !here.isEmpty else { return }
+        for (other, content) in contents where other != page {
+            let moved = content.shapes.filter { here.contains($0.id) }
+            guard !moved.isEmpty else { continue }
+            contents[other]?.shapes.removeAll { here.contains($0.id) }
+            contents[page, default: PageContent()].shapes += moved
+            touch(PageFile(page: other, kind: .content))
+            touch(PageFile(page: page, kind: .content))
+        }
     }
 
     func editPages(_ change: (inout [Page]) -> Void) {
