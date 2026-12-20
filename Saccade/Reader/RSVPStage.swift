@@ -177,6 +177,9 @@ struct RSVPStage: View {
 
     // MARK: The word
 
+    /// On the page the word is print, whatever the system's appearance.
+    private static let pageInk = Color(UIColor(hex: InkColor.black))
+
     private func flyingWord(_ word: Word, focus: CGPoint, width: CGFloat, pausedSize: CGFloat?) -> some View {
         let parts = Pacing.split(word.text)
         let full = font.uiFont(size)
@@ -193,11 +196,11 @@ struct RSVPStage: View {
         let settled = settled || reduceMotion
         return HStack(spacing: 0) {
             Text(parts.before).frame(width: width / 2 - middle * fit / 2, alignment: .trailing)
-            Text(parts.focus).foregroundStyle(self.settled ? Theme.fixation : Theme.ink)
+            Text(parts.focus).foregroundStyle(self.settled ? Theme.fixation : Self.pageInk)
             Text(parts.after).frame(width: width / 2 - middle * fit / 2, alignment: .leading)
         }
         .font(shown)
-        .foregroundStyle(Theme.ink)
+        .foregroundStyle(self.settled ? Theme.ink : Self.pageInk)
         .lineLimit(1)
         .fixedSize()
         .scaleEffect(settled ? onStage : home)

@@ -9,7 +9,7 @@ flowchart TD
     EditorView --> EditorModel
     EditorModel --> Canvas["CanvasController<br/>PencilKit canvas and pages"]
     EditorModel --> Player["RSVPPlayer<br/>timing and position"]
-    EditorView --> Stage["RSVPStage<br/>the reading view"]
+    EditorView --> Stage["RSVPStage<br/>word by word"]
     Player --> TextIndex["TextIndex<br/>words and their positions"]
     EditorModel --> Doc["NoteDocument<br/>the open note"]
     Canvas --> Doc
@@ -27,6 +27,11 @@ Everything stored uses **page points with the origin at the top left**. `PDFPage
 
 One `PKCanvasView` spans the whole document, so a stroke, lasso or scroll can cross pages freely. Beneath it is an underlay holding one `PageView` per page, created as it comes into view. Each shows the page background, then highlights, then photos and text.
 
+- **Edge to edge.** The smallest zoom is the one at which the widest page fills the window. Pages touch, with a hairline between them. `fillEdges` carries the paper on above the first page, and narrower pages get a surround in their own paper colour.
+- **The spare page.** A blank page is always drawn after the last one. It isn't part of the note until something is put on it; then `addSpare` appends it with `NoteDocument.append`, which leaves the undo history alone. It counts towards the canvas's content size, because PencilKit ignores strokes that begin outside it, and a negative inset stops it being scrolled to.
+- **Dark paper.** Each page stores whether it is dark, and `Page.isDark` is always false for a PDF page. Ink colours really change when the paper does (`InkColor`), so what is saved is what is seen and exported. The canvas is kept in light mode, because PencilKit would otherwise swap colours itself.
+- **Ruled lines.** Each page stores its own line height, so changing the default never moves lines under existing handwriting. It is in proportion to the page's width, because every page fills the screen.
+- **Status bar.** Its colour follows the paper beneath it, not the system's appearance.
 - **Sharpness.** Pages are redrawn for the current zoom once scrolling or zooming settles, on the `PageRenderer` actor, which has its own copy of the PDF.
 - **Saving ink.** `commitInk` sorts strokes by page and compares a signature per page. Only pages that changed are written.
 - **Whiteboards.** A whiteboard is a single 10,000 × 10,000 point page. Its dots are drawn for the visible screen only.
@@ -52,9 +57,9 @@ A shape is an ordinary PencilKit stroke, so the lasso, eraser, export and older 
 - **Reshaping.** `ShapeSnap.reshape` moves one handle and brings attached ends along. A handle that snaps goes exactly to the anchor, even if a square ends up slightly off square.
 - **Erasing.** A partly erased shape is plain ink. Its record stays while the note is open, so undo can bring the shape back, and is dropped the next time the note opens if it is more than a day old.
 
-## Speed reading
+## Reading modes
 
-Speed reading shows words one at a time at a fixed point, known as rapid serial visual presentation (RSVP).
+`ReadingMode` is either unset, which means normal reading, *word by word* or *follow along*. Word by word shows words one at a time at a fixed point, known as rapid serial visual presentation (RSVP). Both modes share the same words, pacing and player, so a position in one is a position in the other. Only the speed is kept separately.
 
 1. **Find the words.** `TextIndex` reads each page's text layer into words with rectangles. Pages with almost no text are treated as scans and go through Vision instead.
 2. **Clean them up.** Words hyphenated across lines are joined and keep both rectangles. Page numbers and headers repeated on nearby pages are marked as *furniture*: you can select them, but the reader skips them.
@@ -62,7 +67,9 @@ Speed reading shows words one at a time at a fixed point, known as rapid serial 
 4. **Pace them.** `Pacing.weight` gives long words and the ends of clauses, sentences and paragraphs more time. Dividing by the page's average weight keeps the true speed at the chosen words per minute.
 5. **Play.** `RSVPPlayer` schedules against a running deadline, so small delays don't add up.
 
-Pausing shows the sentence. `SentenceLayout` arranges it around the current word, which stays where the eye already is, so lines fill outwards from it and the first can be short.
+**Follow along** stays on the page. `CanvasController.follow` moves the marker to each word, gliding along a line and jumping between lines. It scrolls only when the marker leaves the comfortable middle of the screen, then holds that word a little longer (`RSVPPlayer.linger`) so the eye can find it again.
+
+**Word by word** covers the page with `RSVPStage`. Pausing shows the sentence. `SentenceLayout` arranges it around the current word, which stays where the eye already is, so lines fill outwards from it and the first can be short.
 
 The controls sit in one row where there is 640 points of width, including an iPhone held sideways, and in two rows otherwise.
 
@@ -75,9 +82,9 @@ A library is a folder, with one folder per note and one file per library folder:
 ```
 <library>/folders/<folder id>.json   name, colour, parent
 <library>/<note id>/
-    note.json             title, kind, page list, folder
+    note.json             title, kind, page list, paper, folder
     source.pdf            the imported PDF, never modified
-    reading.json          speed-reading position
+    reading.json          where paced reading stopped
     pages/<page id>.json  photos, text boxes, highlights, shapes
     ink/<page id>.ink     PencilKit drawing
     photos/<file>
@@ -86,6 +93,8 @@ A library is a folder, with one folder per note and one file per library folder:
 Notes and folders each point at the folder they are in, so moving a folder changes one small file however much it holds. `FolderTree` builds the tree from those pointers. Unsorted isn't a folder: it is every note whose folder is missing or not set.
 
 Imported PDFs are never changed. `Exporter` draws a flattened copy when you export.
+
+The page last on screen is kept in user defaults and not synced, because screens differ.
 
 `NoteDocument` holds the open note in memory and saves one second after the last change, when the note closes, and when the app goes to the background.
 
@@ -101,8 +110,9 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 
 ## Known limits
 
+- Pages can't be made narrower than the window, so in a very wide window only part of a page fits. Narrow the window to see more.
 - Hexagons are the hardest shape to recognise. A very rough one may come out as a pentagon or circle.
 - A shape belongs to one page, so shapes on different pages can't be joined.
 - Password-protected PDFs have to be unlocked before importing.
 - Photos are limited to 10 MB each (`PhotoLimit.bytes`).
-- Adding or deleting a page, or changing the paper, clears the undo history, because ink undo steps refer to positions on the old layout.
+- Adding or deleting a page from a menu, or changing the paper, clears the undo history, because ink undo steps refer to positions on the old layout.

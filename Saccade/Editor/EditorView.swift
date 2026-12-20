@@ -26,12 +26,16 @@ struct EditorView: View {
             CanvasView(model: model).ignoresSafeArea()
             VStack(spacing: 0) {
                 topBar
+                    .opacity(isFollowingAlong ? 0 : 1)
+                    .allowsHitTesting(!isFollowingAlong)
+                    .accessibilityHidden(isFollowingAlong)
+                    .animation(.easeOut(duration: 0.2), value: isFollowingAlong)
                 Spacer(minLength: 0)
                 bottomBar
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .accessibilityHidden(model.isReading)
+            .accessibilityHidden(model.stage != nil)
             if let notice = model.notice {
                 Label(notice.text, systemImage: notice.symbol)
                     .font(.subheadline.weight(.semibold))
@@ -44,7 +48,7 @@ struct EditorView: View {
                     .allowsHitTesting(false)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
-            if model.isReading { RSVPStage(model: model) }
+            if model.stage != nil { RSVPStage(model: model) }
         }
         .animation(.snappy(duration: 0.2), value: model.notice)
         .sheet(isPresented: $showsPages) { PagesSheet(model: model) }
@@ -91,6 +95,9 @@ struct EditorView: View {
         }
         await model.addPhoto(data)
     }
+
+    /// The marker is moving, so there should be nothing on the page but the page.
+    private var isFollowingAlong: Bool { model.isFollowing && !model.isPaused }
 
     // MARK: Top bar
 
@@ -157,6 +164,7 @@ struct EditorView: View {
                     ForEach(Paper.allCases, id: \.self) { Text($0.label) }
                 }
                 .pickerStyle(.menu)
+                Toggle("Dark paper", systemImage: "moon", isOn: Binding { model.usesDarkPaper } set: { model.setDarkPaper($0) })
             }
             Divider()
             Button("Export as PDF", systemImage: "square.and.arrow.up") {
@@ -177,12 +185,14 @@ struct EditorView: View {
 
     /// One place for whatever is in hand: the tools, a selection, a highlight, or a photo or text box.
     @ViewBuilder private var bottomBar: some View {
-        let stacked = sizeClass != .regular
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        let stacked = sizeClass != .regular && model.selection != nil
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: sizeClass == .regular ? 12 : 8))
         layout {
-            if model.canRead, model.editingItem == nil, model.shapes == nil { ReadButton(model: model) }
+            if model.canRead, !model.isFollowing, model.editingItem == nil, model.shapes == nil, model.activeMark == nil { ReadButton(model: model) }
             Group {
-                if let item = model.editingItem {
+                if model.isFollowing {
+                    FollowBar(model: model)
+                } else if let item = model.editingItem {
                     ItemBar(model: model, item: item)
                 } else if let shapes = model.shapes {
                     ShapeBar(model: model, shapes: shapes)
@@ -197,47 +207,6 @@ struct EditorView: View {
         }
         .animation(.snappy(duration: 0.2), value: model.selection != nil)
         .animation(.snappy(duration: 0.2), value: model.activeMark)
-    }
-}
-
-/// Starts speed reading, and says from where.
-private struct ReadButton: View {
-    let model: EditorModel
-
-    private var label: LocalizedStringKey {
-        switch model.startPoint {
-        case .selection: "Read from here"
-        case .marker: "Resume reading"
-        case .page: "Speed read"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button { model.toggleReading() } label: {
-                Label(label, systemImage: "play.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18)
-                    .frame(height: 48)
-                    .background(Theme.accent, in: .capsule)
-                    .contentShape(.capsule)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("speedRead")
-            if let marker = model.marker, !model.markerIsVisible, model.selection == nil {
-                Button { Task { await model.resume() } } label: {
-                    Text("Resume p. \(marker.page + 1)")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.ink)
-                        .padding(.horizontal, 16)
-                        .frame(height: 48)
-                        .floatingBar()
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 }
 
@@ -354,7 +323,7 @@ struct Swatch: View {
     var body: some View {
         Circle().fill(Color(UIColor(hex: hex)))
             .frame(width: 24, height: 24)
-            .overlay(Circle().strokeBorder(.black.opacity(0.12), lineWidth: 1))
+            .overlay(Circle().strokeBorder(Color.gray.opacity(0.4), lineWidth: 1))
             .padding(4)
             .overlay(Circle().strokeBorder(isOn ? Theme.accent : .clear, lineWidth: 2))
             .frame(width: 40, height: 40)

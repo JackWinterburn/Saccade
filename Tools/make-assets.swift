@@ -22,13 +22,13 @@ let chapters: [(String, [String])] = [
         "Rapid serial visual presentation, or RSVP, takes the leaps away. Words arrive one after another at a single point, and your eyes stay still. One letter in each word is red. Rest your gaze there and let the words come to you.",
     ]),
     ("Starting and stopping", [
-        "Double-tap any word on this page and reading begins from that word. You can also press the blue button to start from the top of what you can see.",
-        "Tap anywhere to pause. The whole sentence appears around the word you stopped at, so you can see how it fits together. Tap again to carry on. To go back to the page, swipe, or press Back to page. The word flies home and a red mark shows where you were.",
-        "Now the page is yours. Scroll, draw, check a figure, or write in the margin. When you are ready, press Resume reading and you will pick up at the start of the sentence you left.",
-        "Begin slowly. Three hundred words per minute is a comfortable place to start. Long words stay up a little longer, and there is a short rest at the end of every sentence.",
+        "You can read this like any other PDF. If you would like to be paced, press the book button and choose how. Word by word shows one word at a time. Follow along moves a red marker down the page. Press the button again to start, or hold it to change how you read.",
+        "Tap to pause. Reading word by word, the whole sentence appears so you can see how it fits together, and a swipe takes you back to the page. Following along, tap any word to move the marker there. A red mark shows where you stopped.",
+        "Now the page is yours. Scroll, draw, check a figure, or write in the margin. When you are ready, press the button and you will pick up at the start of the sentence you left. To start somewhere else, double-tap a word.",
+        "Begin slowly. Long words get a little longer, and there is a short rest at the end of every sentence.",
     ]),
     ("Keeping what matters", [
-        "While you are reading, press the highlighter and the current sentence is marked without stopping. Press the note button to pause, write down a thought, and carry on.",
+        "While a reading mode is on, press the highlighter and the current sentence is marked without stopping.",
         "On the page, press and hold a word and then drag to select a passage. With Apple Pencil or a mouse you can drag straight away. Choose a colour to highlight it, or add a note.",
         "Choose the pen to draw anywhere on the page. Once you have used Apple Pencil, your palm and fingers will no longer leave marks, so you can rest your hand on the screen as you would on paper.",
         "Need more room? Open the menu in the corner and add a note page after this one. It sits between the pages of the PDF, ready for ink, text and photos.",

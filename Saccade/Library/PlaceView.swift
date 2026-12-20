@@ -253,6 +253,7 @@ private struct NoteCard: View {
                     if let cover { Image(decorative: cover, scale: 1).resizable().scaledToFill() }
                 }
                 .clipShape(.rect(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.hairline, lineWidth: 0.5))
                 .overlay(alignment: .bottomLeading) {
                     if let progress {
                         GeometryReader { box in Theme.fixation.frame(width: box.size.width * progress) }.frame(height: 3)

@@ -1,17 +1,17 @@
 # Saccade
 
-Notes, PDF annotation and speed reading for iPad, iPhone and Mac. One native app, one codebase.
+Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native app, one codebase.
 
 <p>
   <img src="docs/images/library.png" width="32%" alt="The library, with coloured folders above a grid of notes">
-  <img src="docs/images/page.png" width="32%" alt="A PDF page with a highlighted sentence and a red mark on the word where reading stopped">
-  <img src="docs/images/reading.png" width="32%" alt="Speed reading, paused: the current word in full black with the rest of its sentence faded around it">
+  <img src="docs/images/page.png" width="32%" alt="Following along: a PDF page filling the screen, with a red marker on the current word">
+  <img src="docs/images/reading.png" width="32%" alt="Word by word, paused: the current word in full black with the rest of its sentence faded around it">
 </p>
 
-- **Read without moving your eyes.** Words from a PDF appear one at a time at a fixed point. Pause to see the whole sentence, or go back to the page with your place marked.
 - **Mark up PDFs.** Highlight, draw, type, add photos, and put blank note pages between PDF pages. The original file is never changed.
+- **Read at your own pace, or be paced.** PDFs open as ordinary pages. If you want a pace to keep to, follow a red marker down the page, or see one word at a time at a fixed point.
 - **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners.
-- **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards.
+- **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards, on white or black paper. Pages fill the screen from edge to edge.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
 - **Use Apple Pencil.** Pressure, tilt and palm rejection come from Apple's PencilKit.
 - **Sync through your own iCloud Drive.** No account and no server.
@@ -46,25 +46,46 @@ On each device: **More (…) > Sync between devices > Choose a sync folder**, th
 
 Notes are kept in a `Saccade` folder there. Each page is its own file, so editing different pages on two devices never conflicts. If two devices change the same page while offline, both sets of changes are kept.
 
-Update Saccade on every device at the same time. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped.
+Update Saccade on every device at the same time. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it.
 
-## Speed reading
+## Pages and paper
 
-Open a PDF and press **Speed read** (Space on a Mac). To start at a particular word, tap it first and the button becomes **Read from here**.
+Pages are always at least as wide as the screen, with a thin line between them. To add a page at the end of a notebook, carry on writing past the last one.
 
-| To | On screen | Mac key |
+**Dark paper** is in the **More (…)** menu. It turns the pages of a notebook or whiteboard black, and black ink and text white so that you can still read them. Ink that is too dark to see on black is made brighter. New notes use whichever paper you chose last. PDF pages always keep their own colours, but note pages added to a PDF can be dark.
+
+Ruled lines are spaced like wide-ruled paper. Pages made before that change keep their closer lines, so handwriting still sits on them. To widen them, choose another paper from the **More (…)** menu and then **Ruled** again.
+
+Notes open where you left them on that device.
+
+## Reading modes
+
+The round button beside the tools chooses how you read a PDF:
+
+| Mode | What it does |
+| --- | --- |
+| **Normal** | Nothing. It is an ordinary PDF, and this is how every PDF opens until you choose otherwise. |
+| **Word by word** | Shows one word at a time at a fixed point, so your eyes stay still |
+| **Follow along** | Moves a red marker from word to word on the page, and scrolls for you |
+
+Choosing a mode starts it and makes it your current one. After that, tap the button to start, or hold it to change mode. Each mode remembers its own speed.
+
+To start at a particular word, double-tap it, or select it and press **Read from here**. Reading stops with a red mark on the last word, and starts again from the beginning of that sentence.
+
+| To | Word by word | Follow along |
 | --- | --- | --- |
-| Pause or carry on | Tap anywhere, or the large blue button | Space |
-| Go back to the page | Swipe, or **Back to page** | Esc |
+| Pause or carry on | Tap anywhere | Tap the page to pause, then the blue button to carry on |
+| Move to another word | Go back to the page first | While paused, tap the word |
+| Stop | Swipe, or **Back to page** | **✕** |
 
-While paused, the whole sentence appears around the current word. Back on the page, that word is marked. Highlight, draw or write, then press **Resume reading** to carry on from the start of that sentence.
+Pausing word by word shows the whole sentence around the current word. Scrolling pauses following along.
 
 Scanned PDFs are read with on-device text recognition.
 
 | Mac key | While reading |
 | --- | --- |
-| Space | Pause, or carry on |
-| Esc | Go back to the page |
+| Space | Pause, or carry on. On the page, starts the current mode. |
+| Esc | Stop |
 | ← → | Previous or next sentence |
 | ↑ ↓ | Speed |
 | H | Highlight this sentence |
@@ -120,7 +141,7 @@ Photos can be up to 10 MB each. The limit is `PhotoLimit.bytes` in `Saccade/Mode
 | `Saccade/Model` | Notes, storage, sync and merging |
 | `Saccade/Editor` | Canvas, pages, tools, PDF export |
 | `Saccade/Shapes` | Recognising, snapping and editing shapes |
-| `Saccade/Reader` | Word extraction, pacing, the reading view |
+| `Saccade/Reader` | Word extraction, pacing, the reading modes |
 | `Saccade/Library` | Library screen, folders, deleted notes, sync settings |
 
 - [Architecture](docs/architecture.md): how the canvas, reader, storage and sync work, and why

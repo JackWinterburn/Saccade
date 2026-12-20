@@ -134,12 +134,18 @@ final class Library {
 
     // MARK: Creating
 
+    /// New notes start on whichever paper was chosen last.
+    var usesDarkPaper: Bool {
+        get { defaults.bool(forKey: "darkPaper") }
+        set { defaults.set(newValue, forKey: "darkPaper") }
+    }
+
     func createNotebook(paper: Paper = .ruled, in folder: UUID? = nil) async throws -> Note {
-        try await add(Note(title: "Untitled notebook", kind: .notebook, folder: folder, pages: [.blank(paper)]))
+        try await add(Note(title: "Untitled notebook", kind: .notebook, folder: folder, pages: [.blank(paper, dark: usesDarkPaper)]))
     }
 
     func createWhiteboard(in folder: UUID? = nil) async throws -> Note {
-        try await add(Note(title: "Untitled whiteboard", kind: .whiteboard, folder: folder, pages: [.blank(.dots, size: Page.board)]))
+        try await add(Note(title: "Untitled whiteboard", kind: .whiteboard, folder: folder, pages: [.blank(.dots, size: Page.board, dark: usesDarkPaper)]))
     }
 
     func importPDF(_ url: URL, in folder: UUID? = nil) async throws -> Note {
@@ -183,6 +189,15 @@ final class Library {
         Task {
             do { try await disk.save(note) } catch { errorMessage = "Couldn’t save “\(note.title)”. \(error.localizedDescription)" }
         }
+    }
+
+    /// What was on screen when a note was last closed. Kept on this device: screens differ, and it isn't worth a sync.
+    func lastSeen(_ id: UUID) -> LastSeen? {
+        defaults.data(forKey: "lastSeen.\(id.uuidString)").flatMap { try? JSONDecoder().decode(LastSeen.self, from: $0) }
+    }
+
+    func setLastSeen(_ page: UUID, down: CGFloat, in id: UUID) {
+        defaults.set(try? JSONEncoder().encode(LastSeen(page: page, down: down, date: Date())), forKey: "lastSeen.\(id.uuidString)")
     }
 
     func setReading(_ reading: ReadingState, for id: UUID) {

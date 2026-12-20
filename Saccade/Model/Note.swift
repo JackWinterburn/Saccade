@@ -21,14 +21,34 @@ struct Page: Codable, Identifiable, Hashable, Sendable {
     var height: CGFloat
     var paper: Paper = .plain
     var pdfIndex: Int?
+    /// Black paper. Notes from before it existed don't say.
+    var dark: Bool?
+    /// Between ruled lines. Kept with the page, so a new default never moves the lines under handwriting.
+    /// Pages from before it was kept don't say, and have the closer lines of the time.
+    var lineHeight: CGFloat?
 
+    /// Pages of a PDF always keep their own colours.
+    var isDark: Bool { dark == true && pdfIndex == nil }
     var size: CGSize { CGSize(width: width, height: height) }
 
     static let a4 = CGSize(width: 595, height: 842)
     static let board = CGSize(width: 10_000, height: 10_000)
 
-    static func blank(_ paper: Paper, size: CGSize = Page.a4) -> Page {
-        Page(width: size.width, height: size.height, paper: paper)
+    /// What grids and dots are spaced by, and ruled lines once were.
+    static let spacing: CGFloat = 24
+    /// About as far apart as wide-ruled paper, on an 11-inch iPad held upright. Pages fill the screen whatever their
+    /// size, so it goes by width. A whiteboard doesn't, so its lines are those of an A4 page.
+    static func lineHeight(for size: CGSize) -> CGFloat { size == board ? 32 : 32 * size.width / a4.width }
+
+    static func blank(_ paper: Paper, size: CGSize = Page.a4, dark: Bool = false) -> Page {
+        Page(width: size.width, height: size.height, paper: paper, dark: dark ? true : nil, lineHeight: lineHeight(for: size))
+    }
+
+    var spacing: CGFloat { paper == .ruled ? lineHeight ?? Self.spacing : Self.spacing }
+
+    mutating func setPaper(_ new: Paper) {
+        if new == .ruled, paper != .ruled { lineHeight = Self.lineHeight(for: size) }
+        paper = new
     }
 }
 
@@ -122,6 +142,13 @@ struct PageContent: Codable, Hashable, Sendable {
         marks = try values.decodeIfPresent([Mark].self, forKey: .marks) ?? []
         shapes = try values.decodeIfPresent([Shape].self, forKey: .shapes) ?? []
     }
+}
+
+struct LastSeen: Codable {
+    var page: UUID
+    /// How far down the page the top of the screen was, in page points.
+    var down: CGFloat
+    var date: Date
 }
 
 /// Where the reader left off.

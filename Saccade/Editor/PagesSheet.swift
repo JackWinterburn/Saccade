@@ -100,7 +100,7 @@ struct PagesSheet: View {
     @ViewBuilder private var highlights: some View {
         if marks.isEmpty {
             ContentUnavailableView("No highlights yet", systemImage: "highlighter",
-                                   description: Text("Select text on a page, or use the highlighter while speed reading."))
+                                   description: Text("Select text on a page, or use the highlighter while a reading mode is on."))
         } else {
             List(marks, id: \.mark.id) { entry in
                 Button {
@@ -128,10 +128,11 @@ private struct PageThumbnail: View {
     @State private var image: CGImage?
 
     var body: some View {
-        Rectangle().fill(.white)
+        Rectangle().fill(Color(page.paperColor))
             .aspectRatio(page.width / page.height, contentMode: .fit)
             .overlay { if let image { Image(decorative: image, scale: 1).resizable() } }
             .clipShape(.rect(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.hairline, lineWidth: 0.5))
             .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
             .task(id: page) {
                 let folder = doc.disk, id = doc.note.id

@@ -19,6 +19,14 @@ enum Exporter {
         root.present(sheet, animated: true)
     }
 
+    /// The page, made taller for anything written above its top edge, where the screen shows paper too.
+    private static func area(_ page: Page, _ content: PageContent, _ drawing: PKDrawing?) -> CGRect {
+        let area = PageRenderer.snapshotRect(page, content, drawing)
+        let top = (drawing?.strokes ?? []).map(\.renderBounds).filter { $0.midY < 0 }.map(\.minY).min() ?? 0
+        guard top < area.minY else { return area }
+        return CGRect(x: area.minX, y: top - 12, width: area.width, height: area.maxY - top + 12)
+    }
+
     @MainActor
     static func export(_ doc: NoteDocument) async throws -> URL {
         let note = doc.note, contents = doc.contents, drawings = doc.drawings, disk = doc.disk
@@ -31,12 +39,12 @@ enum Exporter {
             try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: Page.a4), format: format).writePDF(to: url) { renderer in
                 for page in note.pages {
                     let content = contents[page.id] ?? PageContent(), drawing = drawings[page.id]
-                    let area = PageRenderer.snapshotRect(page, content, drawing)
+                    let area = area(page, content, drawing)
                     renderer.beginPage(withBounds: CGRect(origin: .zero, size: area.size), pageInfo: [:])
                     let context = renderer.cgContext
                     context.translateBy(x: -area.minX, y: -area.minY)
                     PageRenderer.drawBackground(page, pdf: page.pdfIndex.flatMap { pdf?.page(at: $0) }, clip: area, in: context)
-                    PageRenderer.drawContent(content, drawing, clip: area, inkScale: 3, photo: { disk.photoURL(note.id, $0) }, in: context)
+                    PageRenderer.drawContent(content, drawing, on: page, clip: area, inkScale: 3, photo: { disk.photoURL(note.id, $0) }, in: context)
                 }
             }
             return url

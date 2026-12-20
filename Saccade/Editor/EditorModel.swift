@@ -23,7 +23,7 @@ final class EditorModel {
     let tools = ToolState()
     let player: RSVPPlayer
 
-    var currentPage = 0
+    var currentPage = 0 { didSet { if currentPage != oldValue { matchInkToPaper() } } }
     var selection: TextSelection?
     var activeMark: MarkReference?
     var editingItem: Item?
@@ -34,7 +34,11 @@ final class EditorModel {
     /// Says what a finger gesture just did, because there's no button press to show it.
     private(set) var notice: Notice?
 
-    /// Where speed reading stopped. Marked in red on the page.
+    /// How the reading button reads. None means reading normally, which is where everyone starts.
+    private(set) var readingMode: ReadingMode?
+    /// The marker is moving along the page, or has been paused there.
+    private(set) var isFollowing = false
+    /// Where paced reading stopped. Marked in red on the page.
     private(set) var marker: ReadingPosition?
     private(set) var markerIsVisible = false
     /// Set while the speed reader covers the page: where on screen the current word sits on the page beneath.
@@ -57,6 +61,7 @@ final class EditorModel {
     @ObservationIgnored weak var canvas: CanvasController?
     @ObservationIgnored private var starting = false
     @ObservationIgnored private var markerRect: CGRect?
+    @ObservationIgnored private var paperWasDark: Bool?
 
     static var isMac: Bool { ProcessInfo.processInfo.isMacCatalystApp }
 
@@ -65,6 +70,9 @@ final class EditorModel {
         self.library = library
         player = RSVPPlayer(index: doc.text) { [weak doc] in doc?.note.pages ?? [] }
         if doc.note.kind == .pdf { tools.tool = .read } else if tools.tool == .read { tools.tool = .pen }
+        readingMode = UserDefaults.standard.string(forKey: "readingMode").flatMap(ReadingMode.init)
+        matchInkToPaper()
+        player.onWord = { [weak self] in self?.wordChanged() }
         player.onPage = { [weak self] in self?.pageTurned() }
         player.onFinish = { [weak self] in self?.stopReading() }
         library.onExternalChange = { [weak self] in
@@ -76,26 +84,36 @@ final class EditorModel {
         }
     }
 
-    var isReading: Bool { stage != nil }
+    var isReading: Bool { stage != nil || isFollowing }
     var canRead: Bool { doc.note.kind == .pdf }
 
     // MARK: Opening and closing
 
-    /// Called once the canvas has its size: return to where this note was last read.
+    /// Called once the canvas has its size: return to what was last on screen, or to where paced reading stopped if
+    /// that was later, perhaps on another device.
     func canvasReady() {
+        let seen = library.lastSeen(doc.note.id)
+        if let seen, let page = doc.note.pages.firstIndex(where: { $0.id == seen.page }) { canvas?.scroll(toPage: page, down: seen.down) }
         guard canRead, let reading = library.readings[doc.note.id],
               let page = doc.note.pages.firstIndex(where: { $0.id == reading.pageID }) else { return }
-        canvas?.scroll(toPage: page)
+        let goesThere = reading.updatedAt > (seen?.date ?? .distantPast)
+        if goesThere { canvas?.scroll(toPage: page) }
         Task {
             let words = await player.text(page).words
             guard words.indices.contains(reading.word) else { return }
             setMarker(ReadingPosition(page: page, word: reading.word), rect: words[reading.word].rect)
-            canvas?.reveal(page: page, words[reading.word].rect)
+            if goesThere { canvas?.reveal(page: page, words[reading.word].rect) }
         }
+    }
+
+    private func rememberPlace() {
+        guard doc.note.kind != .whiteboard, let place = canvas?.place, doc.note.pages.indices.contains(place.page) else { return }
+        library.setLastSeen(doc.note.pages[place.page].id, down: place.down, in: doc.note.id)
     }
 
     func close() async {
         if isReading { endReading() }
+        rememberPlace()
         canvas?.endEditing()
         canvas?.commitInk()
         library.onExternalChange = nil
@@ -105,6 +123,7 @@ final class EditorModel {
     /// Saves without closing, when the app goes to the background.
     func suspend() {
         if isReading { stopReading() }
+        rememberPlace()
         canvas?.commitInk()
         let task = UIApplication.shared.beginBackgroundTask()
         Task {
@@ -128,7 +147,20 @@ final class EditorModel {
         }
     }
 
-    // MARK: Speed reading
+    // MARK: Paced reading
+
+    /// Switching to a way of reading starts it. Going back to normal clears the red mark away too.
+    func choose(_ mode: ReadingMode?) {
+        readingMode = mode
+        UserDefaults.standard.set(mode?.rawValue, forKey: "readingMode")
+        canvas?.showMarker(page: marker?.page ?? 0, mode == nil ? nil : markerRect)
+        updateMarkerVisibility()
+        if mode != nil { toggleReading() }
+    }
+
+    func showMarker() {
+        if let marker, let markerRect { canvas?.reveal(page: marker.page, markerRect) }
+    }
 
     /// What the main button will do, so its label can say so.
     enum StartPoint { case selection, marker, page }
@@ -162,23 +194,47 @@ final class EditorModel {
     }
 
     func startReading(at position: ReadingPosition) async {
-        guard !isReading, !starting, let canvas else { return }
+        guard !isReading, !starting, let canvas, let mode = readingMode else { return }
         starting = true
         defer { starting = false }
         canvas.endEditing()
+        player.paceKey = mode.paceKey
         guard await player.go(to: position), let start = player.position, let word = player.word else { return }
-        canvas.reveal(page: start.page, word.rect)
+        if mode == .words { canvas.reveal(page: start.page, word.rect) }
         canvas.clearSelection()
         activeMark = nil
         highlightCount = 0
         isPaused = false
         UIApplication.shared.isIdleTimerDisabled = true
         saveReading()
+        guard mode == .words else {
+            tools.tool = .read
+            isFollowing = true
+            wordChanged()
+            // Time to find the marker before it sets off.
+            player.linger(0.6)
+            player.play()
+            return
+        }
         stage = StageEntry(origin: canvas.screenRect(page: start.page, word.rect))
     }
 
+    /// Follows on from another word.
+    func follow(from position: ReadingPosition) async {
+        guard isFollowing else { return }
+        if await player.go(to: position) { saveReading() }
+    }
+
+    private func wordChanged() {
+        guard isFollowing, let position = player.position, let word = player.word else { return }
+        if canvas?.follow(page: position.page, word.rect) == true { player.linger(0.45) }
+    }
+
+    /// Reading is going on and hasn't begun to wind up.
+    private var isUnderWay: Bool { isReading && stage?.isLeaving != true }
+
     func togglePause() {
-        guard stage?.isLeaving == false else { return }
+        guard isUnderWay else { return }
         isPaused.toggle()
         if isPaused {
             player.pause()
@@ -193,11 +249,12 @@ final class EditorModel {
 
     /// Carries on, unless the reader had paused.
     func release() {
-        if stage?.isLeaving == false, noteEditor == nil, !isPaused { player.play() }
+        if isUnderWay, noteEditor == nil, !isPaused { player.play() }
     }
 
     /// Puts the page back exactly where reading stopped, then lets the word fly home.
     func stopReading() {
+        guard !isFollowing else { return endReading() }
         guard stage?.isLeaving == false, let position = player.position, let word = player.word else { return }
         player.pause()
         canvas?.reveal(page: position.page, word.rect)
@@ -216,6 +273,7 @@ final class EditorModel {
         if let position = player.position, let word = player.word { setMarker(position, rect: word.rect) }
         saveReading()
         stage = nil
+        isFollowing = false
         isPaused = false
         UIApplication.shared.isIdleTimerDisabled = false
         tools.tool = .read
@@ -223,6 +281,7 @@ final class EditorModel {
 
     private func pageTurned() {
         guard isReading, let position = player.position, let word = player.word else { return }
+        guard !isFollowing else { return saveReading() }
         // Keep the page beneath in step, so leaving never has to wait for it to draw.
         canvas?.reveal(page: position.page, word.rect)
         saveReading()
@@ -236,12 +295,12 @@ final class EditorModel {
     private func setMarker(_ position: ReadingPosition, rect: CGRect) {
         marker = position
         markerRect = rect
-        canvas?.showMarker(page: position.page, rect)
+        canvas?.showMarker(page: position.page, readingMode == nil ? nil : rect)
         updateMarkerVisibility()
     }
 
     private func updateMarkerVisibility() {
-        let visible = marker.flatMap { marker in markerRect.map { canvas?.isOnScreen(page: marker.page, $0) ?? false } } ?? false
+        let visible = readingMode != nil && marker.flatMap { marker in markerRect.map { canvas?.isOnScreen(page: marker.page, $0) ?? false } } ?? false
         if visible != markerIsVisible { markerIsVisible = visible }
     }
 
@@ -341,9 +400,9 @@ final class EditorModel {
     func addPage() {
         let pages = doc.note.pages
         let index = min(currentPage, pages.count - 1)
-        let paper = pages.last { $0.pdfIndex == nil }?.paper ?? .ruled
+        let model = pages.last { $0.pdfIndex == nil }
         // Match the neighbouring page so the column of pages stays even.
-        doc.editPages { $0.insert(.blank(paper, size: pages[index].size), at: index + 1) }
+        doc.editPages { $0.insert(.blank(model?.paper ?? .ruled, size: pages[index].size, dark: model?.isDark ?? false), at: index + 1) }
         canvas?.scroll(toPage: index + 1, animated: true)
         if tools.tool == .read { tools.tool = .pen }
     }
@@ -355,7 +414,33 @@ final class EditorModel {
 
     func setPaper(_ paper: Paper) {
         doc.editPages { pages in
-            for index in pages.indices where pages[index].pdfIndex == nil { pages[index].paper = paper }
+            for index in pages.indices where pages[index].pdfIndex == nil { pages[index].setPaper(paper) }
         }
+    }
+
+    var usesDarkPaper: Bool { doc.note.pages.contains(where: \.isDark) }
+
+    /// Changes every sheet of paper in the note, and any ink that would disappear into it. Pages of a PDF stay as they are.
+    func setDarkPaper(_ isDark: Bool) {
+        canvas?.endEditing()
+        canvas?.commitInk()
+        let pages = doc.note.pages.filter { $0.pdfIndex == nil }
+        for page in pages {
+            if let drawing = doc.drawings[page.id], !drawing.strokes.isEmpty { doc.setDrawing(drawing.adapted(toDark: isDark), page: page.id) }
+        }
+        doc.editPages { pages in
+            for index in pages.indices where pages[index].pdfIndex == nil { pages[index].dark = isDark ? true : nil }
+        }
+        if doc.note.kind != .pdf { library.usesDarkPaper = isDark }
+        matchInkToPaper()
+    }
+
+    /// Swaps a black pen for a white one on black paper, and back.
+    private func matchInkToPaper() {
+        guard doc.note.pages.indices.contains(currentPage) else { return }
+        let isDark = doc.note.pages[currentPage].isDark
+        guard paperWasDark != isDark else { return }
+        paperWasDark = isDark
+        if let hex = InkColor.adapted(tools.penColor, toDark: isDark) { tools.penColor = hex }
     }
 }

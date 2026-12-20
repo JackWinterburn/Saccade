@@ -14,6 +14,13 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     private let underlay = UIView()
     private let grid = BoardGrid()
     private let selectionLayer = CAShapeLayer()
+    /// Carries the first page on upwards, behind the bars.
+    private let topFill = UIView()
+    /// The page that would come next. It shows below the last one, and joins the note once something is written on it.
+    private var spare: Page
+    private var spareView: PageView?
+    /// How far ink reaches above the first page, in page points.
+    private var inkAbove: CGFloat = 0
     private let marker = UIView()
     private var layout: PageLayout
     private var pageViews: [Int: PageView] = [:]
@@ -51,6 +58,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     init(model: EditorModel) {
         self.model = model
         layout = PageLayout(pages: model.doc.note.pages, isBoard: model.doc.note.kind == .whiteboard)
+        spare = Self.pageAfter(model.doc.note.pages)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -60,14 +68,14 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = isBoard ? .white : Theme.uiDesk
         grid.isHidden = !isBoard
         view.addSubview(grid)
 
         canvas.delegate = self
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
-        canvas.overrideUserInterfaceStyle = .light // paper is white, so ink must not flip in dark mode
+        if #available(iOS 26, *) { canvas.topEdgeEffect.isHidden = true } // it would blur the top of the page
+        canvas.overrideUserInterfaceStyle = .light // paper keeps its colour in dark mode, so ink must too
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.alwaysBounceVertical = true
         canvas.showsHorizontalScrollIndicator = false
@@ -77,6 +85,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         underlay.layer.anchorPoint = .zero
         underlay.isUserInteractionEnabled = false
         canvas.insertSubview(underlay, at: 0)
+        topFill.isHidden = isBoard
+        underlay.addSubview(topFill)
         selectionLayer.fillColor = Theme.uiAccent.withAlphaComponent(0.28).cgColor
         selectionLayer.zPosition = 10
         selectionLayer.actions = ["path": NSNull()]
@@ -102,6 +112,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged), name: name, object: nil)
         }
+        fillEdges()
         shapes = ShapeController(ShapeController.Host(
             canvas: canvas, doc: doc,
             page: { [unowned self] y in doc.note.pages[layout.index(atY: y)].id },
@@ -116,6 +127,10 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     private var hasSelection: Bool { editor != nil || shapes.editor != nil }
 
     override var undoManager: UndoManager? { doc.undoManager }
+
+    /// The clock and battery sit on the paper, so they go by its colour and not by the system's dark mode.
+    override var preferredStatusBarStyle: UIStatusBarStyle { model.stage != nil ? .default : topIsDark ? .lightContent : .darkContent }
+    private var topIsDark = false { didSet { if topIsDark != oldValue { setNeedsStatusBarAppearanceUpdate() } } }
     override var canBecomeFirstResponder: Bool { true }
     /// The system's own three-finger gestures would undo or redo a second time on top of ours.
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
@@ -123,6 +138,19 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
+        showWindowTitle(false)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        showWindowTitle(true)
+    }
+
+    /// On Mac, the page runs to the very top of the window, where the app's name would be written over it.
+    private func showWindowTitle(_ shown: Bool) {
+        #if targetEnvironment(macCatalyst)
+        view.window?.windowScene?.titlebar?.titleVisibility = shown ? .visible : .hidden
+        #endif
     }
 
     /// Re-applies the tool whenever any of its settings change.
@@ -141,17 +169,18 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         appliedTool = tools.tool
         if changed, tools.tool.draws { endEditing() }
         if let tool { canvas.tool = tool }
-        let draws = tool != nil && !hasSelection
+        let draws = tool != nil && !hasSelection && !model.isFollowing
         canvas.isDrawingEnabled = draws
         // While any input may draw, PencilKit keeps one finger from scrolling, even with nothing to draw with.
         canvas.drawingPolicy = draws && fingerDraws ? .anyInput : .pencilOnly
         // With a Pencil drawing, fingers stay free to tap highlights and photos.
         let touchIsFree = tool == nil || !fingerDraws || hasSelection || tools.tool == .lasso
         tap.isEnabled = touchIsFree
-        let reading = tools.tool == .read && !isBoard
+        let reading = tools.tool == .read && !isBoard && !model.isFollowing
         [doubleTap, press, pointerDrag].forEach { $0.isEnabled = reading }
         if !reading { clearSelection() }
         if tools.tool != .eraser { eraserRing.isHidden = true }
+        if model.stage == nil || model.stage?.isLeaving == false { setNeedsStatusBarAppearanceUpdate() }
     }
 
     // MARK: Layout
@@ -166,13 +195,67 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     private var baseInsets: UIEdgeInsets {
         let safe = view.safeAreaInsets
-        return UIEdgeInsets(top: safe.top + (isBoard ? 0 : 62), left: safe.left, bottom: max(safe.bottom + 92, keyboardHeight + 60), right: safe.right)
+        return UIEdgeInsets(top: safe.top + (isBoard ? 0 : 62), left: 0, bottom: max(safe.bottom + 92, keyboardHeight + 60), right: 0)
     }
 
-    private var fitZoom: CGFloat {
-        let room = view.bounds.width - baseInsets.left - baseInsets.right
-        let margin: CGFloat = room < 500 ? 0 : 24
-        return min(room - margin * 2, 940) / layout.size.width
+    /// Pages always reach both sides of the screen, and can't be made smaller than that.
+    private var fitZoom: CGFloat { view.bounds.width / layout.size.width }
+
+    private static func pageAfter(_ pages: [Page]) -> Page {
+        let model = pages.last { $0.pdfIndex == nil }
+        return .blank(model?.paper ?? .plain, size: pages.last?.size ?? Page.a4, dark: model?.isDark ?? false)
+    }
+
+    /// Paper beyond the pages, so there is never an empty edge.
+    private func fillEdges() {
+        let first = doc.note.pages[0]
+        topFill.frame = CGRect(x: -layout.size.width, y: -3000, width: layout.size.width * 3, height: 3000)
+        topFill.backgroundColor = first.paperColor
+        view.backgroundColor = isBoard ? first.paperColor : spare.paperColor
+    }
+
+    private func pageView(_ page: Page, at frame: CGRect, index: Int) -> PageView {
+        let pageView = PageView(page: page, width: layout.size.width, isFirst: index == 0, isBoard: isBoard, renderer: doc.renderer) { [doc] in doc.photoURL($0) }
+        pageView.frame.origin = frame.origin
+        if index == 0 { pageView.onColor = { [weak self] in self?.topFill.backgroundColor = $0; self?.refresh() } }
+        underlay.insertSubview(pageView, at: 0)
+        return pageView
+    }
+
+    /// Where the spare page sits, just past the last one.
+    private var spareFrame: CGRect { CGRect(x: (layout.size.width - spare.width) / 2, y: layout.size.height, width: spare.width, height: spare.height) }
+
+    /// Includes the spare page, because PencilKit ignores strokes that start outside its content.
+    private var contentSize: CGSize { CGSize(width: layout.size.width, height: layout.size.height + (isBoard ? 0 : spare.height)) }
+
+    private func showSpare() {
+        guard !isBoard, visible.maxY > layout.size.height else {
+            spareView?.removeFromSuperview()
+            spareView = nil
+            return
+        }
+        if spareView == nil {
+            spareView = pageView(spare, at: spareFrame, index: doc.note.pages.count)
+            sharpenSpare()
+        }
+    }
+
+    private func sharpenSpare() {
+        let origin = spareFrame.origin
+        spareView?.sharpen(zoom: canvas.zoomScale, screenScale: traitCollection.displayScale, visible: visible.offsetBy(dx: -origin.x, dy: -origin.y))
+    }
+
+    /// Makes the spare page part of the note. Everything already there stays where it is.
+    private func addSpare() {
+        doc.append(spare)
+        pageViews[doc.note.pages.count - 1] = spareView
+        spareView = nil
+        layout = PageLayout(pages: doc.note.pages, isBoard: false)
+        signatures.append(Self.signature([]))
+        spare = Self.pageAfter(doc.note.pages)
+        canvas.contentSize = contentSize * canvas.zoomScale
+        updateInsets()
+        refresh()
     }
 
     private func relayout(first: Bool) {
@@ -182,10 +265,10 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
                                            y: (canvas.contentOffset.y + canvas.contentInset.top) / canvas.zoomScale)
         canvas.frame = view.bounds
         grid.frame = view.bounds
-        canvas.minimumZoomScale = isBoard ? 0.1 : fitZoom
+        canvas.minimumZoomScale = isBoard ? max(0.1, max(view.bounds.width, view.bounds.height) / layout.size.width) : fitZoom
         canvas.maximumZoomScale = isBoard ? 4 : max(5, fitZoom * 3)
         if first { canvas.zoomScale = isBoard ? 0.8 : fitZoom } else if wasFit, !isBoard { canvas.zoomScale = fitZoom }
-        canvas.contentSize = layout.size * canvas.zoomScale
+        canvas.contentSize = contentSize * canvas.zoomScale
         updateInsets()
 
         if let anchor {
@@ -197,7 +280,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             canvas.contentOffset = clamped(CGPoint(x: used.midX * canvas.zoomScale - canvas.bounds.width / 2,
                                                    y: used.midY * canvas.zoomScale - canvas.bounds.height / 2))
         } else {
-            canvas.contentOffset = CGPoint(x: -canvas.contentInset.left, y: -canvas.contentInset.top)
+            canvas.contentOffset = CGPoint(x: 0, y: -canvas.contentInset.top)
             model.canvasReady()
         }
         refresh()
@@ -206,11 +289,12 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     private func updateInsets() {
         var insets = baseInsets
-        let spare = canvas.bounds.width - insets.left - insets.right - canvas.contentSize.width
-        if spare > 0 {
-            insets.left += spare / 2
-            insets.right += spare / 2
-        }
+        insets.top += max(0, inkAbove * canvas.zoomScale - 62)
+        let spare = max(0, canvas.bounds.width - canvas.contentSize.width) // while pinched smaller than it will stay
+        insets.left = spare / 2
+        insets.right = spare / 2
+        // Stops scrolling where the note ends, though the spare page goes on past it.
+        insets.bottom -= (contentSize.height - layout.size.height) * canvas.zoomScale
         if canvas.contentInset != insets { canvas.contentInset = insets }
     }
 
@@ -229,7 +313,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         underlay.transform = CGAffineTransform(scaleX: zoom, y: zoom)
         underlay.layer.position = .zero
         if canvas.subviews.first !== underlay { canvas.sendSubviewToBack(underlay) }
-        if isBoard { grid.update(offset: canvas.contentOffset, zoom: zoom, paper: doc.note.pages[0].paper) }
+        if isBoard { grid.update(offset: canvas.contentOffset, zoom: zoom, page: doc.note.pages[0]) }
         placeEditor()
         shapes.place()
 
@@ -240,14 +324,14 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             pageViews[index] = nil
         }
         for index in wanted where pageViews[index] == nil {
-            let pageView = PageView(page: pages[index], isBoard: isBoard, renderer: doc.renderer) { [doc] in doc.photoURL($0) }
-            pageView.frame.origin = layout.frames[index].origin
+            let pageView = pageView(pages[index], at: layout.frames[index], index: index)
             pageView.show(doc.content(pages[index].id))
             pageView.liftedItem = editor?.item.id
             pageViews[index] = pageView
-            underlay.insertSubview(pageView, at: 0)
             sharpen(index)
         }
+        showSpare()
+        topIsDark = pageViews[layout.index(atY: visible.minY)]?.color.isDark ?? pages[0].isDark
         let current = layout.index(atY: visible.minY + visible.height * 0.4)
         if model.currentPage != current { model.currentPage = min(current, pages.count - 1) }
     }
@@ -265,6 +349,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, !canvas.isZooming else { return }
             pageViews.keys.forEach(sharpen)
+            sharpenSpare()
             guard !isBoard else { return }
             for index in layout.indices(in: visible) { _ = await text(forPage: index) }
             model.viewSettled()
@@ -292,12 +377,25 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         if let editor, keyboardHeight > 0 { canvas.scrollRectToVisible(editor.frame.insetBy(dx: 0, dy: -40), animated: true) }
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        // Looking around means the reader has stopped following.
+        if model.isFollowing, !model.isPaused { model.togglePause() }
+    }
+
     // MARK: Moving around
 
-    func scroll(toPage index: Int, animated: Bool = false) {
+    /// `down` is how far down the page to go, in page points.
+    func scroll(toPage index: Int, down: CGFloat = 0, animated: Bool = false) {
         guard layout.frames.indices.contains(index) else { return }
-        let target = clamped(CGPoint(x: canvas.contentOffset.x, y: layout.frames[index].minY * canvas.zoomScale - canvas.contentInset.top))
+        let target = clamped(CGPoint(x: canvas.contentOffset.x, y: (layout.frames[index].minY + down) * canvas.zoomScale - canvas.contentInset.top))
         canvas.setContentOffset(target, animated: animated)
+    }
+
+    /// The page at the top of the screen, and how far down it that is.
+    var place: (page: Int, down: CGFloat) {
+        let y = (canvas.contentOffset.y + canvas.contentInset.top) / canvas.zoomScale
+        let index = layout.index(atY: y)
+        return (index, y - layout.frames[index].minY)
     }
 
     func screenRect(page: Int, _ rect: CGRect) -> CGRect {
@@ -327,9 +425,40 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     func showMarker(page: Int, _ rect: CGRect?) {
         guard let rect, layout.frames.indices.contains(page) else { return marker.isHidden = true }
-        let origin = layout.frames[page].origin
-        marker.frame = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -2, dy: -1.5)
+        marker.layer.removeAllAnimations()
+        marker.frame = markerFrame(page, rect)
         marker.isHidden = false
+    }
+
+    private func markerFrame(_ page: Int, _ rect: CGRect) -> CGRect {
+        let origin = layout.frames[page].origin
+        return rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -2, dy: -1.5)
+    }
+
+    /// Moves the marker to the next word and keeps it in view. Returns true if the page had to move, so the words can
+    /// wait for the eye to catch up.
+    func follow(page: Int, _ rect: CGRect) -> Bool {
+        guard layout.frames.indices.contains(page) else { return false }
+        let target = markerFrame(page, rect), still = UIAccessibility.isReduceMotionEnabled
+        // Along a line the marker glides, which is easier to follow than a jump. A new line is a jump for the eye too.
+        let isSameLine = !marker.isHidden && abs(target.midY - marker.frame.midY) < target.height * 0.6
+        if isSameLine, target.minX > marker.frame.minX, !still {
+            UIView.animate(withDuration: 0.09, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) { self.marker.frame = target }
+        } else {
+            showMarker(page: page, rect)
+        }
+        let room = view.bounds.inset(by: baseInsets)
+        let comfortable = CGRect(x: 8, y: room.minY + 4, width: room.width - 16, height: room.height * 0.72)
+        let word = target.scaled(canvas.zoomScale)
+        let seen = word.offsetBy(dx: -canvas.contentOffset.x, dy: -canvas.contentOffset.y)
+        guard !comfortable.contains(seen) else { return false }
+        var offset = canvas.contentOffset
+        if seen.minY < comfortable.minY || seen.maxY > comfortable.maxY { offset.y = word.minY - room.minY - room.height * 0.16 }
+        if seen.minX < comfortable.minX || seen.maxX > comfortable.maxX { offset.x = word.minX - 24 }
+        offset = clamped(offset)
+        guard hypot(offset.x - canvas.contentOffset.x, offset.y - canvas.contentOffset.y) > 2 else { return false }
+        canvas.setContentOffset(offset, animated: !still)
+        return true
     }
 
     // MARK: Ink
@@ -345,6 +474,16 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         recordedInk = canvas.drawing.strokes
         signatures = strokesByPage().map(Self.signature)
         loadingInk = false
+        measureInkAbove()
+    }
+
+    /// Ink in the strip above the first page has to stay within reach, whatever the screen.
+    private func measureInkAbove() {
+        guard !isBoard else { return }
+        let above = max(0, -(canvas.drawing.strokes.map(\.renderBounds.minY).min() ?? 0))
+        guard abs(above - inkAbove) > 1 else { return }
+        inkAbove = above
+        if laidOut != nil { updateInsets() }
     }
 
     private func setInk(_ strokes: [PKStroke], saves: Bool) {
@@ -417,6 +556,10 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         finishErasing()
         inkTask?.cancel()
         guard isViewLoaded, !loadingInk, !shapes.isBusy else { return }
+        if !isBoard, !usingTool {
+            while canvas.drawing.strokes.contains(where: { $0.renderBounds.midY > layout.size.height }) { addSpare() }
+        }
+        measureInkAbove()
         for (index, strokes) in strokesByPage().enumerated() {
             let signature = Self.signature(strokes)
             guard signatures.indices.contains(index), signatures[index] != signature else { continue }
@@ -481,8 +624,13 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         layout = PageLayout(pages: doc.note.pages, isBoard: isBoard)
         pageViews.values.forEach { $0.removeFromSuperview() }
         pageViews = [:]
+        spareView?.removeFromSuperview()
+        spareView = nil
+        spare = Self.pageAfter(doc.note.pages)
+        fillEdges()
         loadInk()
-        canvas.contentSize = layout.size * canvas.zoomScale
+        canvas.contentSize = contentSize * canvas.zoomScale
+        updateInsets()
         canvas.contentOffset = clamped(canvas.contentOffset)
         refresh()
         settle()
@@ -599,9 +747,13 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     @objc private func tapped() {
         becomeFirstResponder()
+        if model.isFollowing { return followTapped() }
         let hadSelection = hasSelection
         endEditing()
-        guard let (index, point) = locate(tap) else { return }
+        if tools.tool == .text, !hadSelection, !isBoard, tap.location(in: canvas).y / canvas.zoomScale > layout.size.height { addSpare() }
+        guard let (index, spot) = locate(tap) else { return }
+        // The strip above the first page looks like part of it.
+        let point = isBoard ? spot : CGPoint(x: spot.x, y: max(spot.y, 12))
         let page = doc.note.pages[index]
         // A tap on another shape goes straight to it; anywhere else just puts down what was held.
         if tools.tool != .text, let shape = shape(under: tap) {
@@ -630,8 +782,18 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         select(page: index, word...word)
     }
 
+    /// Pauses, or moves to another word while paused.
+    private func followTapped() {
+        guard model.isPaused else { return model.togglePause() }
+        guard let (index, point) = locate(tap) else { return }
+        Task {
+            guard let word = await text(forPage: index).word(near: point, reach: 24) else { return }
+            await model.follow(from: ReadingPosition(page: index, word: word))
+        }
+    }
+
     @objc private func doubleTapped() {
-        guard !hasSelection, let (index, point) = locate(doubleTap) else { return }
+        guard model.readingMode != nil, !hasSelection, let (index, point) = locate(doubleTap) else { return }
         Task {
             guard let word = await text(forPage: index).word(near: point, reach: 24) else { return }
             await model.startReading(at: ReadingPosition(page: index, word: word))
@@ -837,7 +999,9 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             key("z", "Undo", #selector(undoEdit), .command), key("z", "Redo", #selector(redoEdit), [.command, .shift]),
             key(UIKeyCommand.inputEscape, "Back to the page", #selector(escape)),
         ]
-        if doc.note.kind == .pdf { commands.append(key(" ", model.isReading ? "Pause or carry on" : "Speed read", #selector(toggleReading))) }
+        if let mode = model.readingMode, model.canRead {
+            commands.append(key(" ", model.isReading ? "Pause or carry on" : mode.name, #selector(toggleReading)))
+        }
         if model.isReading {
             commands += [
                 key(UIKeyCommand.inputLeftArrow, "Previous sentence", #selector(previousSentence)),
@@ -881,28 +1045,28 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 /// The whiteboard's background: one screenful of dots that shifts with the scroll, so the board can be huge.
 private final class BoardGrid: UIView {
     private let tile = UIView()
-    private var key: (CGFloat, Paper)?
+    private var key: (CGFloat, Paper, Bool)?
     private var step: CGFloat = 24
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = true
-        backgroundColor = .white
         isUserInteractionEnabled = false
         addSubview(tile)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func update(offset: CGPoint, zoom: CGFloat, paper: Paper) {
-        if key == nil || abs(key!.0 - zoom) > 0.001 || key!.1 != paper {
-            key = (zoom, paper)
-            step = PageRenderer.paperSpacing * zoom
+    func update(offset: CGPoint, zoom: CGFloat, page: Page) {
+        if key == nil || abs(key!.0 - zoom) > 0.001 || key!.1 != page.paper || key!.2 != page.isDark {
+            key = (zoom, page.paper, page.isDark)
+            backgroundColor = page.paperColor
+            step = page.spacing * zoom
             while step < 14 { step *= 2 }
             let step = step
             let image = UIGraphicsImageRenderer(size: CGSize(width: step, height: step)).image { context in
-                UIColor(cgColor: PageRenderer.paperLine).setFill()
-                switch paper {
+                page.lineColor.setFill()
+                switch page.paper {
                 case .plain: break
                 case .dots:
                     let size = min(2.4, max(1.4, 1.8 * zoom))

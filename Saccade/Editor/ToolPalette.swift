@@ -42,7 +42,7 @@ struct ToolPalette: View {
         let hex = tool == .pen ? tools.penColor : tool == .highlighter ? tools.highlighterColor : nil
         if let hex {
             Capsule().fill(Color(UIColor(hex: hex)))
-                .overlay(Capsule().strokeBorder(.white.opacity(0.7), lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(Color.gray.opacity(0.6), lineWidth: 0.5))
                 .frame(width: 16, height: 4)
                 .offset(y: -3)
                 .allowsHitTesting(false)

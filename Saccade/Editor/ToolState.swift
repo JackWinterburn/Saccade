@@ -62,7 +62,7 @@ final class ToolState {
     @ObservationIgnored private var previous: Tool = .pen
     @ObservationIgnored private let defaults = UserDefaults.standard
 
-    static let penColors = ["17211E", "1F4FD8", "D92D20", "0B6E55", "C76A00"]
+    static let penColors = [InkColor.black, InkColor.white, "1F4FD8", "D92D20", "0B6E55", "C76A00"]
     static let highlighterColors = ["FFD21F", "5FD38A", "6FB7FF", "FF8FB4"]
 
     static let eraserWidths = 6.0...60.0

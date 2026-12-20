@@ -4,7 +4,6 @@ import UIKit
 struct PageLayout {
     let frames: [CGRect]
     let size: CGSize
-    static let gap: CGFloat = 14
 
     init(pages: [Page], isBoard: Bool) {
         if isBoard {
@@ -16,13 +15,13 @@ struct PageLayout {
         let width = pages.map(\.width).max() ?? Page.a4.width
         var y: CGFloat = 0
         frames = pages.map { page in
-            defer { y += page.height + Self.gap }
+            defer { y += page.height }
             return CGRect(x: (width - page.width) / 2, y: y, width: page.width, height: page.height)
         }
-        size = CGSize(width: width, height: max(1, y - Self.gap))
+        size = CGSize(width: width, height: max(1, y))
     }
 
-    /// The page at a height; a point in a gap belongs to the page above it.
+    /// The page at a height. Anything past either end belongs to the nearest page.
     func index(atY y: CGFloat) -> Int {
         var low = 0, high = frames.count - 1
         while low < high {
@@ -45,6 +44,8 @@ final class PageView: UIView {
     private let photoURL: (String) -> URL
     private let showsBackground: Bool
 
+    /// Fills the screen either side of a page narrower than the rest.
+    private let surround = CALayer()
     private let base = CALayer()
     private let patch = CALayer()
     private let markLayer = CALayer()
@@ -57,26 +58,34 @@ final class PageView: UIView {
     private var patchKey: (CGRect, CGFloat)?
     private var zoom: CGFloat = 1
 
+    /// The page's background, as far as can be told from its top edge.
+    private(set) var color: UIColor
+    /// Called with the colour along the top edge once the page has been drawn.
+    var onColor: ((UIColor) -> Void)?
+
     /// Lifted onto the canvas for editing, so hidden here.
     var liftedItem: UUID? { didSet { itemViews.forEach { $1.isHidden = $0 == liftedItem } } }
 
-    init(page: Page, isBoard: Bool, renderer: PageRenderer, photoURL: @escaping (String) -> URL) {
+    /// `width` is that of the widest page. `isFirst` leaves out the line that marks where one page ends and the next begins.
+    init(page: Page, width: CGFloat, isFirst: Bool, isBoard: Bool, renderer: PageRenderer, photoURL: @escaping (String) -> URL) {
         self.page = page
         self.renderer = renderer
         self.photoURL = photoURL
         showsBackground = !isBoard
+        color = page.paperColor
         super.init(frame: CGRect(origin: .zero, size: page.size))
         isUserInteractionEnabled = false
         if showsBackground {
-            backgroundColor = .white
-            layer.shadowOpacity = 0.14
-            layer.shadowRadius = 5
-            layer.shadowOffset = CGSize(width: 0, height: 1)
-            layer.shadowPath = CGPath(rect: bounds, transform: nil)
+            surround.backgroundColor = page.paperColor.cgColor
+            surround.frame = CGRect(x: (page.width - width) / 2, y: 0, width: width, height: page.height)
         }
         base.frame = bounds
+        let edge = CALayer()
+        edge.backgroundColor = UIColor(white: 0.5, alpha: 0.4).cgColor
+        edge.frame = CGRect(x: surround.frame.minX, y: 0, width: width, height: 0.5)
+        edge.isHidden = isFirst || isBoard
         let still: [String: CAAction] = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "sublayers": NSNull()]
-        [base, patch, markLayer].forEach { $0.actions = still; layer.addSublayer($0) }
+        [surround, base, patch, edge, markLayer].forEach { $0.actions = still; layer.addSublayer($0) }
         markLayer.compositingFilter = "multiplyBlendMode" // like real highlighter ink: the print stays black
         addSubview(itemLayer)
         itemLayer.frame = bounds
@@ -113,7 +122,7 @@ final class PageView: UIView {
         for item in content.items {
             let view = itemViews[item.id] ?? ItemView()
             if itemViews[item.id] == nil { itemViews[item.id] = view }
-            view.show(item, zoom: zoom, photoURL: photoURL)
+            view.show(item, zoom: zoom, isDark: page.isDark, photoURL: photoURL)
             view.isHidden = item.id == liftedItem
             itemLayer.addSubview(view)
         }
@@ -137,6 +146,11 @@ final class PageView: UIView {
                 let image = await renderer.background(page, rect: CGRect(origin: .zero, size: page.size), scale: scale)
                 guard !Task.isCancelled, let image else { return }
                 base.contents = image
+                if page.pdfIndex != nil, let color = image.topColor {
+                    surround.backgroundColor = color.cgColor
+                    self.color = color
+                    onColor?(color)
+                }
             }
         }
         let area = visible.intersection(bounds)
@@ -164,6 +178,7 @@ final class ItemView: UIView {
     private let label = UILabel()
     private(set) var item: Item?
     private var zoom: CGFloat = 1
+    private var isDark = false
     private var loaded: (name: String, pixels: CGFloat)?
     private var photoURL: ((String) -> URL)?
 
@@ -171,7 +186,7 @@ final class ItemView: UIView {
         super.init(frame: frame)
         layer.anchorPoint = .zero
         image.contentMode = .scaleToFill
-        image.backgroundColor = UIColor(white: 0.92, alpha: 1)
+        image.backgroundColor = UIColor(white: 0.5, alpha: 0.16)
         label.numberOfLines = 0
         addSubview(image)
         addSubview(label)
@@ -179,9 +194,10 @@ final class ItemView: UIView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ item: Item, zoom: CGFloat, photoURL: @escaping (String) -> URL) {
+    func show(_ item: Item, zoom: CGFloat, isDark: Bool, photoURL: @escaping (String) -> URL) {
         self.item = item
         self.zoom = zoom
+        self.isDark = isDark
         self.photoURL = photoURL
         apply()
     }
@@ -200,7 +216,7 @@ final class ItemView: UIView {
         image.isHidden = item.kind != .photo
         label.isHidden = item.kind != .text
         if item.kind == .text {
-            label.attributedText = NSAttributedString(string: item.text, attributes: TextStyle.attributes(item.fontSize * zoom))
+            label.attributedText = NSAttributedString(string: item.text, attributes: TextStyle.attributes(item.fontSize * zoom, isDark: isDark))
             label.frame = CGRect(origin: .zero, size: label.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)))
             label.frame.size.width = bounds.width
         } else {

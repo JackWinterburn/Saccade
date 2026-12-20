@@ -52,7 +52,7 @@ actor PageRenderer {
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: -rect.minX, y: -rect.minY)
             Self.drawBackground(page, pdf: page.pdfIndex.flatMap { self.pdf?.page(at: $0) }, clip: rect, in: context)
-            Self.drawContent(content, drawing, clip: rect, inkScale: scale, photo: photo, in: context)
+            Self.drawContent(content, drawing, on: page, clip: rect, inkScale: scale, photo: photo, in: context)
         }
     }
 
@@ -87,28 +87,29 @@ actor PageRenderer {
 
     // MARK: Drawing, shared by the canvas, thumbnails and export
 
-    static let paperSpacing: CGFloat = 24
-    static let paperLine = CGColor(srgbRed: 0.80, green: 0.81, blue: 0.84, alpha: 1)
-
     static func drawBackground(_ page: Page, pdf: PDFPage?, clip: CGRect, in context: CGContext) {
         if let pdf {
             pdf.drawUpright(in: context)
             return
         }
-        let step = paperSpacing
-        let area = clip.intersection(CGRect(origin: .zero, size: page.size))
+        context.setFillColor(page.paperColor.cgColor)
+        context.fill(clip)
+        let step = page.spacing
+        // None right at the bottom, where the edge of the page is already a line.
+        let area = clip.intersection(CGRect(x: 0, y: 0, width: page.width, height: page.height - step / 3))
         // Lines below one pixel only turn the page grey.
         guard !area.isNull, abs(context.ctm.a) * step >= 4 else { return }
         let rows = stride(from: max(step, (area.minY / step).rounded(.down) * step), to: area.maxY, by: step)
         let columns = stride(from: max(step, (area.minX / step).rounded(.down) * step), to: area.maxX, by: step)
-        context.setStrokeColor(paperLine)
-        context.setFillColor(paperLine)
+        context.setStrokeColor(page.lineColor.cgColor)
+        context.setFillColor(page.lineColor.cgColor)
         context.setLineWidth(0.6)
         switch page.paper {
         case .plain:
             break
         case .ruled:
-            for y in rows where y >= step * 3 {
+            let heading: CGFloat = page.lineHeight == nil ? 3 : 2 // clear space at the top
+            for y in rows where y >= step * heading - 0.01 {
                 context.strokeLineSegments(between: [CGPoint(x: area.minX, y: y), CGPoint(x: area.maxX, y: y)])
             }
         case .grid:
@@ -119,7 +120,7 @@ actor PageRenderer {
         }
     }
 
-    static func drawContent(_ content: PageContent, _ drawing: PKDrawing?, clip: CGRect, inkScale: CGFloat,
+    static func drawContent(_ content: PageContent, _ drawing: PKDrawing?, on page: Page, clip: CGRect, inkScale: CGFloat,
                             photo: (String) -> URL, in context: CGContext) {
         context.saveGState()
         context.setBlendMode(.multiply)
@@ -135,13 +136,13 @@ actor PageRenderer {
                     UIImage(cgImage: image).draw(in: item.frame)
                 }
             case .text:
-                (item.text as NSString).draw(with: item.frame, options: [.usesLineFragmentOrigin], attributes: TextStyle.attributes(item.fontSize), context: nil)
+                (item.text as NSString).draw(with: item.frame, options: [.usesLineFragmentOrigin], attributes: TextStyle.attributes(item.fontSize, isDark: page.isDark), context: nil)
             }
         }
         if let drawing, !drawing.strokes.isEmpty {
             let area = drawing.bounds.intersection(clip)
             guard !area.isNull, !area.isEmpty else { return }
-            // Ink colours flip in dark mode; paper is always white, so always draw them as light.
+            // Ink would flip with the system's dark mode. Paper doesn't, so always draw it as light.
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
                 drawing.image(from: area, scale: max(1, inkScale)).draw(in: area)
             }
@@ -149,14 +150,70 @@ actor PageRenderer {
     }
 }
 
+extension Page {
+    var paperColor: UIColor { isDark ? .black : .white }
+    var lineColor: UIColor { isDark ? UIColor(white: 0.24, alpha: 1) : UIColor(red: 0.80, green: 0.81, blue: 0.84, alpha: 1) }
+}
+
+/// Keeps ink readable when the paper under it changes colour.
+enum InkColor {
+    static let black = "17211E", white = "FFFFFF"
+
+    /// What a colour should become on this paper, or nil if it can be read as it is. Black and white swap; other
+    /// colours stay, unless they are so dark that they would vanish into black.
+    static func adapted(_ hex: String, toDark isDark: Bool) -> String? {
+        let value = UInt32(hex, radix: 16) ?? 0
+        let parts = [value >> 16 & 0xFF, value >> 8 & 0xFF, value & 0xFF].map { Double($0) / 255 }
+        let light = zip(parts, [0.2126, 0.7152, 0.0722]).map { pow($0, 2.2) * $1 }.reduce(0, +)
+        let high = parts.max() ?? 0, isGrey = high - (parts.min() ?? 0) < 0.15
+        guard isDark else { return isGrey && light > 0.75 ? black : nil }
+        guard light < 0.05 else { return nil }
+        if isGrey { return white }
+        // As bright as it goes, and a little paler: pure blue is hard to read on black.
+        return parts.map { String(format: "%02X", Int((($0 / high) * 0.6 + 0.4) * 255)) }.joined()
+    }
+}
+
+extension PKDrawing {
+    func adapted(toDark isDark: Bool) -> PKDrawing {
+        PKDrawing(strokes: strokes.map { stroke in
+            guard let hex = InkColor.adapted(stroke.ink.color.hex, toDark: isDark) else { return stroke }
+            var stroke = stroke
+            stroke.ink = PKInk(stroke.ink.inkType, color: UIColor(hex: hex).withAlphaComponent(stroke.ink.color.cgColor.alpha))
+            return stroke
+        })
+    }
+}
+
+extension CGImage {
+    /// The colour along the top edge, for carrying a page's background past its end.
+    var topColor: UIColor? {
+        guard let row = cropping(to: CGRect(x: 0, y: 0, width: width, height: 1)) else { return nil }
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(row, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return UIColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1)
+    }
+}
+
+extension UIColor {
+    var isDark: Bool {
+        var white: CGFloat = 1
+        getWhite(&white, alpha: nil)
+        return white < 0.5
+    }
+}
+
 enum TextStyle {
     /// Avenir Next scales evenly, unlike the system font, so lines break in the same place at every zoom.
-    static func attributes(_ size: CGFloat) -> [NSAttributedString.Key: Any] {
+    static func attributes(_ size: CGFloat, isDark: Bool = false) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineHeightMultiple = 1.1
         return [
             .font: UIFont(name: "AvenirNext-Regular", size: size) ?? .systemFont(ofSize: size),
-            .foregroundColor: UIColor(hex: "17211E"),
+            .foregroundColor: UIColor(hex: isDark ? InkColor.white : InkColor.black),
             .paragraphStyle: paragraph,
         ]
     }

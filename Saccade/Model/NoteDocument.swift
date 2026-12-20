@@ -111,6 +111,13 @@ final class NoteDocument {
         onContentChange?(nil)
     }
 
+    /// Adds a page at the end. Nothing else moves, so earlier steps can still be undone.
+    func append(_ page: Page) {
+        note.pages.append(page)
+        noteDirty = true
+        scheduleSave()
+    }
+
     func rename(_ title: String) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title != note.title else { return }

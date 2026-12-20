@@ -18,6 +18,7 @@ final class ItemEditor: UIView, UITextViewDelegate {
     let resizePan = UIPanGestureRecognizer()
     private var startFrame = CGRect.zero
     private let pageSize: CGSize
+    private let isDark: Bool
     private let photoURL: (String) -> URL
 
     static let reach: CGFloat = 22
@@ -31,6 +32,7 @@ final class ItemEditor: UIView, UITextViewDelegate {
         self.item = item
         pageID = page.id
         pageSize = page.size
+        isDark = page.isDark
         self.zoom = zoom
         self.photoURL = photoURL
         super.init(frame: .zero)
@@ -65,7 +67,7 @@ final class ItemEditor: UIView, UITextViewDelegate {
 
     private func applyFont() {
         guard item.kind == .text else { return }
-        let attributes = TextStyle.attributes(item.fontSize * zoom)
+        let attributes = TextStyle.attributes(item.fontSize * zoom, isDark: isDark)
         let selection = textView.selectedRange
         textView.attributedText = NSAttributedString(string: item.text, attributes: attributes)
         textView.typingAttributes = attributes
@@ -89,7 +91,7 @@ final class ItemEditor: UIView, UITextViewDelegate {
         if item.kind == .photo {
             var shown = item
             shown.frame = CGRect(origin: .zero, size: item.frame.size)
-            photo.show(shown, zoom: zoom, photoURL: photoURL)
+            photo.show(shown, zoom: zoom, isDark: isDark, photoURL: photoURL)
             photo.transform = .identity
             photo.layer.position = .zero
         }

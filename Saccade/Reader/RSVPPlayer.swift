@@ -19,23 +19,29 @@ final class RSVPPlayer {
         didSet {
             let clamped = min(max(wpm, Pacing.wpmRange.lowerBound), Pacing.wpmRange.upperBound)
             if wpm != clamped { wpm = clamped }
-            UserDefaults.standard.set(wpm, forKey: "wpm")
+            UserDefaults.standard.set(wpm, forKey: paceKey)
         }
     }
     var skipsFurniture: Bool { didSet { UserDefaults.standard.set(skipsFurniture, forKey: "skipsFurniture") } }
 
+    /// Each way of reading remembers its own speed.
+    @ObservationIgnored var paceKey = "wpm" { didSet { if paceKey != oldValue { wpm = UserDefaults.standard.integer(forKey: paceKey) } } }
+
     @ObservationIgnored var onPage: (() -> Void)?
+    @ObservationIgnored var onWord: (() -> Void)?
     @ObservationIgnored var onFinish: (() -> Void)?
     @ObservationIgnored private let index: TextIndex
     @ObservationIgnored private let pages: () -> [Page]
     @ObservationIgnored private var average = 1.0
+    /// Extra time for the word now showing.
+    @ObservationIgnored private var extra = 0.0
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var stepTask: Task<Void, Never>?
 
     init(index: TextIndex, pages: @escaping () -> [Page]) {
         self.index = index
         self.pages = pages
-        UserDefaults.standard.register(defaults: ["wpm": 300, "skipsFurniture": true])
+        UserDefaults.standard.register(defaults: ["wpm": 300, "followPace": 220, "skipsFurniture": true])
         wpm = UserDefaults.standard.integer(forKey: "wpm")
         skipsFurniture = UserDefaults.standard.bool(forKey: "skipsFurniture")
     }
@@ -59,6 +65,7 @@ final class RSVPPlayer {
                     onPage?()
                     prefetch(page + 1)
                 }
+                onWord?()
                 return true
             }
             page += 1
@@ -76,7 +83,8 @@ final class RSVPPlayer {
             while !Task.isCancelled, let word, let position {
                 // Ease in over the first few words, so the eye settles before full speed.
                 let ramp = 1 + 0.7 * max(0, 1 - Double(shown) / 6)
-                deadline += .seconds(Pacing.seconds(word, wpm: wpm, average: average) * ramp)
+                deadline += .seconds(Pacing.seconds(word, wpm: wpm, average: average) * ramp + extra)
+                extra = 0
                 try? await Task.sleep(until: deadline, tolerance: .milliseconds(2))
                 guard !Task.isCancelled else { return }
                 if self.position != position { // the reader stepped to another sentence meanwhile
@@ -98,7 +106,11 @@ final class RSVPPlayer {
         }
     }
 
+    /// Gives the word now showing longer, once.
+    func linger(_ seconds: Double) { extra = seconds }
+
     func pause() {
+        extra = 0
         task?.cancel()
         task = nil
         stepTask?.cancel()
