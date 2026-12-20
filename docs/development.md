@@ -1,0 +1,58 @@
+# Development
+
+## Requirements
+
+- Xcode 27 or later. The project was built with Xcode 27.3.
+- iOS or iPadOS 18, or macOS 15.
+
+There is nothing to install and no package to fetch.
+
+## Build and test
+
+In Xcode, ⌘R runs the app and ⌘U runs the tests. From the command line:
+
+```bash
+xcodebuild -project Saccade.xcodeproj -scheme Saccade -derivedDataPath build \
+  -destination 'platform=iOS Simulator,name=iPhone 16' test
+```
+
+Use any simulator you have; `xcrun simctl list devices available` lists them. For the Mac, signed to run on this machine only:
+
+```bash
+xcodebuild -project Saccade.xcodeproj -scheme Saccade -derivedDataPath build \
+  -destination 'platform=macOS,variant=Mac Catalyst' CODE_SIGN_IDENTITY=- build
+```
+
+The app is then in `build/Build/Products/Debug-maccatalyst`.
+
+## Project layout
+
+Xcode picks up files from the folders automatically, so adding a Swift file to `Saccade/` or `SaccadeTests/` is enough. `Config/` holds the Info.plist and the Mac sandbox entitlements.
+
+`DEVELOPMENT_TEAM` is deliberately not set. If you choose a team in Xcode, it is written to `project.pbxproj`; leave that change out of commits.
+
+## Tests
+
+| File | Covers |
+| --- | --- |
+| `ReaderTests.swift` | Word order and positions, columns, rotated and scanned pages, hyphenation, pacing, resuming |
+| `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
+
+The PDFs in `SaccadeTests/Fixtures` were generated for this project.
+
+## Check by hand
+
+The simulator can't cover these. Try them on real devices after changing the canvas, tools or storage:
+
+- [ ] Pressure and tilt with Apple Pencil
+- [ ] Resting a palm on the page while writing
+- [ ] Pencil double-tap and squeeze
+- [ ] The same note open on two devices through iCloud Drive
+- [ ] Choosing a sync folder on the Mac
+- [ ] Saving an exported PDF on the Mac
+
+None of these had been checked at the first commit.
+
+## Regenerating assets
+
+`swift Tools/make-assets.swift`, run from the project folder, rebuilds the app icon and the bundled guide, *Reading with Saccade*.

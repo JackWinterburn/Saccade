@@ -1,0 +1,14 @@
+# Build output
+build/
+DerivedData/
+*.xcresult
+
+# Per-person Xcode state
+xcuserdata/
+*.xcuserstate
+
+# Swift packages
+.build/
+.swiftpm/
+
+.DS_Store

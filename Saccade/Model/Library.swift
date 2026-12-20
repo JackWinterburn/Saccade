@@ -1,0 +1,291 @@
+import Foundation
+import Observation
+import PDFKit
+
+enum LibraryError: LocalizedError {
+    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, folderUnavailable, ownFolder
+
+    var errorDescription: String? {
+        switch self {
+        case .notAPDF: "That file isn’t a PDF Saccade can read."
+        case .lockedPDF: "That PDF is password-protected. Remove the password in Preview or Files, then import it again."
+        case .photoTooLarge(let bytes):
+            "That photo is \(bytes.formatted(.byteCount(style: .file))). Photos need to be under \(PhotoLimit.bytes.formatted(.byteCount(style: .file)))."
+        case .notAPhoto: "That file isn’t a photo Saccade can read."
+        case .folderUnavailable: "Saccade can’t open that folder. Choose it again, or pick a different one."
+        case .ownFolder: "That folder is only on this device, so it can’t sync. Choose iCloud Drive in the folder list instead."
+        }
+    }
+}
+
+enum PhotoLimit {
+    /// Largest photo that can be added to a page.
+    static let bytes = 10_000_000
+}
+
+@MainActor @Observable
+final class Library {
+    private(set) var notes: [Note] = []
+    private(set) var readings: [UUID: ReadingState] = [:]
+    private(set) var loaded = false
+    private(set) var disk: LibraryDisk
+    private(set) var usesChosenFolder = false
+    var errorMessage: String?
+
+    /// Set by the open editor so folder changes reach it.
+    @ObservationIgnored var onExternalChange: (() -> Void)?
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var scopedURL: URL?
+    @ObservationIgnored private var watching = false
+
+    /// Where notes live until a sync folder is chosen.
+    @ObservationIgnored private let localRoot: URL
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let bookmarkKey = "libraryFolderBookmark"
+    private static let includedKey = "includedVersions"
+
+    init(localRoot: URL = .documentsDirectory.appending(path: "Saccade", directoryHint: .isDirectory), defaults: UserDefaults = .standard) {
+        self.localRoot = localRoot
+        self.defaults = defaults
+        if let (folder, scope) = Self.resolveBookmark(in: defaults) {
+            disk = LibraryDisk(root: folder)
+            scopedURL = scope
+            usesChosenFolder = true
+        } else {
+            disk = LibraryDisk(root: localRoot)
+            if defaults.data(forKey: Self.bookmarkKey) != nil {
+                errorMessage = "Saccade can’t reach your sync folder, so it’s showing the notes stored on this device. Choose the folder again in Sync."
+            }
+        }
+    }
+
+    var active: [Note] { notes.filter { $0.deletedAt == nil } }
+    var trashed: [Note] { notes.filter { $0.deletedAt != nil } }
+
+    // MARK: Loading
+
+    func startWatching() {
+        guard !watching else { return }
+        watching = true
+        disk.presenter.onChange = { [weak self] in
+            Task { @MainActor in self?.scheduleReload() }
+        }
+        NSFileCoordinator.addFilePresenter(disk.presenter)
+        scheduleReload(after: .zero)
+    }
+
+    /// File presenters must not outlive the foreground on iOS, or they can block other apps.
+    func stopWatching() {
+        guard watching else { return }
+        watching = false
+        NSFileCoordinator.removeFilePresenter(disk.presenter)
+    }
+
+    private func scheduleReload(after delay: Duration = .milliseconds(600)) {
+        reloadTask?.cancel()
+        reloadTask = Task {
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await reload()
+            onExternalChange?()
+        }
+    }
+
+    func reload() async {
+        let disk = disk
+        let ids = await disk.noteIDs()
+        for id in ids {
+            guard let note = await disk.note(id) else { continue }
+            let reading = await disk.reading(id)
+            guard disk === self.disk, !Task.isCancelled else { return }
+            // A local edit may not have reached the disk yet; never step back to an older version.
+            if let known = notes.first(where: { $0.id == id }), known.modifiedAt > note.modifiedAt { continue }
+            store(note)
+            if let reading { readings[id] = reading }
+        }
+        let present = Set(ids)
+        notes.removeAll { !present.contains($0.id) }
+        loaded = true
+    }
+
+    private func store(_ note: Note) {
+        if let index = notes.firstIndex(where: { $0.id == note.id }) {
+            if notes[index] != note { notes[index] = note }
+        } else {
+            notes.append(note)
+        }
+    }
+
+    // MARK: Creating
+
+    func createNotebook(paper: Paper = .ruled) async throws -> Note {
+        try await add(Note(title: "Untitled notebook", kind: .notebook, pages: [.blank(paper)]))
+    }
+
+    func createWhiteboard() async throws -> Note {
+        try await add(Note(title: "Untitled whiteboard", kind: .whiteboard, pages: [.blank(.dots, size: Page.board)]))
+    }
+
+    func importPDF(_ url: URL) async throws -> Note {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+        let id = UUID()
+        try await disk.importPDF(from: url, note: id)
+        let pdfURL = disk.pdfURL(id)
+        let pages = Result { try Self.pages(ofPDFAt: pdfURL) }
+        guard case .success(let pages) = pages else {
+            try? await disk.delete(id)
+            _ = try pages.get()
+            throw LibraryError.notAPDF
+        }
+        let title = url.deletingPathExtension().lastPathComponent
+        return try await add(Note(id: id, title: title, kind: .pdf, pages: pages))
+    }
+
+    nonisolated static func pages(ofPDFAt url: URL) throws -> [Page] {
+        guard let pdf = PDFDocument(url: url) else { throw LibraryError.notAPDF }
+        guard !pdf.isLocked else { throw LibraryError.lockedPDF }
+        guard pdf.pageCount > 0 else { throw LibraryError.notAPDF }
+        return (0..<pdf.pageCount).compactMap { index in
+            guard let page = pdf.page(at: index) else { return nil }
+            let size = page.displaySize
+            return Page(width: size.width, height: size.height, pdfIndex: index)
+        }
+    }
+
+    private func add(_ note: Note) async throws -> Note {
+        try await disk.save(note)
+        store(note)
+        return note
+    }
+
+    // MARK: Changing
+
+    func save(_ note: Note) {
+        store(note)
+        Task {
+            do { try await disk.save(note) } catch { errorMessage = "Couldn’t save “\(note.title)”. \(error.localizedDescription)" }
+        }
+    }
+
+    func setReading(_ reading: ReadingState, for id: UUID) {
+        readings[id] = reading
+        Task { try? await disk.save(reading, for: id) }
+    }
+
+    private func change(_ id: UUID, _ edit: (inout Note) -> Void) {
+        guard var note = notes.first(where: { $0.id == id }) else { return }
+        edit(&note)
+        note.modifiedAt = Date()
+        save(note)
+    }
+
+    func rename(_ id: UUID, to title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        change(id) { $0.title = title }
+    }
+
+    func toggleFavourite(_ id: UUID) { change(id) { $0.favourite.toggle() } }
+    func trash(_ id: UUID) { change(id) { $0.deletedAt = Date() } }
+    func restore(_ id: UUID) { change(id) { $0.deletedAt = nil } }
+
+    func deleteForever(_ id: UUID) async {
+        do {
+            try await disk.delete(id)
+            notes.removeAll { $0.id == id }
+        } catch {
+            errorMessage = "Couldn’t delete that note. \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: Sync folder
+
+    /// Every device that picks the same place ends up in the same `Saccade` folder, wherever in it the user tapped.
+    nonisolated static func libraryFolder(in picked: URL) -> URL {
+        picked.lastPathComponent == "Saccade" ? picked : picked.appending(path: "Saccade", directoryHint: .isDirectory)
+    }
+
+    /// The folder as people know it, such as “iCloud Drive › Saccade”, without the system path around it.
+    var folderName: String {
+        let parts = disk.root.pathComponents
+        let iCloud = parts.firstIndex(of: "com~apple~CloudDocs").map { ["iCloud Drive"] + parts[($0 + 1)...] }
+        return (iCloud ?? Array(parts.suffix(2))).joined(separator: " › ")
+    }
+
+    /// Moves the library to a folder the user picked and copies this device's notes into it.
+    func useFolder(_ picked: URL) async {
+        // The system picker opens here, one tap away from a "sync folder" that never leaves the device.
+        let own = localRoot.resolvingSymlinksInPath().path, chosen = Self.libraryFolder(in: picked).resolvingSymlinksInPath().path
+        guard chosen != own, !chosen.hasPrefix(own + "/") else {
+            errorMessage = LibraryError.ownFolder.localizedDescription
+            return
+        }
+        let scoped = picked.startAccessingSecurityScopedResource()
+        do {
+            let bookmark = try picked.bookmarkData(options: Self.bookmarkCreation)
+            let next = LibraryDisk(root: Self.libraryFolder(in: picked))
+            try FileManager.default.createDirectory(at: next.root, withIntermediateDirectories: true)
+            try await carryNotes(to: next)
+            defaults.set(bookmark, forKey: Self.bookmarkKey)
+            switchTo(next, scope: scoped ? picked : nil, chosen: true)
+        } catch {
+            if scoped { picked.stopAccessingSecurityScopedResource() }
+            errorMessage = LibraryError.folderUnavailable.localizedDescription
+        }
+    }
+
+    func useThisDevice() async {
+        let local = LibraryDisk(root: localRoot)
+        do {
+            try FileManager.default.createDirectory(at: local.root, withIntermediateDirectories: true)
+            try await carryNotes(to: local)
+            defaults.removeObject(forKey: Self.bookmarkKey)
+            switchTo(local, scope: nil, chosen: false)
+        } catch {
+            errorMessage = "Couldn’t copy your notes to this device. \(error.localizedDescription)"
+        }
+    }
+
+    private func carryNotes(to next: LibraryDisk) async throws {
+        let known = defaults.data(forKey: Self.includedKey).flatMap { try? LibraryDisk.decoder.decode(IncludedVersions.self, from: $0) }
+        let result = try await next.absorb(disk, included: known ?? [:])
+        defaults.set(try LibraryDisk.encoder.encode(result.included), forKey: Self.includedKey)
+        if result.unreadable > 0 {
+            errorMessage = "\(result.unreadable) of your notes couldn’t be read, so they weren’t copied. They’re still in the old location. If they’re in iCloud, check your connection."
+        }
+    }
+
+    private func switchTo(_ next: LibraryDisk, scope: URL?, chosen: Bool) {
+        stopWatching()
+        if scopedURL != scope { scopedURL?.stopAccessingSecurityScopedResource() }
+        scopedURL = scope
+        disk = next
+        usesChosenFolder = chosen
+        notes = []
+        readings = [:]
+        loaded = false
+        startWatching()
+    }
+
+    #if targetEnvironment(macCatalyst)
+    private static let bookmarkCreation: URL.BookmarkCreationOptions = .withSecurityScope
+    private static let bookmarkResolution: URL.BookmarkResolutionOptions = .withSecurityScope
+    #else
+    private static let bookmarkCreation: URL.BookmarkCreationOptions = []
+    private static let bookmarkResolution: URL.BookmarkResolutionOptions = []
+    #endif
+
+    private static func resolveBookmark(in defaults: UserDefaults) -> (folder: URL, scope: URL?)? {
+        guard let data = defaults.data(forKey: bookmarkKey) else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: bookmarkResolution, bookmarkDataIsStale: &stale)
+        else { return nil }
+        let scoped = url.startAccessingSecurityScopedResource()
+        if stale, let fresh = try? url.bookmarkData(options: bookmarkCreation) {
+            defaults.set(fresh, forKey: bookmarkKey)
+        }
+        return (libraryFolder(in: url), scoped ? url : nil)
+    }
+}

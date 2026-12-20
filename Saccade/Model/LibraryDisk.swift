@@ -1,0 +1,295 @@
+import Foundation
+import PencilKit
+
+/// Reads and writes a library folder.
+///
+/// Layout, one folder per note:
+///
+///     <note id>/note.json            title, kind, page list
+///     <note id>/source.pdf           the imported PDF, never modified
+///     <note id>/reading.json         speed-reading position
+///     <note id>/pages/<page id>.json photos, text boxes, highlights
+///     <note id>/ink/<page id>.ink    PencilKit drawing
+///     <note id>/photos/<file>
+///
+/// Each page is its own file, so edits to different pages on different devices never collide. All access is
+/// coordinated, which is what makes the folder safe inside iCloud Drive.
+actor LibraryDisk {
+    nonisolated let root: URL
+    nonisolated let presenter: LibraryPresenter
+    private let queue = DispatchSerialQueue(label: "saccade.library-disk")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    init(root: URL) {
+        self.root = root
+        presenter = LibraryPresenter(root: root)
+    }
+
+    nonisolated func folder(_ id: UUID) -> URL { root.appending(path: id.uuidString, directoryHint: .isDirectory) }
+    nonisolated func pdfURL(_ id: UUID) -> URL { folder(id).appending(path: "source.pdf") }
+    nonisolated func photoURL(_ id: UUID, _ name: String) -> URL { folder(id).appending(path: "photos/\(name)") }
+
+    // MARK: Notes
+
+    func noteIDs() -> [UUID] {
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return names.compactMap(UUID.init(uuidString:))
+    }
+
+    func note(_ id: UUID) -> Note? {
+        let url = folder(id).appending(path: "note.json")
+        resolveConflicts(at: url, merge: Merge.noteFile)
+        return decode(Note.self, at: url)
+    }
+
+    func reading(_ id: UUID) -> ReadingState? {
+        decode(ReadingState.self, at: folder(id).appending(path: "reading.json"))
+    }
+
+    func save(_ note: Note) throws {
+        try write(Self.encoder.encode(note), to: folder(note.id).appending(path: "note.json"))
+    }
+
+    func save(_ reading: ReadingState, for id: UUID) throws {
+        try write(Self.encoder.encode(reading), to: folder(id).appending(path: "reading.json"))
+    }
+
+    func delete(_ id: UUID) throws {
+        var failure: Error?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: presenter)
+            .coordinate(writingItemAt: folder(id), options: .forDeleting, error: &coordinationError) { url in
+                do { try FileManager.default.removeItem(at: url) } catch { failure = error }
+            }
+        if let error = coordinationError ?? failure { throw error }
+    }
+
+    // MARK: Page files
+
+    func pageFiles(_ id: UUID) -> [PageFile: Data] {
+        var result: [PageFile: Data] = [:]
+        for kind in PageFile.Kind.allCases {
+            let dir = folder(id).appending(path: kind.folder)
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
+                guard let page = UUID(uuidString: (name as NSString).deletingPathExtension) else { continue }
+                let file = PageFile(page: page, kind: kind)
+                let url = dir.appending(path: file.name)
+                resolveConflicts(at: url) { Merge.pageFile($0, $1, kind: kind) }
+                if let data = try? read(url) { result[file] = data }
+            }
+        }
+        return result
+    }
+
+    func write(_ data: Data, page file: PageFile, note id: UUID) throws {
+        try write(data, to: folder(id).appending(path: file.kind.folder).appending(path: file.name))
+    }
+
+    func writePhoto(_ data: Data, name: String, note id: UUID) throws {
+        try write(data, to: photoURL(id, name))
+    }
+
+    func importPDF(from source: URL, note id: UUID) throws {
+        let data = try read(source)
+        try write(data, to: pdfURL(id))
+    }
+
+    /// Brings every note in `other` into this library, leaving `other` as it is.
+    ///
+    /// The two folders may have shared notes before and changed since. `included` lists, per note, the versions
+    /// already folded into a later one: a side still at such a version has nothing new and gives way to the other.
+    /// When both sides have moved on, they are merged.
+    func absorb(_ other: LibraryDisk, included: IncludedVersions) async throws -> (included: IncludedVersions, unreadable: Int) {
+        var included = included
+        var unreadable = 0
+        for id in await other.noteIDs() {
+            guard let theirs = await other.note(id) else {
+                unreadable += 1
+                continue
+            }
+            if let ours = note(id) {
+                let seen = included[id, default: []]
+                if ours.modifiedAt != theirs.modifiedAt, !seen.contains(theirs.modifiedAt) {
+                    try await update(ours, with: theirs, from: other, replacing: seen.contains(ours.modifiedAt))
+                }
+                if let reading = await other.reading(id), reading.updatedAt > (self.reading(id)?.updatedAt ?? .distantPast) {
+                    try save(reading, for: id)
+                }
+            } else {
+                try copyFolder(id, from: other)
+            }
+            included[id, default: []].insert(theirs.modifiedAt)
+        }
+        return (included, unreadable)
+    }
+
+    private func update(_ ours: Note, with theirs: Note, from other: LibraryDisk, replacing: Bool) async throws {
+        let id = ours.id
+        let mine = pageFiles(id)
+        for (file, data) in await other.pageFiles(id) where mine[file] != data {
+            if !replacing, let existing = mine[file] {
+                if let merged = Merge.pageFile(existing, data, kind: file.kind) { try write(merged, page: file, note: id) }
+            } else {
+                try write(data, page: file, note: id)
+            }
+        }
+        let photos = other.folder(id).appending(path: "photos")
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: photos.path)) ?? []
+        where !FileManager.default.fileExists(atPath: photoURL(id, name).path) {
+            try writePhoto(Self.read(photos.appending(path: name)), name: name, note: id)
+        }
+        // Last, so a copy that stops halfway is picked up again next time.
+        var result = theirs
+        if !replacing {
+            result = Merge.note(ours, theirs)
+            result.modifiedAt = Date()
+        }
+        try save(result)
+    }
+
+    /// Copies under a temporary name first, so half a note is never mistaken for a whole one.
+    private func copyFolder(_ id: UUID, from other: LibraryDisk) throws {
+        let files = FileManager.default
+        let partial = root.appending(path: ".copying-\(id.uuidString)", directoryHint: .isDirectory)
+        try? files.removeItem(at: partial)
+        do {
+            try files.copyItem(at: other.folder(id), to: partial)
+            if files.fileExists(atPath: folder(id).path) { try files.removeItem(at: folder(id)) }
+            try files.moveItem(at: partial, to: folder(id))
+        } catch {
+            try? files.removeItem(at: partial)
+            throw error
+        }
+    }
+
+    // MARK: Coordinated primitives
+
+    private func decode<T: Decodable>(_ type: T.Type, at url: URL) -> T? {
+        guard let data = try? read(url) else { return nil }
+        return try? Self.decoder.decode(type, from: data)
+    }
+
+    private func read(_ url: URL) throws -> Data { try Self.read(url, presenter: presenter) }
+
+    /// Blocks until the file is available locally, downloading it from iCloud when needed.
+    nonisolated static func read(_ url: URL, presenter: NSFilePresenter? = nil) throws -> Data {
+        var result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: presenter)
+            .coordinate(readingItemAt: url, options: [], error: &coordinationError) { url in
+                result = Result { try Data(contentsOf: url, options: .mappedIfSafe) }
+            }
+        if let coordinationError { throw coordinationError }
+        return try result.get()
+    }
+
+    private func write(_ data: Data, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var failure: Error?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: presenter)
+            .coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { url in
+                do { try data.write(to: url, options: .atomic) } catch { failure = error }
+            }
+        if let error = coordinationError ?? failure { throw error }
+    }
+
+    /// When two devices edited the same page offline, iCloud keeps both versions. Fold them together so that
+    /// neither device's work is lost.
+    private func resolveConflicts(at url: URL, merge: (Data, Data) -> Data?) {
+        guard let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: url), !versions.isEmpty,
+              var merged = try? read(url) else { return }
+        for version in versions {
+            guard let other = try? Data(contentsOf: version.url),
+                  let next = merge(merged, other) else { return }
+            merged = next
+        }
+        guard (try? write(merged, to: url)) != nil else { return }
+        versions.forEach { $0.isResolved = true }
+        try? NSFileVersion.removeOtherVersionsOfItem(at: url)
+    }
+
+    static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }()
+    static let decoder = JSONDecoder()
+}
+
+typealias IncludedVersions = [UUID: Set<Date>]
+
+struct PageFile: Hashable, Sendable {
+    enum Kind: CaseIterable, Sendable {
+        case content, ink
+
+        var folder: String { self == .content ? "pages" : "ink" }
+        var pathExtension: String { self == .content ? "json" : "ink" }
+    }
+
+    var page: UUID
+    var kind: Kind
+
+    var name: String { "\(page.uuidString).\(kind.pathExtension)" }
+}
+
+enum Merge {
+    static func noteFile(_ a: Data, _ b: Data) -> Data? {
+        guard let x = try? LibraryDisk.decoder.decode(Note.self, from: a),
+              let y = try? LibraryDisk.decoder.decode(Note.self, from: b) else { return nil }
+        return try? LibraryDisk.encoder.encode(note(x, y))
+    }
+
+    /// The later edit decides the title and page order; pages only the other side has keep their place in it.
+    static func note(_ a: Note, _ b: Note) -> Note {
+        var result = a.modifiedAt >= b.modifiedAt ? a : b
+        let older = a.modifiedAt >= b.modifiedAt ? b : a
+        for (index, page) in older.pages.enumerated() where !result.pages.contains(where: { $0.id == page.id }) {
+            let before = index > 0 ? result.pages.firstIndex { $0.id == older.pages[index - 1].id } : nil
+            result.pages.insert(page, at: before.map { $0 + 1 } ?? min(index, result.pages.count))
+        }
+        return result
+    }
+
+    static func pageFile(_ a: Data, _ b: Data, kind: PageFile.Kind) -> Data? {
+        switch kind {
+        case .content:
+            guard let x = try? LibraryDisk.decoder.decode(PageContent.self, from: a),
+                  let y = try? LibraryDisk.decoder.decode(PageContent.self, from: b) else { return nil }
+            return try? LibraryDisk.encoder.encode(content(x, y))
+        case .ink:
+            guard let x = try? PKDrawing(data: a), let y = try? PKDrawing(data: b) else { return nil }
+            return ink(x, y).dataRepresentation()
+        }
+    }
+
+    static func content(_ a: PageContent, _ b: PageContent) -> PageContent {
+        var result = a
+        result.items += b.items.filter { item in !a.items.contains { $0.id == item.id } }
+        result.marks += b.marks.filter { mark in !a.marks.contains { $0.id == mark.id } }
+        return result
+    }
+
+    /// Strokes have no public identity, but the moment a stroke was drawn is unique in practice.
+    static func ink(_ a: PKDrawing, _ b: PKDrawing) -> PKDrawing {
+        let known = Set(a.strokes.map(\.path.creationDate))
+        return PKDrawing(strokes: a.strokes + b.strokes.filter { !known.contains($0.path.creationDate) })
+    }
+}
+
+/// Hears about changes other devices make to the folder.
+final class LibraryPresenter: NSObject, NSFilePresenter, @unchecked Sendable {
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+    var onChange: (@Sendable () -> Void)?
+
+    init(root: URL) {
+        presentedItemURL = root
+        presentedItemOperationQueue.maxConcurrentOperationCount = 1
+    }
+
+    func presentedItemDidChange() { onChange?() }
+    func presentedSubitemDidChange(at url: URL) { onChange?() }
+    func presentedSubitemDidAppear(at url: URL) { onChange?() }
+}

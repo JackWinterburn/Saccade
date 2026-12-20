@@ -1,0 +1,28 @@
+import PencilKit
+import UIKit
+
+/// Cover pictures for the library. Cached on this device only; never written to the synced folder.
+actor Thumbnails {
+    static let shared = Thumbnails()
+    private let folder = URL.cachesDirectory.appending(path: "Covers", directoryHint: .isDirectory)
+
+    func cover(_ note: Note, in disk: LibraryDisk) async -> CGImage? {
+        let stamp = Int(note.modifiedAt.timeIntervalSince1970 * 1000)
+        let url = folder.appending(path: "\(note.id.uuidString)-\(stamp).jpg")
+        if let cached = UIImage(contentsOfFile: url.path)?.cgImage { return cached }
+        guard let page = note.pages.first else { return nil }
+
+        let files = await disk.pageFiles(note.id)
+        let content = files[PageFile(page: page.id, kind: .content)].flatMap { try? LibraryDisk.decoder.decode(PageContent.self, from: $0) } ?? PageContent()
+        let drawing = files[PageFile(page: page.id, kind: .ink)].flatMap { try? PKDrawing(data: $0) }
+        let pdf = page.pdfIndex == nil ? nil : await Task.detached { try? LibraryDisk.read(disk.pdfURL(note.id)) }.value
+        guard let image = await PageRenderer(pdf: pdf).snapshot(page, content, drawing, width: 520, photo: { disk.photoURL(note.id, $0) }) else { return nil }
+
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(note.id.uuidString) {
+            try? FileManager.default.removeItem(at: folder.appending(path: name))
+        }
+        try? UIImage(cgImage: image).jpegData(compressionQuality: 0.85)?.write(to: url)
+        return image
+    }
+}
