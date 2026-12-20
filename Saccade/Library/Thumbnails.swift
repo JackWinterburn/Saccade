@@ -7,7 +7,7 @@ actor Thumbnails {
     private let folder = URL.cachesDirectory.appending(path: "Covers", directoryHint: .isDirectory)
 
     func cover(_ note: Note, in disk: LibraryDisk) async -> CGImage? {
-        let stamp = Int(note.modifiedAt.timeIntervalSince1970 * 1000)
+        let stamp = Int(note.lastEdited.timeIntervalSince1970 * 1000)
         let url = folder.appending(path: "\(note.id.uuidString)-\(stamp).jpg")
         if let cached = UIImage(contentsOfFile: url.path)?.cgImage { return cached }
         guard let page = note.pages.first else { return nil }

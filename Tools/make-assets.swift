@@ -4,7 +4,7 @@ import AppKit
 import CoreText
 
 let pageSize = CGSize(width: 420, height: 595)
-let ink = NSColor(srgbRed: 0.09, green: 0.13, blue: 0.12, alpha: 1)
+let ink = NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1)
 
 func paragraph(_ text: String, _ size: CGFloat, weight: NSFont.Weight = .regular, after: CGFloat = 10, hyphens: Bool = true) -> NSAttributedString {
     let style = NSMutableParagraphStyle()
@@ -22,8 +22,8 @@ let chapters: [(String, [String])] = [
         "Rapid serial visual presentation, or RSVP, takes the leaps away. Words arrive one after another at a single point, and your eyes stay still. One letter in each word is red. Rest your gaze there and let the words come to you.",
     ]),
     ("Starting and stopping", [
-        "Double-tap any word on this page and reading begins from that word. You can also press the green button to start from the top of what you can see.",
-        "To stop, tap anywhere. The word flies back to its place on the page, and a red mark shows where you were. There is nothing to close and nowhere to find your way back from.",
+        "Double-tap any word on this page and reading begins from that word. You can also press the blue button to start from the top of what you can see.",
+        "Tap anywhere to pause. The whole sentence appears around the word you stopped at, so you can see how it fits together. Tap again to carry on. To go back to the page, swipe, or press Back to page. The word flies home and a red mark shows where you were.",
         "Now the page is yours. Scroll, draw, check a figure, or write in the margin. When you are ready, press Resume reading and you will pick up at the start of the sentence you left.",
         "Begin slowly. Three hundred words per minute is a comfortable place to start. Long words stay up a little longer, and there is a short rest at the end of every sentence.",
     ]),
@@ -61,14 +61,14 @@ pdf.closePDF()
 // Icon: a page of text lines, with the eye held at one red point.
 let side = 1024
 let icon = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-icon.setFillColor(CGColor(srgbRed: 0.043, green: 0.43, blue: 0.333, alpha: 1))
+icon.setFillColor(CGColor(srgbRed: 0, green: 0.478, blue: 1, alpha: 1))
 icon.fill(CGRect(x: 0, y: 0, width: side, height: side))
 func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: CGColor) {
     icon.setFillColor(color)
     icon.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: h / 2, cornerHeight: h / 2, transform: nil))
     icon.fillPath()
 }
-let faint = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.28)
+let faint = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.4)
 bar(212, 742, 600, 44, faint); bar(212, 238, 600, 44, faint)
 bar(152, 452, 250, 120, CGColor(gray: 1, alpha: 1)); bar(592, 452, 280, 120, CGColor(gray: 1, alpha: 1))
 icon.setFillColor(CGColor(srgbRed: 1, green: 0.27, blue: 0.22, alpha: 1))

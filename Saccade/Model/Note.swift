@@ -37,10 +37,19 @@ struct Note: Codable, Identifiable, Hashable, Sendable {
     var title: String
     var kind: NoteKind
     var createdAt = Date()
+    /// Changes with every save, so devices can tell versions apart.
     var modifiedAt = Date()
+    /// When its contents last changed. Filing or starring a note doesn't count, so it keeps its place in the library.
+    var editedAt: Date?
     var favourite = false
     var deletedAt: Date?
+    /// The folder it's in. None, or one that no longer exists, means Unsorted.
+    var folder: UUID?
+    /// When it was put there. Kept apart from edits, so writing on one device can't undo filing on another.
+    var filedAt: Date?
     var pages: [Page]
+
+    var lastEdited: Date { editedAt ?? modifiedAt }
 }
 
 // MARK: - Page content

@@ -35,6 +35,13 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     private let doubleTap = UITapGestureRecognizer()
     private let press = UILongPressGestureRecognizer()
     private let pointerDrag = UIPanGestureRecognizer()
+    private let undoTap = UITapGestureRecognizer()
+    private let redoTap = UITapGestureRecognizer()
+    private let hover = UIHoverGestureRecognizer()
+    private let eraserRing = EraserRing()
+    private var lastPencilTouch = Date.distantPast
+    /// The ink as it was when the eraser came down, to tell whether it has rubbed anything out.
+    private var inkBeforeErasing: Int?
 
     init(model: EditorModel) {
         self.model = model
@@ -81,6 +88,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         marker.addSubview(rule)
         underlay.addSubview(marker)
 
+        view.addSubview(eraserRing)
         setUpGestures()
         canvas.addInteraction(UIPencilInteraction(delegate: self))
 
@@ -95,6 +103,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     override var undoManager: UndoManager? { doc.undoManager }
     override var canBecomeFirstResponder: Bool { true }
+    /// The system's own three-finger gestures would undo or redo a second time on top of ours.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -116,14 +126,17 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         appliedTool = tools.tool
         if changed, tools.tool.draws { endEditing() }
         if let tool { canvas.tool = tool }
-        canvas.drawingPolicy = fingerDraws ? .anyInput : .pencilOnly
-        canvas.isDrawingEnabled = tool != nil && editor == nil
+        let draws = tool != nil && editor == nil
+        canvas.isDrawingEnabled = draws
+        // While any input may draw, PencilKit keeps one finger from scrolling, even with nothing to draw with.
+        canvas.drawingPolicy = draws && fingerDraws ? .anyInput : .pencilOnly
         // With a Pencil drawing, fingers stay free to tap highlights and photos.
         let touchIsFree = tool == nil || !fingerDraws || editor != nil
         tap.isEnabled = touchIsFree
         let reading = tools.tool == .read && !isBoard
         [doubleTap, press, pointerDrag].forEach { $0.isEnabled = reading }
         if !reading { clearSelection() }
+        if tools.tool != .eraser { eraserRing.isHidden = true }
     }
 
     // MARK: Layout
@@ -357,6 +370,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !loadingInk else { return }
+        returnEraserIfDone()
         inkTask?.cancel()
         inkTask = Task {
             try? await Task.sleep(for: .milliseconds(400))
@@ -365,10 +379,23 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         }
     }
 
-    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { usingTool = true }
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        usingTool = true
+        inkBeforeErasing = tools.eraserIsBorrowed ? Self.signature(canvas.drawing.strokes) : nil
+    }
+
+    /// Goes back to the pen after the first touch that rubs something out. A touch that misses leaves the eraser in
+    /// hand. PencilKit may report the change before or after the touch ends, so this is called for both.
+    private func returnEraserIfDone() {
+        guard let before = inkBeforeErasing, !usingTool, Self.signature(canvas.drawing.strokes) != before else { return }
+        inkBeforeErasing = nil
+        // Not from inside PencilKit's own callback, which still has the stroke to finish.
+        Task { tools.returnEraser() }
+    }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         usingTool = false
+        returnEraserIfDone()
         if inkReloadPending { inkReplaced() }
     }
 
@@ -409,22 +436,64 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         pointerDrag.addTarget(self, action: #selector(dragged))
         pointerDrag.allowedTouchTypes = [UITouch.TouchType.pencil, .indirectPointer].map { $0.rawValue as NSNumber }
         pointerDrag.maximumNumberOfTouches = 1
-        for gesture in [tap, doubleTap, press, pointerDrag] {
+        // Only fingers: on a Mac trackpad a two-finger tap is a right-click.
+        for (gesture, touches, action) in [(undoTap, 2, #selector(undoTapped)), (redoTap, 3, #selector(redoTapped))] {
+            gesture.numberOfTouchesRequired = touches
+            gesture.addTarget(self, action: action)
+            gesture.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
+            gesture.isEnabled = !EditorModel.isMac
+        }
+        for gesture in [tap, doubleTap, press, pointerDrag, undoTap, redoTap] {
             gesture.delegate = self
             canvas.addGestureRecognizer(gesture)
         }
-        let watcher = PencilWatcher { [weak self] in self?.tools.pencilSeen() }
+        let watcher = TouchWatcher()
+        watcher.onPencil = { [weak self] in self?.lastPencilTouch = Date() }
+        watcher.onPencilLifted = { [weak self] in self?.tools.pencilSeen() }
+        watcher.onMove = { [weak self] in self?.showEraser(under: $0) }
         watcher.delegate = self
         canvas.addGestureRecognizer(watcher)
+        hover.addTarget(self, action: #selector(hovered))
+        hover.delegate = self
+        canvas.addGestureRecognizer(hover)
+    }
+
+    @objc private func undoTapped() { model.undo(showing: true) }
+    @objc private func redoTapped() { model.redo(showing: true) }
+
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        // Two knuckles of a resting hand look just like a two-finger tap, so ignore them while writing.
+        guard gesture === undoTap || gesture === redoTap else { return true }
+        return Date().timeIntervalSince(lastPencilTouch) > 0.7
+    }
+
+    // MARK: Eraser ring
+
+    private func showEraser(under touch: UITouch?) {
+        let erases = touch.map { $0.type != .direct || tools.fingerDraws } ?? false
+        placeEraser(at: erases ? touch?.preciseLocation(in: view) : nil)
+    }
+
+    /// With a mouse, or a Pencil that can be sensed above the screen, the ring shows before anything is touched.
+    @objc private func hovered() {
+        let isOver = hover.state == .began || hover.state == .changed
+        placeEraser(at: isOver ? hover.location(in: view) : nil)
+    }
+
+    private func placeEraser(at point: CGPoint?) {
+        guard let point, tools.tool == .eraser, editor == nil else { return eraserRing.isHidden = true }
+        let width = tools.erasesWholeStrokes ? EraserRing.wholeStrokeWidth : tools.eraserWidth
+        eraserRing.show(at: point, width: width)
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard let editor, gesture !== tap || touch.view?.isDescendant(of: editor) == true else { return true }
-        return gesture is PencilWatcher
+        return gesture is TouchWatcher
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        gesture is PencilWatcher || other is PencilWatcher || (gesture === tap && other === doubleTap)
+        let passive: (UIGestureRecognizer) -> Bool = { $0 is TouchWatcher || $0 === self.hover || $0 === self.undoTap || $0 === self.redoTap }
+        return passive(gesture) || passive(other) || (gesture === tap && other === doubleTap)
     }
 
     /// The page and page point under a gesture.
@@ -631,8 +700,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     private func perform(_ action: UIPencilPreferredAction) {
         switch action {
         case .ignore, .runSystemShortcut: break
-        case .switchPrevious: tools.switchToPrevious()
-        default: tools.toggleEraser()
+        case .switchPrevious: tools.pencilSwitched(toPrevious: true)
+        default: tools.pencilSwitched(toPrevious: false)
         }
     }
 
@@ -651,7 +720,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             key("z", "Undo", #selector(undoEdit), .command), key("z", "Redo", #selector(redoEdit), [.command, .shift]),
             key(UIKeyCommand.inputEscape, "Back to the page", #selector(escape)),
         ]
-        if doc.note.kind == .pdf { commands.append(key(" ", "Speed read or return to the page", #selector(toggleReading))) }
+        if doc.note.kind == .pdf { commands.append(key(" ", model.isReading ? "Pause or carry on" : "Speed read", #selector(toggleReading))) }
         if model.isReading {
             commands += [
                 key(UIKeyCommand.inputLeftArrow, "Previous sentence", #selector(previousSentence)),
@@ -672,8 +741,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         return commands
     }
 
-    @objc private func undoEdit() { doc.undoManager.undo() }
-    @objc private func redoEdit() { doc.undoManager.redo() }
+    @objc private func undoEdit() { model.undo() }
+    @objc private func redoEdit() { model.redo() }
     @objc private func escape() {
         if model.isReading { model.stopReading() } else if editor != nil { endEditing() } else { clearSelection(); model.activeMark = nil }
     }
@@ -690,27 +759,6 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         let keys: [String: Tool] = ["v": .read, "p": .pen, "m": .highlighter, "e": .eraser, "l": .lasso, "t": .text]
         if let tool = keys[command.input ?? ""] { tools.tool = tool }
     }
-}
-
-/// Notices Apple Pencil without ever claiming a touch.
-private final class PencilWatcher: UIGestureRecognizer {
-    private let seen: () -> Void
-
-    init(seen: @escaping () -> Void) {
-        self.seen = seen
-        super.init(target: nil, action: nil)
-        allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
-        cancelsTouchesInView = false
-        delaysTouchesEnded = false
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-        state = .failed
-        // After the stroke, so changing the drawing policy can't cut it short.
-        DispatchQueue.main.async(execute: seen)
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
 }
 
 /// The whiteboard's background: one screenful of dots that shifts with the scroll, so the board can be huge.

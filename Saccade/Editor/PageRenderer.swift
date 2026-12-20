@@ -88,7 +88,7 @@ actor PageRenderer {
     // MARK: Drawing, shared by the canvas, thumbnails and export
 
     static let paperSpacing: CGFloat = 24
-    static let paperLine = CGColor(srgbRed: 0.75, green: 0.82, blue: 0.80, alpha: 1)
+    static let paperLine = CGColor(srgbRed: 0.80, green: 0.81, blue: 0.84, alpha: 1)
 
     static func drawBackground(_ page: Page, pdf: PDFPage?, clip: CGRect, in context: CGContext) {
         if let pdf {

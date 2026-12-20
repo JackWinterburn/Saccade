@@ -27,6 +27,9 @@ enum PhotoLimit {
 final class Library {
     private(set) var notes: [Note] = []
     private(set) var readings: [UUID: ReadingState] = [:]
+    /// Includes deleted folders; `tree` has only the ones to show.
+    private var folders: [UUID: Folder] = [:] { didSet { if folders != oldValue { tree = FolderTree(Array(folders.values)) } } }
+    private(set) var tree = FolderTree()
     private(set) var loaded = false
     private(set) var disk: LibraryDisk
     private(set) var usesChosenFolder = false
@@ -62,6 +65,16 @@ final class Library {
     var active: [Note] { notes.filter { $0.deletedAt == nil } }
     var trashed: [Note] { notes.filter { $0.deletedAt != nil } }
 
+    func notes(in place: Place) -> [Note] {
+        switch place {
+        case .all: active
+        case .favourites: active.filter(\.favourite)
+        case .unsorted: active.filter { tree[$0.folder] == nil }
+        case .trash: trashed
+        case .folder(let id): active.filter { $0.folder == id }
+        }
+    }
+
     // MARK: Loading
 
     func startWatching() {
@@ -93,6 +106,9 @@ final class Library {
 
     func reload() async {
         let disk = disk
+        let latest = await disk.folders()
+        guard disk === self.disk, !Task.isCancelled else { return }
+        for folder in latest where folder.modifiedAt >= folders[folder.id]?.modifiedAt ?? .distantPast { folders[folder.id] = folder }
         let ids = await disk.noteIDs()
         for id in ids {
             guard let note = await disk.note(id) else { continue }
@@ -118,15 +134,15 @@ final class Library {
 
     // MARK: Creating
 
-    func createNotebook(paper: Paper = .ruled) async throws -> Note {
-        try await add(Note(title: "Untitled notebook", kind: .notebook, pages: [.blank(paper)]))
+    func createNotebook(paper: Paper = .ruled, in folder: UUID? = nil) async throws -> Note {
+        try await add(Note(title: "Untitled notebook", kind: .notebook, folder: folder, pages: [.blank(paper)]))
     }
 
-    func createWhiteboard() async throws -> Note {
-        try await add(Note(title: "Untitled whiteboard", kind: .whiteboard, pages: [.blank(.dots, size: Page.board)]))
+    func createWhiteboard(in folder: UUID? = nil) async throws -> Note {
+        try await add(Note(title: "Untitled whiteboard", kind: .whiteboard, folder: folder, pages: [.blank(.dots, size: Page.board)]))
     }
 
-    func importPDF(_ url: URL) async throws -> Note {
+    func importPDF(_ url: URL, in folder: UUID? = nil) async throws -> Note {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
@@ -140,7 +156,7 @@ final class Library {
             throw LibraryError.notAPDF
         }
         let title = url.deletingPathExtension().lastPathComponent
-        return try await add(Note(id: id, title: title, kind: .pdf, pages: pages))
+        return try await add(Note(id: id, title: title, kind: .pdf, folder: folder, pages: pages))
     }
 
     nonisolated static func pages(ofPDFAt url: URL) throws -> [Page] {
@@ -176,6 +192,7 @@ final class Library {
 
     private func change(_ id: UUID, _ edit: (inout Note) -> Void) {
         guard var note = notes.first(where: { $0.id == id }) else { return }
+        note.editedAt = note.lastEdited
         edit(&note)
         note.modifiedAt = Date()
         save(note)
@@ -191,12 +208,65 @@ final class Library {
     func trash(_ id: UUID) { change(id) { $0.deletedAt = Date() } }
     func restore(_ id: UUID) { change(id) { $0.deletedAt = nil } }
 
+    func move(_ ids: Set<UUID>, to folder: UUID?) {
+        for note in notes where ids.contains(note.id) && note.folder != folder {
+            change(note.id) {
+                $0.folder = folder
+                $0.filedAt = Date()
+            }
+        }
+    }
+
     func deleteForever(_ id: UUID) async {
         do {
             try await disk.delete(id)
             notes.removeAll { $0.id == id }
         } catch {
             errorMessage = "Couldn’t delete that note. \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: Folders
+
+    @discardableResult
+    func createFolder(_ name: String, color: FolderColor = .blue, in parent: UUID?) -> Folder {
+        let folder = Folder(name: name, color: color, parent: parent)
+        save(folder)
+        return folder
+    }
+
+    func changeFolder(_ id: UUID, _ edit: (inout Folder) -> Void) {
+        guard let before = folders[id] else { return }
+        var folder = before
+        edit(&folder)
+        guard folder != before else { return }
+        folder.modifiedAt = Date()
+        save(folder)
+    }
+
+    /// A folder can go anywhere except inside itself.
+    func canMove(folder id: UUID, to parent: UUID?) -> Bool { parent.map { !tree.family(of: id).contains($0) } ?? true }
+
+    func moveFolder(_ id: UUID, to parent: UUID?) {
+        if canMove(folder: id, to: parent) { changeFolder(id) { $0.parent = parent } }
+    }
+
+    /// Deletes a folder and the folders in it. The notes inside either go to Recently deleted or move up a level.
+    func deleteFolder(_ id: UUID, keepingNotes: Bool) {
+        let family = tree.family(of: id), parent = tree.path(to: id).dropLast().last?.id
+        let inside = notes.filter { $0.folder.map(family.contains) == true }
+        if keepingNotes {
+            move(Set(inside.map(\.id)), to: parent)
+        } else {
+            for note in inside where note.deletedAt == nil { trash(note.id) }
+        }
+        for id in family { changeFolder(id) { $0.deletedAt = Date() } }
+    }
+
+    private func save(_ folder: Folder) {
+        folders[folder.id] = folder
+        Task {
+            do { try await disk.save(folder) } catch { errorMessage = "Couldn’t save the folder “\(folder.name)”. \(error.localizedDescription)" }
         }
     }
 
@@ -264,6 +334,7 @@ final class Library {
         disk = next
         usesChosenFolder = chosen
         notes = []
+        folders = [:]
         readings = [:]
         loaded = false
         startWatching()

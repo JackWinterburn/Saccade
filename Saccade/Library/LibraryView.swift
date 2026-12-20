@@ -1,262 +1,214 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
-enum LibraryFilter: String, CaseIterable {
-    case all = "All", pdf = "PDFs", notebook = "Notebooks", whiteboard = "Whiteboards", favourites = "Favourites"
-
-    func includes(_ note: Note) -> Bool {
-        switch self {
-        case .all: true
-        case .pdf: note.kind == .pdf
-        case .notebook: note.kind == .notebook
-        case .whiteboard: note.kind == .whiteboard
-        case .favourites: note.favourite
-        }
-    }
-}
-
+/// The sidebar of places and folders, and the notes in whichever one is open. On iPhone the two become a single stack
+/// of screens, with the folder list one step back from the notes.
 struct LibraryView: View {
     let library: Library
+    @Bindable var browser: LibraryBrowser
     let actions: LibraryActions
-    @State private var filter = LibraryFilter.all
-    @State private var query = ""
-    @State private var showsTrash = false
-    @State private var renaming: Note?
+    @State private var column = NavigationSplitViewColumn.detail
     @State private var newTitle = ""
-
-    private var notes: [Note] {
-        library.active
-            .filter { filter.includes($0) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)) }
-            .sorted { $0.modifiedAt > $1.modifiedAt }
-    }
+    /// The first notes screen, and the folders opened on top of it. They follow `browser.place`, and Back changes it.
+    @State private var root = Place.all
+    @State private var path: [UUID] = []
+    @State private var hasAppeared = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if library.loaded, library.active.isEmpty { welcome } else { shelf }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.desk)
-            .navigationTitle("Saccade")
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Menu("More", systemImage: "ellipsis") {
-                        Button("Sync between devices", systemImage: "arrow.triangle.2.circlepath.icloud") { actions.showSync() }
-                        Button("Recently deleted", systemImage: "trash") { showsTrash = true }
+        NavigationSplitView(preferredCompactColumn: $column) {
+            Sidebar(library: library, browser: browser, column: $column)
+                .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 360)
+                .environment(\.sidebarIsBeside, sizeClass == .regular)
+        } detail: {
+            NavigationStack(path: $path) {
+                PlaceView(place: root, library: library, browser: browser, actions: actions)
+                    .id(root)
+                    .navigationDestination(for: UUID.self) { id in
+                        PlaceView(place: .folder(id), library: library, browser: browser, actions: actions)
                     }
-                    Menu("New", systemImage: "plus") { createButtons }
-                }
             }
         }
-        .sheet(isPresented: $showsTrash) { TrashSheet(library: library) }
-        .alert("Rename", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
+        .sheet(item: $browser.sheet) { sheet in
+            switch sheet {
+            case .folder(let folder, let parent): FolderEditor(library: library, folder: folder, parent: parent)
+            case .moveNotes(let ids): MoveSheet(library: library, moving: .notes(ids))
+            case .moveFolder(let folder): MoveSheet(library: library, moving: .folder(folder))
+            }
+        }
+        .alert("Rename", isPresented: Binding { browser.renaming != nil } set: { if !$0 { browser.renaming = nil } }, presenting: browser.renaming) { note in
             TextField("Title", text: $newTitle)
-            Button("Rename") { if let renaming { library.rename(renaming.id, to: newTitle) } }
+            Button("Rename") { library.rename(note.id, to: newTitle) }
             Button("Cancel", role: .cancel) {}
         }
-    }
-
-    @ViewBuilder private var createButtons: some View {
-        Button("Import PDF", systemImage: "doc.richtext") { actions.importPDF() }
-        Button("Notebook", systemImage: "book.closed") { actions.newNotebook() }
-        Button("Whiteboard", systemImage: "scribble.variable") { actions.newWhiteboard() }
-    }
-
-    private var shelf: some View {
-        ScrollView {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(LibraryFilter.allCases, id: \.self) { option in
-                        Button { filter = option } label: {
-                            Text(option.rawValue)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(filter == option ? Color.white : Theme.ink)
-                                .padding(.horizontal, 14)
-                                .frame(height: 34)
-                                .background(filter == option ? Theme.accentFill : Theme.surface, in: .capsule)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(filter == option ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal, 20)
-            }
-            .padding(.vertical, 8)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 22, alignment: .top)], spacing: 28) {
-                ForEach(notes) { note in
-                    Button { actions.open(note) } label: { NoteCard(note: note, library: library) }
-                        .buttonStyle(.plain)
-                        .contextMenu { menu(for: note) }
-                }
-            }
-            .padding(20)
-            if library.loaded, notes.isEmpty {
-                ContentUnavailableView(query.isEmpty ? "Nothing here yet" : "No notes match “\(query)”", systemImage: "tray")
-                    .padding(.top, 60)
-            }
+        .onChange(of: browser.renaming) { _, note in if let note { newTitle = note.title } }
+        .alert("Delete “\(browser.deleting?.name ?? "")”?", isPresented: Binding { browser.deleting != nil } set: { if !$0 { browser.deleting = nil } }, presenting: browser.deleting) { folder in
+            Button("Delete folder and notes", role: .destructive) { delete(folder, keepingNotes: false) }
+            Button("Delete folder, keep notes") { delete(folder, keepingNotes: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { folder in
+            let home = library.tree.path(to: folder.id).dropLast().last?.name ?? "Unsorted"
+            Text("Notes in it, and in any folders inside it, can go to Recently deleted or move to \(home).")
         }
-        .searchable(text: $query, prompt: "Search titles")
+        .onChange(of: browser.place, initial: true) { follow() }
+        .onChange(of: library.tree) { follow() }
+        .onChange(of: library.loaded) { follow() }
+        .onChange(of: path) { _, path in
+            if let last = path.last { browser.place = .folder(last) } else if case .folder = browser.place { browser.place = .all }
+        }
     }
 
-    @ViewBuilder private func menu(for note: Note) -> some View {
-        Button("Rename", systemImage: "pencil") {
-            newTitle = note.title
-            renaming = note
+    private func delete(_ folder: Folder, keepingNotes: Bool) {
+        // Step out first, so the screen never shows a folder that has gone.
+        if case .folder(let id) = browser.place, library.tree.family(of: folder.id).contains(id) {
+            browser.place = library.tree.path(to: folder.id).dropLast().last.map { .folder($0.id) } ?? .all
         }
-        Button(note.favourite ? "Remove from favourites" : "Add to favourites", systemImage: note.favourite ? "star.slash" : "star") { library.toggleFavourite(note.id) }
-        Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) { library.trash(note.id) }
+        library.deleteFolder(folder.id, keepingNotes: keepingNotes)
     }
 
-    private var welcome: some View {
-        ScrollView {
-            VStack(spacing: 28) {
-                VStack(spacing: 10) {
-                    Text("Read without moving your eyes")
-                        .font(.title2.weight(.semibold))
-                    Text("Import a PDF and read it one word at a time. Stop on any word to highlight, draw or write, then carry on from the same place.")
-                        .foregroundStyle(Theme.quiet)
-                }
-                .multilineTextAlignment(.center)
-                VStack(spacing: 10) {
-                    Button { actions.importPDF() } label: { Text("Import a PDF").frame(maxWidth: .infinity).frame(height: 30) }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.accentFill)
-                    Button { actions.openGuide() } label: { Text("Try the two-minute guide").frame(maxWidth: .infinity).frame(height: 30) }
-                        .buttonStyle(.bordered)
-                    HStack(spacing: 10) {
-                        Button { actions.newNotebook() } label: { Text("New notebook").frame(maxWidth: .infinity).frame(height: 30) }
-                        Button { actions.newWhiteboard() } label: { Text("New whiteboard").frame(maxWidth: .infinity).frame(height: 30) }
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .frame(maxWidth: 340)
-            }
-            .frame(maxWidth: 440)
-            .padding(28)
-            .padding(.top, 70)
-            .frame(maxWidth: .infinity)
+    /// Brings the screens in line with the place. Each folder is pushed on top of the one it's in, so Back goes up a level.
+    private func follow() {
+        guard case .folder(let id) = browser.place else {
+            root = browser.place
+            path = []
+            hasAppeared = true
+            return
         }
+        guard library.loaded else { return }
+        // The folder may have been deleted, here or on another device.
+        guard library.tree[id] != nil else { return browser.place = .all }
+        root = .all
+        let folders = library.tree.path(to: id).map(\.id)
+        // Coming back to a folder, from a note or a fresh start, should look as if it was never left.
+        var transaction = Transaction()
+        transaction.disablesAnimations = !hasAppeared
+        withTransaction(transaction) { path = folders }
+        hasAppeared = true
     }
 }
 
-private struct NoteCard: View {
-    let note: Note
+// MARK: - Sidebar
+
+private extension EnvironmentValues {
+    /// Whether the notes are in view beside the sidebar. Its own size class is always compact, so it can't tell.
+    @Entry var sidebarIsBeside = false
+}
+
+private struct Sidebar: View {
     let library: Library
-    @State private var cover: CGImage?
-
-    private var progress: Double? {
-        guard note.kind == .pdf, note.pages.count > 1, let reading = library.readings[note.id],
-              let page = note.pages.firstIndex(where: { $0.id == reading.pageID }) else { return nil }
-        return Double(page + 1) / Double(note.pages.count)
-    }
-
-    private var detail: String {
-        switch note.kind {
-        case .whiteboard: "Whiteboard"
-        case .notebook, .pdf: note.pages.count == 1 ? "1 page" : "\(note.pages.count) pages"
-        }
-    }
+    let browser: LibraryBrowser
+    @Binding var column: NavigationSplitViewColumn
+    @State private var expanded: Set<UUID> = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Rectangle().fill(.white)
-                .aspectRatio(0.76, contentMode: .fit)
-                .overlay(alignment: .top) {
-                    if let cover { Image(decorative: cover, scale: 1).resizable().scaledToFill() }
+        List {
+            Section {
+                row(.all)
+                row(.favourites)
+                row(.unsorted)
+            }
+            Section("Folders") {
+                ForEach(folderRows(under: nil, depth: 0), content: folderRow)
+                Button("New folder", systemImage: "folder.badge.plus") { browser.sheet = .folder(nil, parent: nil) }
+                    .foregroundStyle(Theme.accent)
+            }
+            Section { row(.trash) }
+        }
+        .listStyle(.sidebar)
+        .navigationTitle("Saccade")
+        .onChange(of: browser.place, initial: true) { reveal() }
+        .onChange(of: library.tree) { reveal() }
+    }
+
+    private func row(_ place: Place) -> some View {
+        PlaceRow(place: place, library: library, browser: browser, column: $column) {
+            Label { Text(place.title(in: library)) } icon: { Image(systemName: place.symbol).foregroundStyle(Theme.accent) }
+        }
+        .modifier(UnsortedDrop(library: library, isOn: place == .unsorted))
+        .modifier(RowHighlight(place: place, browser: browser))
+    }
+
+    /// The folders that aren't inside a closed one.
+    private func folderRows(under id: UUID?, depth: Int) -> [FolderTree.Row] {
+        library.tree.children(of: id).flatMap { folder in
+            [FolderTree.Row(folder: folder, depth: depth)] + (expanded.contains(folder.id) ? folderRows(under: folder.id, depth: depth + 1) : [])
+        }
+    }
+
+    private func folderRow(_ row: FolderTree.Row) -> some View {
+        let folder = row.folder, isOpen = expanded.contains(folder.id)
+        return HStack(spacing: 4) {
+            PlaceRow(place: .folder(folder.id), library: library, browser: browser, column: $column) {
+                Label { Text(folder.name).lineLimit(1) } icon: { Image(systemName: "folder.fill").foregroundStyle(folder.color.color) }
+            }
+            if !library.tree.children(of: folder.id).isEmpty {
+                Button { withAnimation(.snappy(duration: 0.2)) { expanded.formSymmetricDifference([folder.id]) } } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 32, height: 32)
+                        .contentShape(.rect)
                 }
-                .clipShape(.rect(cornerRadius: 4))
-                .overlay(alignment: .bottomLeading) {
-                    if let progress {
-                        GeometryReader { box in Theme.fixation.frame(width: box.size.width * progress) }.frame(height: 3)
-                    }
-                }
-                .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(note.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2)
-                    if note.favourite { Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.accent).accessibilityLabel("Favourite") }
-                }
-                Text("\(detail), \(note.modifiedAt.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(Theme.quiet)
+                .accessibilityLabel(isOpen ? "Close \(folder.name)" : "Open \(folder.name)")
             }
         }
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-        .task(id: note.modifiedAt) { cover = await Thumbnails.shared.cover(note, in: library.disk) ?? cover }
+        .buttonStyle(.borderless) // so each button in the row gets only its own taps
+        .padding(.leading, CGFloat(min(row.depth, 6)) * 20)
+        .contextMenu { FolderMenu(folder: folder, library: library, browser: browser) }
+        .draggable(LibraryItem.folder(folder.id))
+        .libraryDrop(library, into: folder.id)
+        .modifier(RowHighlight(place: .folder(folder.id), browser: browser))
+    }
+
+    /// Opens the folders around the one on screen, so it can always be seen.
+    private func reveal() {
+        if case .folder(let id) = browser.place { expanded.formUnion(library.tree.path(to: id).dropLast().map(\.id)) }
     }
 }
 
-private struct TrashSheet: View {
+private struct UnsortedDrop: ViewModifier {
     let library: Library
-    @Environment(\.dismiss) private var dismiss
-    @State private var deleting: Note?
+    let isOn: Bool
 
-    var body: some View {
-        NavigationStack {
-            Group {
-                if library.trashed.isEmpty {
-                    ContentUnavailableView("No deleted notes", systemImage: "trash", description: Text("Notes you delete stay here until you remove them for good."))
-                } else {
-                    List(library.trashed) { note in
-                        HStack {
-                            Text(note.title)
-                            Spacer()
-                            Button("Restore") { library.restore(note.id) }
-                            Button("Delete", role: .destructive) { deleting = note }
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-            }
-            .navigationTitle("Recently deleted")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        .confirmationDialog("Delete “\(deleting?.title ?? "")” for good?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, titleVisibility: .visible) {
-            Button("Delete for good", role: .destructive) { if let deleting { Task { await library.deleteForever(deleting.id) } } }
-        } message: { Text("It’s removed from every device that shares this library. This can’t be undone.") }
+    func body(content: Content) -> some View { if isOn { content.libraryDrop(library, into: nil) } else { content } }
+}
+
+/// Goes on the outside of a row; a list ignores backgrounds set any deeper.
+private struct RowHighlight: ViewModifier {
+    let place: Place
+    let browser: LibraryBrowser
+    @Environment(\.sidebarIsBeside) private var isBeside
+
+    func body(content: Content) -> some View {
+        content.listRowBackground(RoundedRectangle(cornerRadius: 10).fill(browser.place == place && isBeside ? Theme.accent.opacity(0.15) : .clear))
     }
 }
 
-struct SyncSheet: View {
+/// `List(selection:)` would do this, but a split view empties the notes side's stack of folders whenever that changes.
+private struct PlaceRow<Title: View>: View {
+    let place: Place
     let library: Library
-    @Environment(\.dismiss) private var dismiss
-    @State private var picking = false
-    @State private var working = false
+    let browser: LibraryBrowser
+    @Binding var column: NavigationSplitViewColumn
+    @ViewBuilder let title: Title
+    @Environment(\.sidebarIsBeside) private var isBeside
+
+    /// On iPhone the sidebar is a screen of its own, so nothing in it is open yet.
+    private var isOn: Bool { browser.place == place && isBeside }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    LabeledContent("Notes are stored", value: library.usesChosenFolder ? "In your sync folder" : "On this device only")
-                    if library.usesChosenFolder {
-                        LabeledContent("Folder", value: library.folderName)
-                    }
-                }
-                Section {
-                    Button(library.usesChosenFolder ? "Choose a different folder" : "Choose a sync folder") { picking = true }
-                    if library.usesChosenFolder { Button("Stop syncing on this device") { run { await library.useThisDevice() } } }
-                } footer: {
-                    Text("Pick iCloud Drive on each of your devices. Your notes are copied into a Saccade folder there and stay in step. Originals are left where they are.")
-                }
-                if working { ProgressView("Copying notes") }
+        let count = library.notes(in: place).count
+        Button {
+            browser.place = place
+            column = .detail
+        } label: {
+            HStack {
+                title.foregroundStyle(Theme.ink).fontWeight(isOn ? .semibold : .regular)
+                Spacer(minLength: 8)
+                if count > 0 { Text("\(count)").monospacedDigit().foregroundStyle(Theme.quiet) }
             }
-            .disabled(working)
-            .navigationTitle("Sync")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-                if case .success(let url) = result { run { await library.useFolder(url) } }
-            }
-            .libraryErrors(library)
+            .contentShape(.rect)
         }
-    }
-
-    private func run(_ work: @escaping () async -> Void) {
-        working = true
-        Task {
-            await work()
-            working = false
-        }
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

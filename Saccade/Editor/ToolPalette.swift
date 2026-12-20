@@ -34,6 +34,7 @@ struct ToolPalette: View {
     }
 
     private func pick(_ tool: Tool) {
+        if tool == .eraser { tools.keepEraser() }
         if tools.tool == tool, [.pen, .highlighter, .eraser].contains(tool) { settingsFor = tool } else { tools.tool = tool }
     }
 
@@ -65,6 +66,9 @@ struct ToolPalette: View {
                     Text("Whole strokes").tag(true)
                 }
                 .pickerStyle(.segmented)
+                if !tools.erasesWholeStrokes {
+                    LabeledContent("Width") { Slider(value: $tools.eraserWidth, in: ToolState.eraserWidths).frame(width: 200) }
+                }
             }
             if !EditorModel.isMac {
                 Divider()

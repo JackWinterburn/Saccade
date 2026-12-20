@@ -3,13 +3,15 @@
 Notes, PDF annotation and speed reading for iPad, iPhone and Mac. One native app, one codebase.
 
 <p>
-  <img src="docs/images/page.png" width="49%" alt="A PDF page with a highlight, a typed note and a red mark on the word where reading stopped">
-  <img src="docs/images/reading.png" width="49%" alt="Speed reading: a single word at a fixed point with one letter in red, and controls for pace, highlights and notes">
+  <img src="docs/images/library.png" width="32%" alt="The library, with coloured folders above a grid of notes">
+  <img src="docs/images/page.png" width="32%" alt="A PDF page with a highlighted sentence and a red mark on the word where reading stopped">
+  <img src="docs/images/reading.png" width="32%" alt="Speed reading, paused: the current word in full black with the rest of its sentence faded around it">
 </p>
 
-- **Read without moving your eyes.** Words from a PDF appear one at a time at a fixed point. Stop at any word and you are back on the page, exactly there.
+- **Read without moving your eyes.** Words from a PDF appear one at a time at a fixed point. Pause to see the whole sentence, or go back to the page with your place marked.
 - **Mark up PDFs.** Highlight, draw, type, add photos, and put blank note pages between PDF pages. The original file is never changed.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards.
+- **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
 - **Use Apple Pencil.** Pressure, tilt and palm rejection come from Apple's PencilKit.
 - **Sync through your own iCloud Drive.** No account and no server.
 
@@ -29,21 +31,39 @@ With a free Apple ID, the iPad and iPhone copies stop opening after 7 days until
 
 Requires iOS or iPadOS 18, or macOS 15.
 
+## Folders
+
+Folders hold notebooks, whiteboards, PDFs and other folders. Make one from **+ > Folder** or the sidebar, and touch and hold it to rename, colour, move or delete it. Anything you haven't filed is under **Unsorted**.
+
+To file a note, drag it onto a folder, or touch and hold it and choose **Move to…**. To file several, choose **More (…) > Select notes**. New notes go in the folder you are looking at.
+
+Deleting a folder asks whether to keep the notes inside.
+
 ## Sync
 
 On each device: **More (…) > Sync between devices > Choose a sync folder**, then pick **iCloud Drive**. The folder picker starts in Saccade's own folder, so go back to the list of locations first.
 
 Notes are kept in a `Saccade` folder there. Each page is its own file, so editing different pages on two devices never conflicts. If two devices change the same page while offline, both sets of changes are kept.
 
+Update Saccade on every device at the same time. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted.
+
 ## Speed reading
 
-Open a PDF and press **Speed read** (Space on a Mac). To start at a particular word, tap it first and the button becomes **Read from here**. Stop at any moment and the page comes back with that word marked. Highlight, draw or write, then press **Resume reading** to carry on from the start of that sentence.
+Open a PDF and press **Speed read** (Space on a Mac). To start at a particular word, tap it first and the button becomes **Read from here**.
+
+| To | On screen | Mac key |
+| --- | --- | --- |
+| Pause or carry on | Tap anywhere, or the large blue button | Space |
+| Go back to the page | Swipe, or **Back to page** | Esc |
+
+While paused, the whole sentence appears around the current word. Back on the page, that word is marked. Highlight, draw or write, then press **Resume reading** to carry on from the start of that sentence.
 
 Scanned PDFs are read with on-device text recognition.
 
 | Mac key | While reading |
 | --- | --- |
-| Space | Stop, or start |
+| Space | Pause, or carry on |
+| Esc | Go back to the page |
 | ← → | Previous or next sentence |
 | ↑ ↓ | Speed |
 | H | Highlight this sentence |
@@ -54,6 +74,18 @@ Scanned PDFs are read with on-device text recognition.
 | V P M E L T | Select, pen, highlighter, eraser, lasso, text |
 | ⌘+ ⌘- | Zoom |
 | ⌘Z ⇧⌘Z | Undo, redo |
+
+⌥⌘N makes a new folder in the library.
+
+## Gestures
+
+On iPad and iPhone, tap the page with two fingers to undo and three to redo. Pinch to zoom.
+
+## Eraser
+
+A ring shows exactly what the eraser will remove, whether you use a Pencil, a finger or a mouse. Set its size by tapping the eraser again. The size is measured on screen, so zoom in for finer work.
+
+Double-tap or squeeze the Pencil to borrow the eraser. It changes back to your last tool as soon as you lift off after erasing something. To keep the eraser, choose it on screen.
 
 ## Apple Pencil
 
@@ -71,7 +103,7 @@ Photos can be up to 10 MB each. The limit is `PhotoLimit.bytes` in `Saccade/Mode
 | `Saccade/Model` | Notes, storage, sync and merging |
 | `Saccade/Editor` | Canvas, pages, tools, PDF export |
 | `Saccade/Reader` | Word extraction, pacing, the reading view |
-| `Saccade/Library` | Library screen, deleted notes, sync settings |
+| `Saccade/Library` | Library screen, folders, deleted notes, sync settings |
 
 - [Architecture](docs/architecture.md): how the canvas, reader, storage and sync work, and why
 - [Development](docs/development.md): building, testing and what to check by hand

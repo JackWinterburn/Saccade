@@ -30,6 +30,8 @@ final class EditorModel {
     /// The highlight whose note is being written.
     var noteEditor: MarkReference?
     var errorMessage: String?
+    /// Says what a finger gesture just did, because there's no button press to show it.
+    private(set) var notice: Notice?
 
     /// Where speed reading stopped. Marked in red on the page.
     private(set) var marker: ReadingPosition?
@@ -37,6 +39,14 @@ final class EditorModel {
     /// Set while the speed reader covers the page: where on screen the current word sits on the page beneath.
     private(set) var stage: StageEntry?
     private(set) var highlightCount = 0
+    /// The reader stopped the words without leaving, so the whole sentence is shown.
+    private(set) var isPaused = false
+
+    struct Notice: Equatable {
+        var text: LocalizedStringKey
+        var symbol: String
+        let id = UUID()
+    }
 
     struct StageEntry: Equatable {
         var origin: CGRect
@@ -44,7 +54,6 @@ final class EditorModel {
     }
 
     @ObservationIgnored weak var canvas: CanvasController?
-    @ObservationIgnored private var resumesAfterNote = false
     @ObservationIgnored private var starting = false
     @ObservationIgnored private var markerRect: CGRect?
 
@@ -129,7 +138,7 @@ final class EditorModel {
     }
 
     func toggleReading() {
-        if isReading { return stopReading() }
+        if isReading { return togglePause() }
         Task {
             switch startPoint {
             case .selection:
@@ -161,14 +170,29 @@ final class EditorModel {
         canvas.clearSelection()
         activeMark = nil
         highlightCount = 0
+        isPaused = false
         UIApplication.shared.isIdleTimerDisabled = true
         saveReading()
         stage = StageEntry(origin: canvas.screenRect(page: start.page, word.rect))
     }
 
-    /// The word has reached the middle of the screen.
-    func stageEntered() {
-        if stage?.isLeaving == false, noteEditor == nil { player.play() }
+    func togglePause() {
+        guard stage?.isLeaving == false else { return }
+        isPaused.toggle()
+        if isPaused {
+            player.pause()
+            saveReading()
+        } else {
+            release()
+        }
+    }
+
+    /// Stops the words for a moment while something else has the reader's attention.
+    func hold() { player.pause() }
+
+    /// Carries on, unless the reader had paused.
+    func release() {
+        if stage?.isLeaving == false, noteEditor == nil, !isPaused { player.play() }
     }
 
     /// Puts the page back exactly where reading stopped, then lets the word fly home.
@@ -191,6 +215,7 @@ final class EditorModel {
         if let position = player.position, let word = player.word { setMarker(position, rect: word.rect) }
         saveReading()
         stage = nil
+        isPaused = false
         UIApplication.shared.isIdleTimerDisabled = false
         tools.tool = .read
     }
@@ -258,16 +283,14 @@ final class EditorModel {
     func highlightCurrentSentence() { _ = markCurrentSentence() }
 
     func noteCurrentSentence() {
-        resumesAfterNote = player.isPlaying
-        player.pause()
+        hold()
         saveReading()
         noteEditor = markCurrentSentence()
     }
 
     func noteEditorClosed() {
         canvas?.becomeFirstResponder()
-        if resumesAfterNote, stage?.isLeaving == false { player.play() }
-        resumesAfterNote = false
+        release()
     }
 
     func update(_ reference: MarkReference, _ change: (inout Mark) -> Void) {
@@ -281,6 +304,24 @@ final class EditorModel {
     func delete(_ reference: MarkReference) {
         doc.edit(reference.page) { $0.marks.removeAll { $0.id == reference.id } }
         activeMark = nil
+    }
+
+    // MARK: Undo
+
+    func undo(showing: Bool = false) { replay(showing, "Undo", "arrow.uturn.backward", doc.undoManager.canUndo, doc.undoManager.undo) }
+    func redo(showing: Bool = false) { replay(showing, "Redo", "arrow.uturn.forward", doc.undoManager.canRedo, doc.undoManager.redo) }
+
+    private func replay(_ showing: Bool, _ name: LocalizedStringKey, _ symbol: String, _ possible: Bool, _ action: () -> Void) {
+        // Puts down a photo or text box first, so its frame can't be left behind by the change.
+        canvas?.endEditing()
+        if possible { action() }
+        guard showing else { return }
+        let notice = Notice(text: possible ? name : "Nothing to \(symbol.hasSuffix("backward") ? "undo" : "redo")", symbol: symbol)
+        self.notice = notice
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if self.notice == notice { self.notice = nil }
+        }
     }
 
     // MARK: Photos and pages

@@ -25,6 +25,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let create = UIMenu(options: .displayInline, children: [
             UIKeyCommand(title: "New Notebook", action: #selector(newNotebook), input: "n", modifierFlags: .command),
             UIKeyCommand(title: "New Whiteboard", action: #selector(newWhiteboard), input: "n", modifierFlags: [.command, .shift]),
+            UIKeyCommand(title: "New Folder", action: #selector(newFolder), input: "n", modifierFlags: [.command, .alternate]),
             UIKeyCommand(title: "Import PDF…", action: #selector(importPDF), input: "o", modifierFlags: .command),
         ])
         let sync = UIMenu(options: .displayInline, children: [UICommand(title: "Sync Between Devices…", action: #selector(showSync))])
@@ -34,12 +35,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     /// These all start from the library, so they wait until the open note is closed.
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        let ours = [#selector(newNotebook), #selector(newWhiteboard), #selector(importPDF), #selector(showSync)]
+        let ours = [#selector(newNotebook), #selector(newWhiteboard), #selector(newFolder), #selector(importPDF), #selector(showSync)]
         return ours.contains(action) ? AppState.shared.open == nil : super.canPerformAction(action, withSender: sender)
     }
 
     @objc private func newNotebook() { AppState.shared.actions.newNotebook() }
     @objc private func newWhiteboard() { AppState.shared.actions.newWhiteboard() }
+    @objc private func newFolder() { AppState.shared.actions.newFolder() }
     @objc private func importPDF() { AppState.shared.actions.importPDF() }
     @objc private func showSync() { AppState.shared.actions.showSync() }
 }
@@ -48,6 +50,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 final class AppState {
     static let shared = AppState()
     let library = Library()
+    let browser = LibraryBrowser()
     var open: NoteDocument?
     var isOpening = false
     var picksPDF = false
@@ -56,6 +59,11 @@ final class AppState {
     var addedTitle: String?
 
     var actions: LibraryActions { LibraryActions(app: self) }
+
+    /// Where new notes go: the folder on screen, or Unsorted.
+    var currentFolder: UUID? {
+        if case .folder(let id) = browser.place { library.tree[id]?.id } else { nil }
+    }
 }
 
 /// Everything that creates or opens a note, shared by the library, the menu bar and files opened from elsewhere.
@@ -63,11 +71,13 @@ final class AppState {
 struct LibraryActions {
     let app: AppState
 
-    func newNotebook() { run { try await app.library.createNotebook() } }
-    func newWhiteboard() { run { try await app.library.createWhiteboard() } }
+    func newNotebook() { run { try await app.library.createNotebook(in: app.currentFolder) } }
+    func newWhiteboard() { run { try await app.library.createWhiteboard(in: app.currentFolder) } }
+    func newFolder() { if app.open == nil { app.browser.sheet = .folder(nil, parent: app.currentFolder) } }
     func importPDF() { if app.open == nil { app.picksPDF = true } }
-    func importFile(_ url: URL) {
-        guard app.open != nil else { return run { try await app.library.importPDF(url) } }
+    /// Files sent from other apps go to Unsorted, because the folder on screen then is only there by chance.
+    func importFile(_ url: URL, into folder: UUID? = nil) {
+        guard app.open != nil else { return run { try await app.library.importPDF(url, in: folder) } }
         // Another note is open: add this one to the library without taking the page away.
         Task {
             do { app.addedTitle = try await app.library.importPDF(url).title } catch { app.library.errorMessage = error.localizedDescription }
@@ -103,19 +113,19 @@ private struct RootView: View {
                     .id(ObjectIdentifier(doc))
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
             } else {
-                LibraryView(library: app.library, actions: app.actions).transition(.opacity)
+                LibraryView(library: app.library, browser: app.browser, actions: app.actions).transition(.opacity)
             }
             if app.isOpening { ProgressView().controlSize(.large).padding(28).background(.regularMaterial, in: .rect(cornerRadius: 16)) }
         }
         .sheet(isPresented: $app.showsSync) { SyncSheet(library: app.library) }
         .animation(.easeOut(duration: 0.18), value: app.open == nil)
         .fileImporter(isPresented: $app.picksPDF, allowedContentTypes: [.pdf]) { result in
-            if case .success(let url) = result { app.actions.importFile(url) }
+            if case .success(let url) = result { app.actions.importFile(url, into: app.currentFolder) }
         }
         .libraryErrors(app.library, shown: !app.showsSync)
         .alert("Added to your library", isPresented: Binding { app.addedTitle != nil } set: { if !$0 { app.addedTitle = nil } }) {
             Button("OK") {}
-        } message: { Text("“\(app.addedTitle ?? "")” is ready when you close this note.") }
+        } message: { Text("“\(app.addedTitle ?? "")” is in Unsorted, ready when you close this note.") }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // On Mac the window is often inactive but still in view, so only a true background stops the watch.
             if phase == .background { app.library.stopWatching() } else { app.library.startWatching() }

@@ -11,6 +11,14 @@
 			<key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array>
 		</dict>
 	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.jackwinterburn.saccade.library-item</string>
+			<key>UTTypeDescription</key><string>Saccade note or folder</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+		</dict>
+	</array>
 	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
 	<key>UIFileSharingEnabled</key><true/>

@@ -32,8 +32,21 @@ struct EditorView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .accessibilityHidden(model.isReading)
+            if let notice = model.notice {
+                Label(notice.text, systemImage: notice.symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 18)
+                    .frame(height: 44)
+                    .floatingBar()
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 72)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
             if model.isReading { RSVPStage(model: model) }
         }
+        .animation(.snappy(duration: 0.2), value: model.notice)
         .sheet(isPresented: $showsPages) { PagesSheet(model: model) }
         .sheet(item: $model.noteEditor, onDismiss: model.noteEditorClosed) { MarkNoteEditor(model: model, reference: $0) }
         .photosPicker(isPresented: $showsPhotoPicker, selection: $pickedPhoto, matching: .images)
@@ -112,8 +125,8 @@ struct EditorView: View {
             .floatingBar()
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                BarButton("Undo", "arrow.uturn.backward") { model.doc.undoManager.undo() }
-                if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { model.doc.undoManager.redo() } }
+                BarButton("Undo", "arrow.uturn.backward") { model.undo() }
+                if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { model.redo() } }
                 Menu {
                     Button("Photo library", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
                     Button("Choose a file", systemImage: "folder") { showsFilePicker = true }
@@ -133,7 +146,7 @@ struct EditorView: View {
     private var moreMenu: some View {
         Menu {
             if sizeClass != .regular {
-                Button("Redo", systemImage: "arrow.uturn.forward") { model.doc.undoManager.redo() }
+                Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
                 Divider()
             }
             if model.doc.note.kind != .whiteboard {
@@ -205,7 +218,7 @@ private struct ReadButton: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 18)
                     .frame(height: 48)
-                    .background(Theme.accentFill, in: .capsule)
+                    .background(Theme.accent, in: .capsule)
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)

@@ -1,0 +1,313 @@
+import SwiftUI
+
+/// The notes and folders in one place.
+struct PlaceView: View {
+    let place: Place
+    let library: Library
+    let browser: LibraryBrowser
+    let actions: LibraryActions
+    @State private var kind: NoteKind?
+    @State private var query = ""
+    /// The notes ticked so far, while choosing several.
+    @State private var chosen: Set<UUID>?
+
+    private var isSearching: Bool { !query.isEmpty }
+
+    private var folder: Folder? { if case .folder(let id) = place { library.tree[id] } else { nil } }
+
+    private var folders: [Folder] {
+        if isSearching { return library.tree.rows().map(\.folder).filter { $0.name.localizedCaseInsensitiveContains(query) } }
+        // The sidebar is out of sight on iPhone and on an iPad held upright, so the main screen leads into folders too.
+        return place == .all ? library.tree.children(of: nil) : folder.map { library.tree.children(of: $0.id) } ?? []
+    }
+
+    /// Searching looks everywhere, because the usual reason to search is not knowing where something is.
+    private var notes: [Note] {
+        (isSearching ? library.active.filter { $0.title.localizedCaseInsensitiveContains(query) } : library.notes(in: place))
+            .filter { kind == nil || $0.kind == kind }
+            .sorted { $0.lastEdited > $1.lastEdited }
+    }
+
+    var body: some View {
+        Group {
+            if place == .trash {
+                TrashList(library: library)
+            } else if library.loaded, library.active.isEmpty, library.tree.isEmpty {
+                Welcome(actions: actions)
+            } else {
+                shelf.searchable(text: $query, prompt: "Search all notes")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.desk)
+        .navigationTitle(chosen.map { $0.isEmpty ? "Select notes" : "\($0.count) selected" } ?? place.title(in: library))
+        .navigationBarTitleDisplayMode(chosen == nil ? .automatic : .inline)
+        .toolbar { if place != .trash { toolbar } }
+    }
+
+    // MARK: Bars
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if let chosen {
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { self.chosen = nil } }
+            ToolbarItemGroup(placement: .bottomBar) {
+                // Words, because the bar drops them when there's a symbol to show instead.
+                Button("Move to…") { browser.sheet = .moveNotes(chosen); self.chosen = nil }
+                    .disabled(chosen.isEmpty)
+                Spacer()
+                Button("Delete", role: .destructive) { chosen.forEach(library.trash); self.chosen = nil }
+                    .disabled(chosen.isEmpty)
+            }
+        } else {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Select notes", systemImage: "checkmark.circle") { chosen = [] }.disabled(notes.isEmpty)
+                    Picker("Show", systemImage: "line.3.horizontal.decrease", selection: $kind) {
+                        Text("Every kind").tag(NoteKind?.none)
+                        ForEach(NoteKind.allCases, id: \.self) { Text($0.plural).tag(Optional($0)) }
+                    }
+                    .pickerStyle(.menu)
+                    if let folder {
+                        Divider()
+                        FolderMenu(folder: folder, library: library, browser: browser)
+                    }
+                    Divider()
+                    Button("Sync between devices", systemImage: "arrow.triangle.2.circlepath.icloud") { actions.showSync() }
+                }
+                Menu("New", systemImage: "plus") {
+                    NewNoteButtons(actions: actions)
+                    Divider()
+                    Button("Folder", systemImage: "folder.badge.plus") { actions.newFolder() }
+                }
+            }
+        }
+    }
+
+    // MARK: Contents
+
+    private var shelf: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if let kind {
+                    Button { self.kind = nil } label: {
+                        Label("\(kind.plural) only", systemImage: "xmark.circle.fill").font(.subheadline.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityHint("Shows every kind again")
+                }
+                if !folders.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 280), spacing: 12)], spacing: 12) {
+                        ForEach(folders) { folder in
+                            Button { browser.place = .folder(folder.id) } label: { FolderTile(folder: folder, library: library) }
+                                .buttonStyle(.plain)
+                                .contextMenu { FolderMenu(folder: folder, library: library, browser: browser) }
+                                .draggable(LibraryItem.folder(folder.id))
+                                .libraryDrop(library, into: folder.id)
+                        }
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 22, alignment: .top)], spacing: 28) {
+                    ForEach(notes, content: card)
+                }
+            }
+            .padding(20)
+            if library.loaded, notes.isEmpty, folders.isEmpty { empty.padding(.top, 60) }
+        }
+    }
+
+    @ViewBuilder private func card(_ note: Note) -> some View {
+        let home = folder == nil || isSearching ? library.tree[note.folder] : nil
+        if let chosen {
+            let isOn = chosen.contains(note.id)
+            Button { self.chosen?.formSymmetricDifference([note.id]) } label: {
+                NoteCard(note: note, folder: home, library: library)
+                    .opacity(isOn ? 1 : 0.6)
+                    .overlay(alignment: .topTrailing) {
+                        Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(isOn ? .white : Theme.accent, Theme.accent)
+                            .padding(8)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+        } else {
+            Button { actions.open(note) } label: { NoteCard(note: note, folder: home, library: library) }
+                .buttonStyle(.plain)
+                .contextMenu { menu(for: note) }
+                .draggable(LibraryItem.note(note.id))
+        }
+    }
+
+    @ViewBuilder private func menu(for note: Note) -> some View {
+        Button("Rename", systemImage: "pencil") { browser.renaming = note }
+        Button("Move to…", systemImage: "folder") { browser.sheet = .moveNotes([note.id]) }
+        Button(note.favourite ? "Remove from favourites" : "Add to favourites", systemImage: note.favourite ? "star.slash" : "star") { library.toggleFavourite(note.id) }
+        Divider()
+        Button("Delete", systemImage: "trash", role: .destructive) { library.trash(note.id) }
+    }
+
+    @ViewBuilder private var empty: some View {
+        if isSearching {
+            ContentUnavailableView.search(text: query)
+        } else if let kind {
+            ContentUnavailableView("No \(kind.plural.lowercased()) here", systemImage: place.symbol)
+        } else {
+            switch place {
+            case .favourites: ContentUnavailableView("No favourites yet", systemImage: "star", description: Text("Press and hold a note to add it."))
+            case .unsorted: ContentUnavailableView("Nothing to sort", systemImage: "tray", description: Text("Notes that aren’t in a folder appear here."))
+            default:
+                ContentUnavailableView {
+                    Label("Nothing here yet", systemImage: place.symbol)
+                } description: {
+                    Text("Notes you make here stay in this folder.")
+                } actions: {
+                    Menu("New") { NewNoteButtons(actions: actions) }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
+    }
+}
+
+extension NoteKind {
+    var plural: String {
+        switch self {
+        case .notebook: "Notebooks"
+        case .whiteboard: "Whiteboards"
+        case .pdf: "PDFs"
+        }
+    }
+}
+
+private struct NewNoteButtons: View {
+    let actions: LibraryActions
+
+    var body: some View {
+        Button("Import PDF", systemImage: "doc.richtext") { actions.importPDF() }
+        Button("Notebook", systemImage: "book.closed") { actions.newNotebook() }
+        Button("Whiteboard", systemImage: "scribble.variable") { actions.newWhiteboard() }
+    }
+}
+
+private struct Welcome: View {
+    let actions: LibraryActions
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 28) {
+                VStack(spacing: 10) {
+                    Text("Read without moving your eyes")
+                        .font(.title2.weight(.semibold))
+                    Text("Import a PDF and read it one word at a time. Stop on any word to highlight, draw or write, then carry on from the same place.")
+                        .foregroundStyle(Theme.quiet)
+                }
+                .multilineTextAlignment(.center)
+                VStack(spacing: 10) {
+                    Button { actions.importPDF() } label: { Text("Import a PDF").frame(maxWidth: .infinity).frame(height: 30) }
+                        .buttonStyle(.borderedProminent)
+                    Button { actions.openGuide() } label: { Text("Try the two-minute guide").frame(maxWidth: .infinity).frame(height: 30) }
+                        .buttonStyle(.bordered)
+                    HStack(spacing: 10) {
+                        Button { actions.newNotebook() } label: { Text("New notebook").frame(maxWidth: .infinity).frame(height: 30) }
+                        Button { actions.newWhiteboard() } label: { Text("New whiteboard").frame(maxWidth: .infinity).frame(height: 30) }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .frame(maxWidth: 340)
+            }
+            .frame(maxWidth: 440)
+            .padding(28)
+            .padding(.top, 40)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private struct NoteCard: View {
+    let note: Note
+    /// Named under the note where that isn't already obvious.
+    let folder: Folder?
+    let library: Library
+    @State private var cover: CGImage?
+
+    private var progress: Double? {
+        guard note.kind == .pdf, note.pages.count > 1, let reading = library.readings[note.id],
+              let page = note.pages.firstIndex(where: { $0.id == reading.pageID }) else { return nil }
+        return Double(page + 1) / Double(note.pages.count)
+    }
+
+    private var detail: String {
+        switch note.kind {
+        case .whiteboard: "Whiteboard"
+        case .notebook, .pdf: note.pages.count == 1 ? "1 page" : "\(note.pages.count) pages"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Rectangle().fill(.white)
+                .aspectRatio(0.76, contentMode: .fit)
+                .overlay(alignment: .top) {
+                    if let cover { Image(decorative: cover, scale: 1).resizable().scaledToFill() }
+                }
+                .clipShape(.rect(cornerRadius: 6))
+                .overlay(alignment: .bottomLeading) {
+                    if let progress {
+                        GeometryReader { box in Theme.fixation.frame(width: box.size.width * progress) }.frame(height: 3)
+                    }
+                }
+                .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(note.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2)
+                    if note.favourite { Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.accent).accessibilityLabel("Favourite") }
+                }
+                Text("\(detail), \(note.lastEdited.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(Theme.quiet)
+                if let folder {
+                    HStack(spacing: 4) {
+                        Image(systemName: "folder.fill").foregroundStyle(folder.color.color)
+                        Text(folder.name).foregroundStyle(Theme.quiet).lineLimit(1)
+                    }
+                    .font(.caption)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("In \(folder.name)")
+                }
+            }
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .task(id: note.lastEdited) { cover = await Thumbnails.shared.cover(note, in: library.disk) ?? cover }
+    }
+}
+
+private struct TrashList: View {
+    let library: Library
+    @State private var deleting: Note?
+
+    var body: some View {
+        Group {
+            if library.trashed.isEmpty {
+                ContentUnavailableView("No deleted notes", systemImage: "trash", description: Text("Notes you delete stay here until you remove them for good."))
+            } else {
+                List(library.trashed) { note in
+                    HStack(spacing: 18) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(note.title)
+                            Text("Goes back to \(library.tree[note.folder]?.name ?? "Unsorted")").font(.caption).foregroundStyle(Theme.quiet)
+                        }
+                        Spacer()
+                        Button("Restore") { library.restore(note.id) }
+                        Button("Delete", role: .destructive) { deleting = note }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+        .alert("Delete “\(deleting?.title ?? "")” for good?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { note in
+            Button("Delete for good", role: .destructive) { Task { await library.deleteForever(note.id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("It’s removed from every device that shares this library. This can’t be undone.") }
+    }
+}

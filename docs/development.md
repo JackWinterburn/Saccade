@@ -36,6 +36,7 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 | File | Covers |
 | --- | --- |
 | `ReaderTests.swift` | Word order and positions, columns, rotated and scanned pages, hyphenation, pacing, resuming |
+| `FolderTests.swift` | Folder trees, moving, deleting, merging; the paused sentence; the borrowed eraser |
 | `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
 
 The PDFs in `SaccadeTests/Fixtures` were generated for this project.
@@ -46,12 +47,14 @@ The simulator can't cover these. Try them on real devices after changing the can
 
 - [ ] Pressure and tilt with Apple Pencil
 - [ ] Resting a palm on the page while writing
-- [ ] Pencil double-tap and squeeze
+- [ ] Pencil double-tap and squeeze, and the eraser changing back after one use
+- [ ] The eraser ring with a Pencil, and with a mouse on the Mac
+- [ ] Two-finger tap to undo and three-finger tap to redo, including with a palm resting on the page
 - [ ] The same note open on two devices through iCloud Drive
 - [ ] Choosing a sync folder on the Mac
 - [ ] Saving an exported PDF on the Mac
 
-None of these had been checked at the first commit.
+The simulator can send two-finger taps, but not three-finger taps, Pencil input or a palm.
 
 ## Regenerating assets
 

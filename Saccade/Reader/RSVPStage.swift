@@ -12,45 +12,69 @@ enum ReaderFont: String, CaseIterable {
 }
 
 /// Speed reading, laid over the page. The word leaves its place on the page, settles at a fixed point, and returns to
-/// wherever reading stopped. Tapping anywhere goes back to the page.
+/// wherever reading stopped. A tap pauses and shows the whole sentence; a swipe goes back to the page.
 struct RSVPStage: View {
     let model: EditorModel
     @State private var settled = false
     @State private var showsSettings = false
+    @State private var controlsHeight: CGFloat = 220
+    /// How far a swipe has gone; nil when no finger is down.
+    @GestureState private var pull: CGSize?
     @AppStorage("readerFont") private var font = ReaderFont.sans
     @AppStorage("readerSize") private var size = 46.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var player: RSVPPlayer { model.player }
+    /// Settings keep the single word up, so its size and typeface can be judged.
+    private var showsSentence: Bool { model.isPaused && settled && !showsSettings }
 
     var body: some View {
-        GeometryReader { geometry in
-            let focus = CGPoint(x: geometry.size.width / 2, y: geometry.size.height * 0.43)
-            ZStack {
-                Theme.surface
-                    .opacity(settled ? 1 : 0)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.stopReading() }
-                    .accessibilityLabel("Back to the page")
-                    .accessibilityAddTraits(.isButton)
-                reticle(width: min(geometry.size.width - 48, 560), focus: focus)
-                    .opacity(settled ? 1 : 0)
-                if let word = player.word {
-                    flyingWord(word, focus: focus, width: geometry.size.width)
+        ZStack {
+            GeometryReader { geometry in
+                let focus = CGPoint(x: geometry.size.width / 2, y: geometry.size.height * 0.43)
+                let top = geometry.safeAreaInsets.top + 76, bottom = geometry.size.height - geometry.safeAreaInsets.bottom - controlsHeight - 20
+                let sentence = showsSentence ? sentence(width: min(geometry.size.width - 40, 680), above: focus.y - top, below: bottom - focus.y) : nil
+                ZStack {
+                    backdrop
+                    reticle(width: min(geometry.size.width - 48, 560), focus: focus)
+                        .opacity(settled && !showsSentence ? 1 : 0)
+                    if let sentence {
+                        ForEach(sentence.words, id: \.spot.word) { word in
+                            Text(word.text)
+                                .font(Font(sentence.font))
+                                .fixedSize()
+                                .position(x: focus.x + word.spot.x + word.width / 2, y: focus.y + CGFloat(word.spot.line) * sentence.lineHeight)
+                        }
+                        .foregroundStyle(Theme.ink.opacity(0.36))
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                    }
+                    if let word = player.word {
+                        flyingWord(word, focus: focus, width: geometry.size.width, pausedSize: sentence?.font.pointSize)
+                    }
                 }
-                VStack {
-                    Spacer()
-                    controls.padding(.bottom, max(geometry.safeAreaInsets.bottom, 20) + 8)
-                }
-                .opacity(settled ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: showsSentence)
             }
+            .ignoresSafeArea()
+            GeometryReader { geometry in
+                VStack(spacing: 0) {
+                    exitButton.frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 0)
+                    controls(in: geometry.size)
+                        .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+            .opacity(settled ? 1 - fade : 0)
         }
-        .ignoresSafeArea()
         .onAppear {
             withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.12)) {
                 settled = true
             } completion: {
-                model.stageEntered()
+                model.release()
             }
         }
         .onChange(of: model.stage?.isLeaving) { _, leaving in
@@ -62,11 +86,98 @@ struct RSVPStage: View {
                 model.stageLeft()
             }
         }
+        // Hold the words from the moment a swipe starts, so the place kept is the one the reader meant to stop at.
+        .onChange(of: pull == nil) { _, lifted in if lifted { model.release() } else { model.hold() } }
+        .onChange(of: showsSettings) { _, shown in if shown { model.hold() } else { model.release() } }
+    }
+
+    // MARK: Pausing and leaving
+
+    /// The page shows through as a swipe goes on, so it's clear what letting go will do.
+    private var fade: Double {
+        guard let pull else { return 0 }
+        return min(1, hypot(pull.width, pull.height) / Self.exitDistance) * 0.45
+    }
+
+    private static let exitDistance: CGFloat = 110
+
+    private var backdrop: some View {
+        Theme.surface
+            .opacity(settled ? 1 - fade : 0)
+            .contentShape(Rectangle())
+            .onTapGesture { model.togglePause() }
+            .gesture(
+                DragGesture(minimumDistance: 18)
+                    .updating($pull) { value, pull, _ in pull = value.translation }
+                    .onEnded { value in
+                        let moved = hypot(value.translation.width, value.translation.height)
+                        let flung = hypot(value.predictedEndTranslation.width, value.predictedEndTranslation.height)
+                        if moved > Self.exitDistance || (moved > 40 && flung > Self.exitDistance * 2) { model.stopReading() }
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(model.isPaused ? Text("Paused. \(currentSentence)") : Text("Reading"))
+            .accessibilityHint(model.isPaused ? "Carries on reading" : "Pauses and shows the sentence")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.escape) { model.stopReading() }
+            // First in order, which puts it beneath the buttons for anyone exploring the screen by touch.
+            .accessibilitySortPriority(1)
+    }
+
+    private var exitButton: some View {
+        Button { model.stopReading() } label: {
+            Label("Back to page", systemImage: "chevron.left")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .padding(.leading, 18)
+                .padding(.trailing, 22)
+                .frame(height: 52)
+                .floatingBar()
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("exitReading")
+    }
+
+    // MARK: The sentence
+
+    private struct Sentence {
+        struct Placed { var text: String, width: CGFloat, spot: SentenceLayout.Spot }
+        var words: [Placed]
+        var font: UIFont
+        var lineHeight: CGFloat
+    }
+
+    private var currentSentence: String {
+        guard let position = player.position, let range = player.pageText.sentence(around: position.word) else { return "" }
+        return player.pageText.text(range)
+    }
+
+    /// The other words of the sentence, at the largest size that fits the space.
+    private func sentence(width: CGFloat, above: CGFloat, below: CGFloat) -> Sentence? {
+        guard let position = player.position, let word = player.word, let range = player.pageText.sentence(around: position.word) else { return nil }
+        let texts = player.pageText.words[range].map(\.text), current = position.word - range.lowerBound
+        let parts = Pacing.split(word.text)
+        var points = min(max(size * 0.66, 22), 44).rounded()
+        while true {
+            let font = font.uiFont(points), lineHeight = (font.lineHeight * 1.3).rounded()
+            let measure = { (text: String) in (text as NSString).size(withAttributes: [.font: font]).width }
+            let widths = texts.map(measure), middle = measure(parts.focus) / 2
+            let spots = SentenceLayout.arrange(widths: widths, current: current, reach: (measure(parts.before) + middle, measure(parts.after) + middle),
+                                               space: measure(" "), width: width)
+            let isRoom = { (line: Int) in CGFloat(abs(line)) * lineHeight + lineHeight / 2 <= (line < 0 ? above : below) }
+            if points <= 15 || spots.allSatisfy({ isRoom($0.line) }) {
+                // Only text with no sentences in it, such as a long table, can still be too big. Show the part around the word.
+                let words = spots.filter { $0.word != current && isRoom($0.line) }.map { Sentence.Placed(text: texts[$0.word], width: widths[$0.word], spot: $0) }
+                return Sentence(words: words, font: font, lineHeight: lineHeight)
+            }
+            points -= 1
+        }
     }
 
     // MARK: The word
 
-    private func flyingWord(_ word: Word, focus: CGPoint, width: CGFloat) -> some View {
+    private func flyingWord(_ word: Word, focus: CGPoint, width: CGFloat, pausedSize: CGFloat?) -> some View {
         let parts = Pacing.split(word.text)
         let full = font.uiFont(size)
         let measure = { (text: String) in (text as NSString).size(withAttributes: [.font: full]).width }
@@ -78,6 +189,7 @@ struct RSVPStage: View {
         // On the page the word is centred; on stage its focus letter is.
         let drift = (after - before) / 2 * fit
         let home = max(0.05, origin.height / (full.lineHeight * fit))
+        let onStage = pausedSize.map { $0 / (size * fit) } ?? 1
         let settled = settled || reduceMotion
         return HStack(spacing: 0) {
             Text(parts.before).frame(width: width / 2 - middle * fit / 2, alignment: .trailing)
@@ -88,7 +200,7 @@ struct RSVPStage: View {
         .foregroundStyle(Theme.ink)
         .lineLimit(1)
         .fixedSize()
-        .scaleEffect(settled ? 1 : home)
+        .scaleEffect(settled ? onStage : home)
         .position(x: settled ? focus.x : origin.midX - drift * home, y: settled ? focus.y : origin.midY)
         .opacity(self.settled || !reduceMotion ? 1 : 0)
         .allowsHitTesting(false)
@@ -119,38 +231,75 @@ struct RSVPStage: View {
 
     // MARK: Controls
 
-    private var controls: some View {
-        VStack(spacing: 14) {
+    /// One row where there's width for it, which also saves height on an iPhone held sideways. Otherwise two.
+    private func controls(in space: CGSize) -> some View {
+        let isWide = space.width >= 640, isShort = space.height < 500
+        return VStack(spacing: isShort ? 8 : 16) {
             progress
-            HStack(spacing: 2) {
-                BarButton("Previous sentence", "backward.end.alt") { player.step(-1) }
-                BarButton("Highlight this sentence", "highlighter") { model.highlightCurrentSentence() }
-                    .symbolEffect(.bounce, value: model.highlightCount)
-                BarButton("Add a note", "note.text.badge.plus") { model.noteCurrentSentence() }
-                BarButton("Next sentence", "forward.end.alt") { player.step(1) }
-                Divider().frame(height: 22).padding(.horizontal, 6)
-                BarButton("Reading settings", "textformat.size") { player.pause(); showsSettings = true }
-                    .popover(isPresented: $showsSettings) { settings.presentationCompactAdaptation(.popover) }
+            if isWide {
+                // Three buttons' width each side, so Pause sits straight under the word.
+                HStack(spacing: 20) {
+                    HStack(spacing: 4) { settingsButton; marking }.padding(6).floatingBar()
+                    transport
+                    HStack(spacing: 4) { pace }.padding(6).floatingBar()
+                }
+            } else {
+                transport
+                HStack(spacing: 0) { marking; pace; settingsButton }.padding(6).floatingBar()
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .floatingBar()
-            HStack(spacing: 4) {
-                BarButton("Slower", "minus") { player.wpm -= 25 }
-                Text("\(player.wpm) wpm")
-                    .font(.subheadline.weight(.medium).monospacedDigit())
-                    .frame(width: 84)
-                BarButton("Faster", "plus") { player.wpm += 25 }
+            if !isShort {
+                Text(EditorModel.isMac ? (model.isPaused ? "Space to carry on, Esc to go back to the page" : "Space to pause, Esc to go back to the page")
+                     : model.isPaused ? "Tap to carry on, swipe to go back to the page" : "Tap to pause, swipe to go back to the page")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.quiet)
+                    .allowsHitTesting(false)
             }
-            .foregroundStyle(Theme.ink)
-            Text(EditorModel.isMac ? "Click anywhere or press Space to go back to the page" : "Tap anywhere to go back to the page")
-                .font(.footnote)
-                .foregroundStyle(Theme.quiet)
-        }
-        .onChange(of: showsSettings) { _, shown in
-            if !shown { model.stageEntered() }
         }
     }
+
+    private var transport: some View {
+        HStack(spacing: 18) {
+            BarButton("Previous sentence", "backward.end.fill", size: 60) { player.step(-1) }.floatingBar()
+            Button { model.togglePause() } label: {
+                Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 30, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(.white)
+                    .frame(width: 76, height: 76)
+                    .background(Theme.accent, in: .circle)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(model.isPaused ? "Carry on" : "Pause")
+            .accessibilityIdentifier("pauseReading")
+            BarButton("Next sentence", "forward.end.fill", size: 60) { player.step(1) }.floatingBar()
+        }
+    }
+
+    @ViewBuilder private var marking: some View {
+        BarButton("Highlight this sentence", "highlighter", size: Self.buttonSize) { model.highlightCurrentSentence() }
+            .symbolEffect(.bounce, value: model.highlightCount)
+        BarButton("Add a note", "note.text.badge.plus", size: Self.buttonSize) { model.noteCurrentSentence() }
+    }
+
+    @ViewBuilder private var pace: some View {
+        BarButton("Slower", "minus", size: Self.buttonSize) { player.wpm -= 25 }
+        VStack(spacing: 0) {
+            Text("\(player.wpm)").font(.headline.monospacedDigit())
+            Text("wpm").font(.caption2).foregroundStyle(Theme.quiet)
+        }
+        .foregroundStyle(Theme.ink)
+        .frame(width: 52)
+        .accessibilityElement(children: .combine)
+        BarButton("Faster", "plus", size: Self.buttonSize) { player.wpm += 25 }
+    }
+
+    private var settingsButton: some View {
+        BarButton("Reading settings", "textformat.size", size: Self.buttonSize) { showsSettings = true }
+            .popover(isPresented: $showsSettings) { settings.presentationCompactAdaptation(.popover) }
+    }
+
+    private static let buttonSize: CGFloat = 52
 
     private var progress: some View {
         let page = player.position?.page ?? 0
@@ -169,6 +318,7 @@ struct RSVPStage: View {
                 .foregroundStyle(Theme.quiet)
         }
         .accessibilityElement(children: .combine)
+        .allowsHitTesting(false)
     }
 
     private var settings: some View {

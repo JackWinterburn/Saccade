@@ -11,8 +11,9 @@ import PencilKit
 ///     <note id>/pages/<page id>.json photos, text boxes, highlights
 ///     <note id>/ink/<page id>.ink    PencilKit drawing
 ///     <note id>/photos/<file>
+///     folders/<folder id>.json       name, colour and parent of one folder
 ///
-/// Each page is its own file, so edits to different pages on different devices never collide. All access is
+/// Notes don't move on disk when they change folder; `note.json` says which one they're in. Each page and each folder is its own file, so edits to different ones on different devices never collide. All access is
 /// coordinated, which is what makes the folder safe inside iCloud Drive.
 actor LibraryDisk {
     nonisolated let root: URL
@@ -65,6 +66,23 @@ actor LibraryDisk {
         if let error = coordinationError ?? failure { throw error }
     }
 
+    // MARK: Folders
+
+    nonisolated private var foldersURL: URL { root.appending(path: "folders", directoryHint: .isDirectory) }
+    nonisolated private func folderURL(_ id: UUID) -> URL { foldersURL.appending(path: "\(id.uuidString).json") }
+
+    func folders() -> [Folder] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: foldersURL.path)) ?? []
+        return names.compactMap { UUID(uuidString: ($0 as NSString).deletingPathExtension) }.compactMap { id in
+            resolveConflicts(at: folderURL(id), merge: Merge.folderFile)
+            return decode(Folder.self, at: folderURL(id))
+        }
+    }
+
+    func save(_ folder: Folder) throws {
+        try write(Self.encoder.encode(folder), to: folderURL(folder.id))
+    }
+
     // MARK: Page files
 
     func pageFiles(_ id: UUID) -> [PageFile: Data] {
@@ -103,6 +121,8 @@ actor LibraryDisk {
     func absorb(_ other: LibraryDisk, included: IncludedVersions) async throws -> (included: IncludedVersions, unreadable: Int) {
         var included = included
         var unreadable = 0
+        let ours = Dictionary(folders().map { ($0.id, $0.modifiedAt) }) { first, _ in first }
+        for folder in await other.folders() where folder.modifiedAt > ours[folder.id] ?? .distantPast { try save(folder) }
         for id in await other.noteIDs() {
             guard let theirs = await other.note(id) else {
                 unreadable += 1
@@ -235,13 +255,21 @@ struct PageFile: Hashable, Sendable {
 }
 
 enum Merge {
+    /// A folder is only a name, a colour and a place, so the later change wins outright.
+    static func folderFile(_ a: Data, _ b: Data) -> Data? {
+        guard let x = try? LibraryDisk.decoder.decode(Folder.self, from: a),
+              let y = try? LibraryDisk.decoder.decode(Folder.self, from: b) else { return nil }
+        return x.modifiedAt >= y.modifiedAt ? a : b
+    }
+
     static func noteFile(_ a: Data, _ b: Data) -> Data? {
         guard let x = try? LibraryDisk.decoder.decode(Note.self, from: a),
               let y = try? LibraryDisk.decoder.decode(Note.self, from: b) else { return nil }
         return try? LibraryDisk.encoder.encode(note(x, y))
     }
 
-    /// The later edit decides the title and page order; pages only the other side has keep their place in it.
+    /// The later edit decides the title and page order; pages only the other side has keep their place in it. Which
+    /// folder it's in is settled on its own, by whoever filed it last.
     static func note(_ a: Note, _ b: Note) -> Note {
         var result = a.modifiedAt >= b.modifiedAt ? a : b
         let older = a.modifiedAt >= b.modifiedAt ? b : a
@@ -249,6 +277,8 @@ enum Merge {
             let before = index > 0 ? result.pages.firstIndex { $0.id == older.pages[index - 1].id } : nil
             result.pages.insert(page, at: before.map { $0 + 1 } ?? min(index, result.pages.count))
         }
+        if older.filedAt ?? .distantPast > result.filedAt ?? .distantPast { (result.folder, result.filedAt) = (older.folder, older.filedAt) }
+        result.editedAt = max(a.lastEdited, b.lastEdited)
         return result
     }
 

@@ -126,6 +126,7 @@ final class NoteDocument {
         dirty = []
         noteDirty = false
         note.modifiedAt = Date()
+        note.editedAt = note.modifiedAt
         library.save(note)
         writesInFlight += 1
         writeGeneration += 1

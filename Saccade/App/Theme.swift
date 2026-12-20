@@ -1,33 +1,29 @@
 import SwiftUI
 import UIKit
 
-/// Two colours carry meaning. Viridian is anything you can act on. Red is only ever where your eye is: the fixation
-/// letter, the marker on the page, and reading progress.
+/// Apple's system colours, so the app follows dark mode, Increase Contrast and each new system release.
+///
+/// Two of them carry meaning. Blue is anything you can act on. Red is only ever where your eye is: the fixation letter,
+/// the marker on the page, and reading progress.
 enum Theme {
-    static let uiAccent = UIColor(named: "AccentColor") ?? .systemGreen
-    static let uiDesk = dynamic("DFE5E2", "121615")
-    static let uiFixation = dynamic("DE2F28", "FF5E52")
+    static let uiAccent = UIColor.systemBlue
+    static let uiDesk = UIColor.systemGroupedBackground
+    static let uiFixation = UIColor.systemRed
 
     static let accent = Color(uiAccent)
-    /// Behind white text. The accent itself lightens in dark mode, where white on it would be too faint.
-    static let accentFill = Color(dynamic("0B6E55", "17805F"))
     static let desk = Color(uiDesk)
-    static let surface = Color(dynamic("F8FAF9", "1B201F"))
-    static let ink = Color(dynamic("17211E", "E6ECE9"))
-    static let quiet = Color(dynamic("56635E", "98A6A0"))
-    static let hairline = Color(dynamic("C6CFCB", "313937"))
+    static let surface = Color(UIColor.secondarySystemGroupedBackground)
+    static let ink = Color(UIColor.label)
+    static let quiet = Color(UIColor.secondaryLabel)
+    static let hairline = Color(UIColor.separator)
     static let fixation = Color(uiFixation)
-
-    private static func dynamic(_ light: String, _ dark: String) -> UIColor {
-        UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) }
-    }
 }
 
 extension View {
     /// The floating bars over the canvas.
     @ViewBuilder func floatingBar() -> some View {
         if #available(iOS 26, macCatalyst 26, *) {
-            glassEffect(.regular.tint(Theme.surface.opacity(0.72)).interactive(), in: .capsule)
+            glassEffect(.regular.interactive(), in: .capsule)
         } else {
             background(.regularMaterial, in: .capsule)
                 .overlay(Capsule().strokeBorder(Theme.hairline.opacity(0.6), lineWidth: 0.5))
@@ -41,17 +37,19 @@ struct BarButton: View {
     let title: LocalizedStringKey
     let symbol: String
     var isOn = false
+    var size: CGFloat
     let action: () -> Void
 
-    init(_ title: LocalizedStringKey, _ symbol: String, isOn: Bool = false, action: @escaping () -> Void) {
+    init(_ title: LocalizedStringKey, _ symbol: String, isOn: Bool = false, size: CGFloat = 40, action: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
         self.isOn = isOn
+        self.size = size
         self.action = action
     }
 
     var body: some View {
-        Button(action: action) { BarIcon(symbol: symbol, isOn: isOn) }
+        Button(action: action) { BarIcon(symbol: symbol, isOn: isOn, size: size) }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(title))
             .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -62,13 +60,14 @@ struct BarButton: View {
 struct BarIcon: View {
     let symbol: String
     var isOn = false
+    var size: CGFloat = 40
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .medium))
+            .font(.system(size: size * 0.425, weight: .medium))
             .foregroundStyle(isOn ? Color.white : Theme.ink)
-            .frame(width: 40, height: 40)
-            .background(isOn ? Theme.accentFill : .clear, in: .circle)
+            .frame(width: size, height: size)
+            .background(isOn ? Theme.accent : .clear, in: .circle)
             .contentShape(.circle)
     }
 }
