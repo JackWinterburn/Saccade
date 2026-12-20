@@ -7,6 +7,13 @@ struct ShapeSelection: Equatable {
     var count: Int
     /// Others touch it but aren't joined to it.
     var canJoin: Bool
+    /// Lines and arrows have no inside to colour or write in.
+    var isOpen: Bool
+    var fill: ShapeFill?
+    var outline: String
+    var thickness: CGFloat
+    var hasText: Bool
+    var isTyping: Bool
 }
 
 /// Draw and hold, joining, and editing shapes on the canvas.
@@ -20,6 +27,8 @@ final class ShapeController {
         /// Puts ink on the canvas as one step to undo. `saves` is false while a drag is only borrowing it.
         let setInk: ([PKStroke], _ saves: Bool) -> Void
         let selectionChanged: (ShapeSelection?) -> Void
+        /// The insides of shapes need drawing again.
+        let decorChanged: () -> Void
     }
 
     private let host: Host
@@ -222,7 +231,9 @@ final class ShapeController {
         let others = PlacedShape.find(in: strokes, records: host.doc.contents.values.flatMap(\.shapes)).filter { !old.contains($0.record.id) }
         for (index, shape) in shapes.enumerated() {
             let id = newID(), stroke = shape.style.stroke(shape.geometry, id: id)
-            records.append(Shape(id: id, geometry: shape.geometry, group: shape.record.group))
+            var record = shape.record
+            (record.id, record.geometry) = (id, shape.geometry)
+            records.append(record)
             if old.indices.contains(index), let place = strokes.firstIndex(where: { $0.shapeID == old[index] }) {
                 strokes[place] = stroke
             } else {
@@ -269,9 +280,16 @@ final class ShapeController {
 
     /// The topmost shape under a tap. Taps inside a closed shape count only with the lasso, so text in a box stays in reach.
     func hit(_ point: CGPoint, inside: Bool) -> Int64? {
-        let shapes = placed(), reach = 12 / zoom
-        let near = shapes.filter { $0.geometry.distance(to: point) < reach }.min { $0.geometry.distance(to: point) < $1.geometry.distance(to: point) }
-        return (near ?? (inside ? shapes.last { $0.geometry.isHit(at: point, reach: 0, inside: true) } : nil))?.record.id
+        let shapes = placed()
+        return PlacedShape.topmost(at: point, in: shapes, reach: 12 / zoom, inside: inside).map { shapes[$0].record.id }
+    }
+
+    /// The closed shape that a tap with the Text tool means to write in: one that already has words, or whose middle was
+    /// tapped. Elsewhere in a large shape, a tap still makes a text box.
+    func writable(at point: CGPoint) -> Int64? {
+        let shapes = placed().filter { !$0.geometry.isOpen }
+        guard let index = PlacedShape.topmost(at: point, in: shapes, reach: 0, inside: true) else { return nil }
+        return shapes[index].hasText || shapes[index].geometry.center.distance(to: point) * zoom < 60 ? shapes[index].record.id : nil
     }
 
     func select(_ id: Int64) { select(PlacedShape.joined(to: id, in: placed())) }
@@ -281,6 +299,9 @@ final class ShapeController {
         guard !shapes.isEmpty else { return }
         let editor = ShapeEditor(shapes: shapes, zoom: zoom)
         editor.onDrag = { [weak self] in self?.dragged($0, by: $1, $2) }
+        editor.onTap = { [weak self] in self?.tapped($0) }
+        editor.onType = { [weak self] in self?.typed($0) }
+        editor.onTypingEnded = { [weak self] in self?.endTyping() }
         canvas.addSubview(editor)
         canvas.panGestureRecognizer.require(toFail: editor.pan)
         self.editor = editor
@@ -289,17 +310,146 @@ final class ShapeController {
 
     private func report() {
         guard let editor else { return host.selectionChanged(nil) }
-        let canJoin = PlacedShape.connected(editor.shapes, in: placed()).count > editor.shapes.count
-        host.selectionChanged(ShapeSelection(name: editor.shapes.count == 1 ? editor.shapes[0].geometry.name : "\(editor.shapes.count) shapes",
-                                             count: editor.shapes.count, canJoin: canJoin))
+        let main = editor.shapes[0], count = editor.shapes.count
+        if !isRestyled { canJoin = PlacedShape.connected(editor.shapes, in: placed()).count > count }
+        host.selectionChanged(ShapeSelection(name: count == 1 ? main.geometry.name : "\(count) shapes", count: count, canJoin: canJoin, isOpen: main.geometry.isOpen,
+                                             fill: main.record.fill, outline: main.style.hex, thickness: main.style.drawnWidth, hasText: main.hasText, isTyping: isTyping))
     }
+    private var canJoin = false
 
     func deselect() {
         guard let editor else { return }
+        editor.endTyping()
+        settle()
         if !borrowed.isEmpty { giveBack() }
         self.editor = nil
         editor.removeFromSuperview()
         host.selectionChanged(nil)
+        refreshDecor()
+    }
+
+    /// Tapping another of the joined shapes turns to that one. Tapping the same one again writes in it.
+    private func tapped(_ index: Int) {
+        guard let editor else { return }
+        if index > 0 { select(editor.shapes[index].record.id) } else { beginTyping() }
+    }
+
+    // MARK: Colours and words
+
+    /// Shapes with something inside, as they are now, from the bottom up.
+    private(set) var decor: [PlacedShape] = []
+    var isTyping: Bool { editor?.field != nil }
+    /// Where typing is going, on the zoomed canvas: its shape if that's no taller than `height`, or else only the words.
+    /// The editor's own frame is no use, as it covers every shape joined to this one.
+    func typingFrame(within height: CGFloat) -> CGRect? {
+        guard let editor, let field = editor.field else { return nil }
+        let shape = editor.shapes[0].geometry.bounds.scaled(editor.zoom)
+        return shape.height <= height ? shape : field.frame.offsetBy(dx: editor.frame.minX, dy: editor.frame.minY)
+    }
+    var typingID: Int64? { isTyping ? editor?.shapes[0].record.id : nil }
+    /// The selected shapes have changes the note doesn't know about yet.
+    private var isRestyled = false
+    private var settleTask: Task<Void, Never>?
+
+    /// Finds them all again, after the ink or the note has changed.
+    func refreshDecor() {
+        let records = host.doc.contents.values.flatMap(\.shapes).filter { $0.fill != nil || $0.text?.isEmpty == false }
+        decor = records.isEmpty ? [] : PlacedShape.find(in: returned(), records: records)
+        redrawDecor()
+    }
+
+    /// Puts the selected shapes' current look in place of what was found.
+    private func redrawDecor() {
+        for shape in editor?.shapes ?? [] {
+            if let index = decor.firstIndex(where: { $0.record.id == shape.record.id }) { decor[index] = shape } else { decor.append(shape) }
+        }
+        decor.removeAll { !$0.isDecorated }
+        host.decorChanged()
+    }
+
+    /// Changes how the tapped shape looks, or all of those selected. The change shows at once and is kept a moment after
+    /// the last one, so a drag along a slider is one step to undo.
+    func restyle(all: Bool, redraws: Bool = false, after delay: Duration = .milliseconds(350), _ change: (inout PlacedShape) -> Void) {
+        guard let editor else { return }
+        for index in editor.shapes.indices.prefix(all ? .max : 1) { editor.change(index, change) }
+        isRestyled = true
+        if redraws {
+            previewTask?.cancel()
+            preview.show(editor.shapes)
+            if borrowed.isEmpty { borrow(Set(editor.shapes.map(\.record.id))) }
+        }
+        editor.place()
+        redrawDecor()
+        report()
+        settleTask?.cancel()
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { self?.settle() }
+        }
+    }
+
+    func setFill(_ fill: ShapeFill?, all: Bool) { restyle(all: all) { if !$0.geometry.isOpen { $0.record.fill = fill } } }
+    func setOutline(_ hex: String, all: Bool) { restyle(all: all, redraws: true) { $0.style.setColor(hex) } }
+    func setThickness(_ width: CGFloat, all: Bool) { restyle(all: all, redraws: true) { $0.style.drawnWidth = width } }
+    func changeTextSize(by step: CGFloat) {
+        restyle(all: false) { $0.record.textSize = min(max(($0.record.textSize ?? PlacedShape.textSize) + step, 6), 96) }
+    }
+
+    /// Hands the changes to the note.
+    func settle() {
+        settleTask?.cancel()
+        guard isRestyled, let editor else { return }
+        isRestyled = false
+        let shapes = editor.shapes
+        if borrowed.isEmpty {
+            let looks = Dictionary(shapes.map { ($0.record.id, $0.record) }) { first, _ in first }
+            editRecords(Set(looks.keys)) { record in
+                guard let look = looks[record.id] else { return }
+                (record.fill, record.textSize) = (look.fill, look.textSize)
+                record.text = look.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? look.text : nil
+            }
+        } else {
+            let new = commit(shapes, replacing: shapes.map(\.record.id), in: takeBack(), joints: [])
+            for (index, id) in new.enumerated() { editor.change(index) { ($0.record.id, $0.record.geometry) = (id, $0.geometry) } }
+        }
+        refreshDecor()
+        report()
+    }
+
+    /// Selects a shape and writes in it.
+    func write(in id: Int64) {
+        select(id)
+        beginTyping()
+    }
+
+    func beginTyping() {
+        guard let editor, !isTyping, !editor.shapes[0].geometry.isOpen else { return }
+        settle()
+        let page = host.page(editor.shapes[0].geometry.bounds.midY)
+        editor.beginTyping(isDark: host.doc.note.pages.first { $0.id == page }?.isDark == true)
+        redrawDecor()
+        report()
+    }
+
+    private func typed(_ text: String) { restyle(all: false, after: .seconds(1)) { $0.record.text = text } }
+
+    private func endTyping() {
+        editor?.endTyping()
+        settle()
+        redrawDecor()
+        report()
+    }
+
+    /// Words from shapes whose outline the eraser has just broken, with where they were on the canvas. The shape is only
+    /// ink after that, but nobody meant to rub out what it said.
+    func freedText(from old: [PKStroke], to new: [PKStroke]) -> [(text: String, size: CGFloat, frame: CGRect)] {
+        let records = host.doc.contents.values.flatMap(\.shapes).filter { $0.text?.isEmpty == false }
+        guard !records.isEmpty else { return [] }
+        let whole = Set(PlacedShape.find(in: new, records: records).map(\.record.id))
+        return PlacedShape.find(in: old, records: records).filter { !whole.contains($0.record.id) }.map { shape in
+            let text = shape.record.text ?? "", fitted = ShapeText.fitted(text, size: shape.record.textSize ?? PlacedShape.textSize, in: shape.textArea)
+            return (text, fitted.size, fitted.frame)
+        }
     }
 
     // MARK: Moving and reshaping
@@ -311,6 +461,7 @@ final class ShapeController {
     private func dragged(_ drag: ShapeEditor.Drag, by shift: CGPoint, _ state: UIGestureRecognizer.State) {
         guard let editor else { return }
         if state == .began {
+            settle()
             let ids = Set(editor.shapes.map(\.record.id))
             dragStart = editor.shapes.map(\.geometry)
             dragOthers = placed().filter { !ids.contains($0.record.id) }
@@ -322,6 +473,7 @@ final class ShapeController {
         guard !borrowed.isEmpty else { return }
         if state == .cancelled || state == .failed {
             editor.show(dragStart)
+            redrawDecor()
             return giveBack()
         }
         let (geometries, joints) = result(of: drag, shift)
@@ -329,6 +481,7 @@ final class ShapeController {
         dragJoints = joints
         editor.show(geometries)
         preview.show(editor.shapes)
+        redrawDecor()
         showAnchors(near: geometries, others: dragOthers, joints: joints)
         guard state == .ended else { return }
         if geometries == dragStart { return giveBack() }
@@ -369,9 +522,13 @@ final class ShapeController {
 
     /// The canvas's strokes with the borrowed ones back in their places.
     private func takeBack() -> [PKStroke] {
+        defer { borrowed = [] }
+        return returned()
+    }
+
+    private func returned() -> [PKStroke] {
         var strokes = canvas.drawing.strokes
         for (index, stroke) in borrowed { strokes.insert(stroke, at: min(index, strokes.count)) }
-        borrowed = []
         return strokes
     }
 
@@ -384,6 +541,7 @@ final class ShapeController {
 
     /// Takes joined shapes apart. They stay where they are, each on its own.
     func separate() {
+        settle()
         guard let editor else { return }
         let ids = Set(editor.shapes.map(\.record.id))
         editRecords(ids) { $0.group = UUID() }
@@ -392,6 +550,7 @@ final class ShapeController {
 
     /// Joins everything the selection touches.
     func join() {
+        settle()
         guard let editor, let group = editor.shapes.first?.record.group else { return }
         let all = Set(PlacedShape.connected(editor.shapes, in: placed()).map(\.record.id))
         editRecords(all) { $0.group = group }
@@ -410,6 +569,7 @@ final class ShapeController {
     }
 
     func duplicate() {
+        settle()
         guard let editor else { return }
         let shift = CGPoint(x: 24, y: 24) / zoom, group = UUID()
         let copies = editor.shapes.map { shape -> PlacedShape in
@@ -423,6 +583,7 @@ final class ShapeController {
     }
 
     func delete() {
+        settle()
         guard let editor else { return }
         let ids = Set(editor.shapes.map(\.record.id))
         deselect()

@@ -5,6 +5,7 @@ struct ToolPalette: View {
     @Bindable var tools: ToolState
     let isBoard: Bool
     @State private var settingsFor: Tool?
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private struct Entry { let tool: Tool, title: LocalizedStringKey, symbol: String }
 
@@ -16,13 +17,14 @@ struct ToolPalette: View {
             Entry(tool: .eraser, title: "Eraser", symbol: "eraser"),
             Entry(tool: .lasso, title: "Lasso", symbol: "lasso"),
             Entry(tool: .text, title: "Text", symbol: "textformat"),
+            Entry(tool: .laser, title: "Laser pointer", symbol: "smallcircle.filled.circle"),
         ]
     }
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(entries, id: \.tool) { entry in
-                BarButton(entry.title, entry.symbol, isOn: tools.tool == entry.tool) { pick(entry.tool) }
+                BarButton(entry.title, entry.symbol, isOn: tools.tool == entry.tool, size: sizeClass == .regular ? 40 : 37) { pick(entry.tool) }
                     .overlay(alignment: .bottom) { colorTick(entry.tool) }
                     .popover(isPresented: Binding { settingsFor == entry.tool } set: { if !$0 { settingsFor = nil } }) {
                         settings(entry.tool).presentationCompactAdaptation(.popover)
@@ -35,11 +37,16 @@ struct ToolPalette: View {
 
     private func pick(_ tool: Tool) {
         if tool == .eraser { tools.keepEraser() }
-        if tools.tool == tool, [.pen, .highlighter, .eraser].contains(tool) { settingsFor = tool } else { tools.tool = tool }
+        if tools.tool == tool, [.pen, .highlighter, .eraser, .laser].contains(tool) { settingsFor = tool } else { tools.tool = tool }
     }
 
     @ViewBuilder private func colorTick(_ tool: Tool) -> some View {
-        let hex = tool == .pen ? tools.penColor : tool == .highlighter ? tools.highlighterColor : nil
+        let hex: String? = switch tool {
+        case .pen: tools.penColor
+        case .highlighter: tools.highlighterColor
+        case .laser: tools.laserColor
+        default: nil
+        }
         if let hex {
             Capsule().fill(Color(UIColor(hex: hex)))
                 .overlay(Capsule().strokeBorder(Color.gray.opacity(0.6), lineWidth: 0.5))
@@ -55,11 +62,21 @@ struct ToolPalette: View {
             case .pen:
                 Picker("Pen", selection: $tools.penStyle) { ForEach(PenStyle.allCases, id: \.self) { Text($0.label) } }
                     .pickerStyle(.segmented)
-                colors($tools.penColor, presets: ToolState.penColors)
+                ColorRow(hex: tools.penColor, presets: ToolState.penColors) { tools.penColor = $0 }
                 LabeledContent("Width") { Slider(value: $tools.penWidth, in: 0.8...14).frame(width: 200) }
             case .highlighter:
-                colors($tools.highlighterColor, presets: ToolState.highlighterColors)
+                ColorRow(hex: tools.highlighterColor, presets: ToolState.highlighterColors) { tools.highlighterColor = $0 }
                 LabeledContent("Width") { Slider(value: $tools.highlighterWidth, in: 8...40).frame(width: 200) }
+            case .laser:
+                ColorRow(hex: tools.laserColor, presets: ToolState.laserColors) { tools.laserColor = $0 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Fades after")
+                    Picker("Fades after", selection: $tools.laserTime) {
+                        ForEach(ToolState.laserTimes, id: \.self) { Text($0 == 1 ? "1 second" : "\(Int($0)) seconds").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                note("For pointing things out. Nothing you draw with it is kept.")
             default:
                 Picker("Erase", selection: $tools.erasesWholeStrokes) {
                     Text("Part of a stroke").tag(false)
@@ -70,20 +87,22 @@ struct ToolPalette: View {
                     LabeledContent("Width") { Slider(value: $tools.eraserWidth, in: ToolState.eraserWidths).frame(width: 200) }
                 }
             }
-            if tool != .eraser {
+            if tool == .pen || tool == .highlighter {
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Stabilisation")
+                    Picker("Stabilisation", selection: $tools.stabilisation) { ForEach(Stabilisation.allCases, id: \.self) { Text($0.label) } }
+                        .pickerStyle(.segmented)
+                    note("Smooths shaky lines just after you lift.")
+                }
                 Divider()
                 Toggle("Hold to neaten shapes", isOn: $tools.neatShapes)
-                Text("Draw a shape, then keep still before lifting.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.quiet)
+                note("Draw a shape, then keep still before lifting.")
             }
             if !EditorModel.isMac {
                 Divider()
                 Toggle("Draw with finger", isOn: $tools.fingerDraws)
-                Text(tools.fingerDraws ? "Scroll with two fingers while drawing." : "Only Apple Pencil draws. Your palm and fingers won’t leave marks.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
+                note(tools.fingerDraws ? "Scroll with two fingers while drawing." : "Only Apple Pencil draws. Your palm and fingers won’t leave marks.")
             }
         }
         .font(.subheadline)
@@ -91,17 +110,10 @@ struct ToolPalette: View {
         .frame(width: 330)
     }
 
-    private func colors(_ selection: Binding<String>, presets: [String]) -> some View {
-        HStack(spacing: 2) {
-            ForEach(presets, id: \.self) { hex in
-                Button { selection.wrappedValue = hex } label: { Swatch(hex: hex, isOn: selection.wrappedValue == hex) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Colour \(hex)")
-            }
-            Spacer(minLength: 0)
-            ColorPicker("Custom colour", selection: Binding { Color(UIColor(hex: selection.wrappedValue)) } set: { selection.wrappedValue = UIColor($0).hex },
-                        supportsOpacity: false)
-                .labelsHidden()
-        }
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Theme.quiet)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

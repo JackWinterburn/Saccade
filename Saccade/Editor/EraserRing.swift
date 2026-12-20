@@ -47,7 +47,10 @@ final class TouchWatcher: UIGestureRecognizer {
     /// The one touch on the canvas, or nil when it lifts or a second joins it. With it, everywhere it has been since
     /// the last time: a Pencil reports more often than the screen is drawn.
     var onMove: (UITouch?, [UITouch]) -> Void = { _, _ in }
+    /// Two or more fingers tapped together.
+    var onFingerTap: (Int) -> Void = { _ in }
     private var active: Set<UITouch> = []
+    private var taps = FingerTaps()
 
     init() {
         super.init(target: nil, action: nil)
@@ -60,19 +63,41 @@ final class TouchWatcher: UIGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         active.formUnion(touches)
+        for touch in touches {
+            if touch.type == .pencil { taps.pencilLanded() }
+            if touch.type == .direct { taps.landed(ObjectIdentifier(touch), at: touch.location(in: nil), radius: touch.majorRadius, time: touch.timestamp) }
+        }
         report(touches, event)
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { report(touches, event) }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        for touch in touches where touch.type == .direct {
+            taps.moved(ObjectIdentifier(touch), to: touch.location(in: nil), radius: touch.majorRadius, time: touch.timestamp)
+        }
+        report(touches, event)
+    }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         let hadPencil = touches.contains { $0.type == .pencil }
         lift(touches, event)
+        for touch in touches where touch.type == .direct { tapped(taps.lifted(ObjectIdentifier(touch), time: touch.timestamp)) }
         // After the stroke, so changing the drawing policy can't cut it short.
         if hadPencil { DispatchQueue.main.async(execute: onPencilLifted) }
     }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        lift(touches, event)
+        for touch in touches where touch.type == .direct { tapped(taps.cancelled(ObjectIdentifier(touch), time: touch.timestamp)) }
+    }
+
+    private func tapped(_ count: Int?) {
+        if let count { return count > 1 ? onFingerTap(count) : () }
+        // Something else is still down. If it stays, it was a resting hand and the tap stands.
+        guard taps.isUndecided else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + FingerTaps.longest) { [weak self] in
+            if let self, taps.isUndecided { tapped(taps.result(time: ProcessInfo.processInfo.systemUptime)) }
+        }
+    }
 
     override func reset() {
         active = []
@@ -81,6 +106,7 @@ final class TouchWatcher: UIGestureRecognizer {
 
     private func lift(_ touches: Set<UITouch>, _ event: UIEvent) {
         active.subtract(touches)
+        if !active.contains(where: { $0.type == .pencil }) { taps.pencilLifted() }
         report(touches, event)
         if active.isEmpty { state = .failed }
     }

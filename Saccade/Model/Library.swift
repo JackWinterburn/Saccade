@@ -27,6 +27,8 @@ enum PhotoLimit {
 final class Library {
     private(set) var notes: [Note] = []
     private(set) var readings: [UUID: ReadingState] = [:]
+    /// Where PDFs were last open at, on any device.
+    private(set) var places: [UUID: LastSeen] = [:]
     /// Includes deleted folders; `tree` has only the ones to show.
     private var folders: [UUID: Folder] = [:] { didSet { if folders != oldValue { tree = FolderTree(Array(folders.values)) } } }
     private(set) var tree = FolderTree()
@@ -44,12 +46,14 @@ final class Library {
     /// Where notes live until a sync folder is chosen.
     @ObservationIgnored private let localRoot: URL
     @ObservationIgnored private let defaults: UserDefaults
+    var paper: PaperDefaults { didSet { defaults.set(try? JSONEncoder().encode(paper), forKey: "paperDefaults") } }
     private static let bookmarkKey = "libraryFolderBookmark"
     private static let includedKey = "includedVersions"
 
     init(localRoot: URL = .documentsDirectory.appending(path: "Saccade", directoryHint: .isDirectory), defaults: UserDefaults = .standard) {
         self.localRoot = localRoot
         self.defaults = defaults
+        paper = defaults.data(forKey: "paperDefaults").flatMap { try? JSONDecoder().decode(PaperDefaults.self, from: $0) } ?? PaperDefaults()
         if let (folder, scope) = Self.resolveBookmark(in: defaults) {
             disk = LibraryDisk(root: folder)
             scopedURL = scope
@@ -112,8 +116,9 @@ final class Library {
         let ids = await disk.noteIDs()
         for id in ids {
             guard let note = await disk.note(id) else { continue }
-            let reading = await disk.reading(id)
+            let reading = await disk.reading(id), place = await disk.place(id)
             guard disk === self.disk, !Task.isCancelled else { return }
+            if let place, place.date > places[id]?.date ?? .distantPast { places[id] = place }
             // A local edit may not have reached the disk yet; never step back to an older version.
             if let known = notes.first(where: { $0.id == id }), known.modifiedAt > note.modifiedAt { continue }
             store(note)
@@ -140,12 +145,15 @@ final class Library {
         set { defaults.set(newValue, forKey: "darkPaper") }
     }
 
-    func createNotebook(paper: Paper = .ruled, in folder: UUID? = nil) async throws -> Note {
-        try await add(Note(title: "Untitled notebook", kind: .notebook, folder: folder, pages: [.blank(paper, dark: usesDarkPaper)]))
+    func createNotebook(paper: Paper? = nil, in folder: UUID? = nil) async throws -> Note {
+        let kind = paper ?? self.paper.notebook
+        return try await add(Note(title: "Untitled notebook", kind: .notebook, folder: folder,
+                                  pages: [.blank(kind, dark: usesDarkPaper, spacing: self.paper.spacing(kind))]))
     }
 
     func createWhiteboard(in folder: UUID? = nil) async throws -> Note {
-        try await add(Note(title: "Untitled whiteboard", kind: .whiteboard, folder: folder, pages: [.blank(.dots, size: Page.board, dark: usesDarkPaper)]))
+        try await add(Note(title: "Untitled whiteboard", kind: .whiteboard, folder: folder,
+                           pages: [.blank(paper.whiteboard, size: Page.board, dark: usesDarkPaper, spacing: paper.spacing(paper.whiteboard))]))
     }
 
     func importPDF(_ url: URL, in folder: UUID? = nil) async throws -> Note {
@@ -191,13 +199,29 @@ final class Library {
         }
     }
 
-    /// What was on screen when a note was last closed. Kept on this device: screens differ, and it isn't worth a sync.
+    /// What was last on screen in a note. For a PDF that may have been on another device.
     func lastSeen(_ id: UUID) -> LastSeen? {
-        defaults.data(forKey: "lastSeen.\(id.uuidString)").flatMap { try? JSONDecoder().decode(LastSeen.self, from: $0) }
+        let here = defaults.data(forKey: "lastSeen.\(id.uuidString)").flatMap { try? JSONDecoder().decode(LastSeen.self, from: $0) }
+        return [here, places[id]].compactMap(\.self).max { $0.date < $1.date }
     }
 
-    func setLastSeen(_ page: UUID, down: CGFloat, in id: UUID) {
-        defaults.set(try? JSONEncoder().encode(LastSeen(page: page, down: down, date: Date())), forKey: "lastSeen.\(id.uuidString)")
+    /// Only PDFs share theirs, for their progress. A notebook's isn't worth a sync.
+    func setLastSeen(_ page: UUID, down: CGFloat, reading: UUID? = nil, in id: UUID) {
+        let place = LastSeen(page: page, down: down, date: Date(), reading: reading)
+        defaults.set(try? JSONEncoder().encode(place), forKey: "lastSeen.\(id.uuidString)")
+        guard notes.first(where: { $0.id == id })?.kind == .pdf else { return }
+        places[id] = place
+        Task { try? await disk.save(place, for: id) }
+    }
+
+    /// How far through a PDF its reader is, by the page last on screen, however they were reading it.
+    func progress(through note: Note) -> Double? {
+        guard note.kind == .pdf, note.pages.count > 1 else { return nil }
+        let seen = lastSeen(note.id), paced = readings[note.id]
+        // Paced reading is only ahead when another device has an older version of the app, which doesn't say what it saw.
+        let page = paced?.updatedAt ?? .distantPast > seen?.date ?? .distantPast ? paced?.pageID : seen?.reading ?? seen?.page
+        guard let page, let index = note.pages.firstIndex(where: { $0.id == page }) else { return nil }
+        return Double(index + 1) / Double(note.pages.count)
     }
 
     func setReading(_ reading: ReadingState, for id: UUID) {
@@ -351,6 +375,7 @@ final class Library {
         notes = []
         folders = [:]
         readings = [:]
+        places = [:]
         loaded = false
         startWatching()
     }

@@ -37,9 +37,9 @@ struct PageLayout {
     }
 }
 
-/// A sheet: its background, highlights, photos and text. Sits beneath the ink.
+/// A sheet: its background, highlights, photos, the insides of shapes, and text. Sits beneath the ink.
 final class PageView: UIView {
-    let page: Page
+    private(set) var page: Page
     private let renderer: PageRenderer
     private let photoURL: (String) -> URL
     private let showsBackground: Bool
@@ -49,7 +49,8 @@ final class PageView: UIView {
     private let base = CALayer()
     private let patch = CALayer()
     private let markLayer = CALayer()
-    private let itemLayer = UIView()
+    private let photos = UIView(), insides = UIView(), texts = UIView()
+    private var decor: [Int64: ShapeDecorView] = [:]
     private var itemViews: [UUID: ItemView] = [:]
 
     private var baseScale: CGFloat = 0
@@ -87,8 +88,10 @@ final class PageView: UIView {
         let still: [String: CAAction] = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "sublayers": NSNull()]
         [surround, base, patch, edge, markLayer].forEach { $0.actions = still; layer.addSublayer($0) }
         markLayer.compositingFilter = "multiplyBlendMode" // like real highlighter ink: the print stays black
-        addSubview(itemLayer)
-        itemLayer.frame = bounds
+        for layer in [photos, insides, texts] {
+            layer.frame = bounds
+            addSubview(layer)
+        }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -124,8 +127,30 @@ final class PageView: UIView {
             if itemViews[item.id] == nil { itemViews[item.id] = view }
             view.show(item, zoom: zoom, isDark: page.isDark, photoURL: photoURL)
             view.isHidden = item.id == liftedItem
-            itemLayer.addSubview(view)
+            (item.kind == .photo ? photos : texts).addSubview(view)
         }
+    }
+
+    /// Colours and words inside shapes. `origin` is where this page is on the canvas, which the shapes are measured on.
+    func show(_ shapes: [PlacedShape], origin: CGPoint, typing: Int64?) {
+        let ids = Set(shapes.map(\.record.id))
+        for (id, view) in decor where !ids.contains(id) {
+            view.removeFromSuperview()
+            decor[id] = nil
+        }
+        for shape in shapes {
+            let view = decor[shape.record.id] ?? ShapeDecorView()
+            decor[shape.record.id] = view
+            view.show(shape, shift: .zero - origin, zoom: zoom, scale: zoom * traitCollection.displayScale, isDark: page.isDark, isTyping: shape.record.id == typing)
+            insides.addSubview(view)
+        }
+    }
+
+    /// Takes on different paper. The old background stays until the new one is drawn, so nothing flashes.
+    func restyle(_ page: Page) {
+        self.page = page
+        baseScale = 0
+        patchKey = nil
     }
 
     /// Sharpens the page for the current zoom. `visible` is in page points.
@@ -133,6 +158,7 @@ final class PageView: UIView {
         if abs(self.zoom - zoom) > 0.001 {
             self.zoom = zoom
             itemViews.values.forEach { $0.rescale(zoom) }
+            decor.values.forEach { $0.rescale(zoom) }
         }
         guard showsBackground else { return }
         let wanted = zoom * screenScale

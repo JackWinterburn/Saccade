@@ -42,10 +42,11 @@ struct InkChange {
     }
 
     /// Goes by which strokes they are and not by position alone, as ink from another device may have arrived since.
-    func undone(in strokes: [PKStroke]) -> [PKStroke] {
-        let gone = Set(new.map(\.signature))
+    /// `steadied` holds what strokes became, by the signature they had when this was recorded.
+    func undone(in strokes: [PKStroke], steadied: [Int: PKStroke] = [:]) -> [PKStroke] {
+        let gone = Set(new.map(\.signature) + new.compactMap { steadied[$0.signature]?.signature })
         var result = strokes.filter { !gone.contains($0.signature) }
-        result.insert(contentsOf: old, at: min(start, result.count))
+        result.insert(contentsOf: old.map { steadied[$0.signature] ?? $0 }, at: min(start, result.count))
         return result
     }
 }

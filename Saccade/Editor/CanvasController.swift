@@ -33,6 +33,10 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     /// Where the eraser has been since ink was last recorded.
     private var eraserPasses: [NeatCut.Pass] = []
     private var eraserTask: Task<Void, Never>?
+    /// Strokes to steady at the next pause, by signature, and what earlier ones became.
+    private var unsteady: Set<Int> = []
+    private var steadied: [Int: PKStroke] = [:]
+    private var steadyTask: Task<Void, Never>?
     private var loadingInk = false
     private var usingTool = false
     private var inkReloadPending = false
@@ -47,11 +51,11 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     private let doubleTap = UITapGestureRecognizer()
     private let press = UILongPressGestureRecognizer()
     private let pointerDrag = UIPanGestureRecognizer()
-    private let undoTap = UITapGestureRecognizer()
-    private let redoTap = UITapGestureRecognizer()
+    /// Keeps the page still under the laser pointer.
+    private let laserDrag = UIPanGestureRecognizer()
     private let hover = UIHoverGestureRecognizer()
     private let eraserRing = EraserRing()
-    private var lastPencilTouch = Date.distantPast
+    private let laser = LaserView()
     /// The ink as it was when the eraser came down, to tell whether it has rubbed anything out.
     private var inkBeforeErasing: Int?
 
@@ -103,11 +107,13 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         marker.addSubview(rule)
         underlay.addSubview(marker)
 
+        canvas.addSubview(laser)
         view.addSubview(eraserRing)
         setUpGestures()
         canvas.addInteraction(UIPencilInteraction(delegate: self))
 
         doc.onContentChange = { [weak self] page in self?.contentChanged(page) }
+        doc.onPaperChange = { [weak self] in self?.paperChanged() }
         doc.onInkReplaced = { [weak self] in self?.inkReplaced() }
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged), name: name, object: nil)
@@ -117,7 +123,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             canvas: canvas, doc: doc,
             page: { [unowned self] y in doc.note.pages[layout.index(atY: y)].id },
             setInk: { [unowned self] in setInk($0, saves: $1) },
-            selectionChanged: { [unowned self] in shapesSelected($0) }
+            selectionChanged: { [unowned self] in shapesSelected($0) },
+            decorChanged: { [unowned self] in pageViews.keys.forEach(showDecor) }
         ))
         loadInk()
         observeTools()
@@ -162,6 +169,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     private func applyTool() {
         finishErasing()
+        finishSteadying()
         let tool = tools.pencilKitTool
         let fingerDraws = EditorModel.isMac || tools.fingerDraws
         // Picking up a pen puts down the photo or text box; a pen already in hand waits until that's done.
@@ -172,10 +180,13 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         let draws = tool != nil && !hasSelection && !model.isFollowing
         canvas.isDrawingEnabled = draws
         // While any input may draw, PencilKit keeps one finger from scrolling, even with nothing to draw with.
-        canvas.drawingPolicy = draws && fingerDraws ? .anyInput : .pencilOnly
+        canvas.drawingPolicy = (draws || tools.tool == .laser) && fingerDraws ? .anyInput : .pencilOnly
         // With a Pencil drawing, fingers stay free to tap highlights and photos.
         let touchIsFree = tool == nil || !fingerDraws || hasSelection || tools.tool == .lasso
-        tap.isEnabled = touchIsFree
+        tap.isEnabled = touchIsFree && tools.tool != .laser
+        laserDrag.isEnabled = tools.tool == .laser
+        laserDrag.allowedTouchTypes = ([.pencil, .indirectPointer] + (fingerDraws ? [.direct] : []) as [UITouch.TouchType]).map { $0.rawValue as NSNumber }
+        if tools.tool != .laser { laser.clear() }
         let reading = tools.tool == .read && !isBoard && !model.isFollowing
         [doubleTap, press, pointerDrag].forEach { $0.isEnabled = reading }
         if !reading { clearSelection() }
@@ -202,8 +213,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     private var fitZoom: CGFloat { view.bounds.width / layout.size.width }
 
     private static func pageAfter(_ pages: [Page]) -> Page {
-        let model = pages.last { $0.pdfIndex == nil }
-        return .blank(model?.paper ?? .plain, size: pages.last?.size ?? Page.a4, dark: model?.isDark ?? false)
+        let size = pages.last?.size ?? Page.a4
+        return pages.last { $0.pdfIndex == nil }?.blankCopy(size: size) ?? .blank(.plain, size: size)
     }
 
     /// Paper beyond the pages, so there is never an empty edge.
@@ -316,6 +327,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         if isBoard { grid.update(offset: canvas.contentOffset, zoom: zoom, page: doc.note.pages[0]) }
         placeEditor()
         shapes.place()
+        laser.transform = underlay.transform
+        laser.layer.position = .zero
 
         let pages = doc.note.pages
         let wanted = layout.indices(in: visible.insetBy(dx: 0, dy: -visible.height * 0.6)).clamped(to: 0..<pages.count)
@@ -329,6 +342,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             pageView.liftedItem = editor?.item.id
             pageViews[index] = pageView
             sharpen(index)
+            showDecor(index)
         }
         showSpare()
         topIsDark = pageViews[layout.index(atY: visible.minY)]?.color.isDark ?? pages[0].isDark
@@ -351,6 +365,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             pageViews.keys.forEach(sharpen)
             sharpenSpare()
             guard !isBoard else { return }
+            model.scrollSettled()
             for index in layout.indices(in: visible) { _ = await text(forPage: index) }
             model.viewSettled()
         }
@@ -372,9 +387,18 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     @objc private func keyboardChanged(_ notification: Notification) {
         let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
         let showing = notification.name == UIResponder.keyboardWillShowNotification
-        keyboardHeight = showing && editor != nil ? max(0, view.bounds.maxY - view.convert(frame, from: nil).minY) : 0
+        let isTyping = editor != nil || shapes.isTyping
+        keyboardHeight = showing && isTyping ? max(0, view.bounds.maxY - view.convert(frame, from: nil).minY) : 0
         updateInsets()
-        if let editor, keyboardHeight > 0 { canvas.scrollRectToVisible(editor.frame.insetBy(dx: 0, dy: -40), animated: true) }
+        // Worked out here because scrollRectToVisible takes no account of the inset that hides the spare page.
+        var offset = canvas.contentOffset
+        let room = 24.0, height = canvas.bounds.height - canvas.contentInset.top - baseInsets.bottom - room * 2
+        if keyboardHeight > 0, let typed = editor?.frame ?? shapes.typingFrame(within: height) {
+            offset.y = max(offset.y, typed.maxY + room - canvas.bounds.height + baseInsets.bottom)
+            offset.y = min(offset.y, typed.minY - room - canvas.contentInset.top)
+        }
+        offset = clamped(offset)
+        if offset != canvas.contentOffset { canvas.setContentOffset(offset, animated: true) }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -391,11 +415,13 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         canvas.setContentOffset(target, animated: animated)
     }
 
-    /// The page at the top of the screen, and how far down it that is.
-    var place: (page: Int, down: CGFloat) {
+    /// The page at the top of the screen, how far down it that is, and the page being read.
+    var place: (page: Int, down: CGFloat, reading: Int) {
         let y = (canvas.contentOffset.y + canvas.contentInset.top) / canvas.zoomScale
         let index = layout.index(atY: y)
-        return (index, y - layout.frames[index].minY)
+        // Scrolled as far as it goes is the last page, even if that one is too short to fill the screen.
+        let isAtEnd = canvas.contentOffset.y >= canvas.contentSize.height - canvas.bounds.height + canvas.contentInset.bottom - 4
+        return (index, y - layout.frames[index].minY, isAtEnd ? layout.frames.count - 1 : min(model.currentPage, layout.frames.count - 1))
     }
 
     func screenRect(page: Int, _ rect: CGRect) -> CGRect {
@@ -475,6 +501,12 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         signatures = strokesByPage().map(Self.signature)
         loadingInk = false
         measureInkAbove()
+        shapes.refreshDecor()
+    }
+
+    private func showDecor(_ index: Int) {
+        let shapes = shapes.decor.filter { layout.index(atY: $0.geometry.bounds.midY) == index }
+        pageViews[index]?.show(shapes, origin: layout.frames[index].origin, typing: self.shapes.typingID)
     }
 
     /// Ink in the strip above the first page has to stay within reach, whatever the screen.
@@ -495,6 +527,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         }
         canvas.drawing = PKDrawing(strokes: strokes)
         loadingInk = false
+        shapes.refreshDecor()
         guard saves else { return }
         recordInk()
         commitInk()
@@ -511,7 +544,10 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     private static func signature(_ strokes: [PKStroke]) -> Int { strokes.map(\.signature).hashValue }
 
     private func inkChanged() {
-        guard !eraserPasses.isEmpty else { return recordInk() }
+        guard !eraserPasses.isEmpty else {
+            if let change = recordInk(), change.old.isEmpty, canvas.tool is PKInkingTool { steady(change.new) }
+            return
+        }
         // Wait for a pause: the ink may need swapping, and PencilKit drops a touch that lands in the middle of that.
         eraserTask?.cancel()
         eraserTask = Task { [weak self] in
@@ -530,8 +566,51 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         eraserPasses = []
     }
 
+    /// Brings the note up to date with the canvas, so the next step to undo is the last thing that was done.
+    func finishInk() {
+        finishErasing()
+        if !usingTool, !loadingInk, !shapes.isBusy { recordInk() }
+        finishSteadying()
+    }
+
+    /// Steadies new strokes at the next pause. Like erasing, it can't happen while the pen may be about to come down.
+    private func steady(_ strokes: [PKStroke]) {
+        guard tools.stabilisation != .off else { return }
+        unsteady.formUnion(strokes.map(\.signature))
+        steadyTask?.cancel()
+        steadyTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { self?.finishSteadying() }
+        }
+    }
+
+    private func finishSteadying() {
+        guard !unsteady.isEmpty, !usingTool, !loadingInk, !shapes.isBusy else { return }
+        steadyTask?.cancel()
+        var strokes = canvas.drawing.strokes, changed: [Int: Int] = [:]
+        // New strokes are at the end, so this stops long before it has looked through a full notebook.
+        for index in strokes.indices.reversed() {
+            guard !unsteady.isEmpty else { break }
+            let signature = strokes[index].signature
+            guard unsteady.remove(signature) != nil,
+                  let better = Steadier.steadied(strokes[index], tools.stabilisation, zoom: canvas.zoomScale) else { continue }
+            strokes[index] = better
+            changed[index] = signature
+        }
+        unsteady = []
+        guard !changed.isEmpty else { return }
+        loadingInk = true
+        canvas.drawing = PKDrawing(strokes: strokes)
+        loadingInk = false
+        // Not a step of its own: undoing the stroke takes back the steadied one.
+        recordedInk = canvas.drawing.strokes
+        for (index, signature) in changed { steadied[signature] = recordedInk[index] }
+    }
+
     /// Makes whatever has happened to the ink since the last step one step to undo.
-    private func recordInk() {
+    @discardableResult
+    private func recordInk() -> InkChange? {
+        let erased = !eraserPasses.isEmpty
         var strokes = canvas.drawing.strokes
         if !eraserPasses.isEmpty {
             let masked = strokes.count { $0.mask != nil }
@@ -543,17 +622,33 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
                 loadingInk = wasLoading
             }
         }
-        guard let change = InkChange(from: recordedInk, to: strokes) else { return }
+        guard let change = InkChange(from: recordedInk, to: strokes) else { return nil }
         eraserPasses = []
+        let before = recordedInk
         recordedInk = strokes
+        doc.undoManager.beginUndoGrouping()
         doc.undoManager.registerUndo(withTarget: self) { controller in
-            MainActor.assumeIsolated { controller.setInk(change.undone(in: controller.canvas.drawing.strokes), saves: true) }
+            MainActor.assumeIsolated { controller.setInk(change.undone(in: controller.canvas.drawing.strokes, steadied: controller.steadied), saves: true) }
+        }
+        if erased { keepText(from: before, to: strokes) }
+        doc.undoManager.endUndoGrouping()
+        return change
+    }
+
+    /// Words in a shape that has just been partly rubbed out become a text box in the same place.
+    private func keepText(from old: [PKStroke], to new: [PKStroke]) {
+        for text in shapes.freedText(from: old, to: new) {
+            let index = layout.index(atY: text.frame.midY), origin = layout.frames[index].origin
+            doc.edit(doc.note.pages[index].id) {
+                $0.items.append(Item(kind: .text, frame: text.frame.offsetBy(dx: -origin.x, dy: -origin.y), text: text.text, fontSize: text.size))
+            }
         }
     }
 
     /// Hands changed ink to the document, page by page.
     func commitInk() {
         finishErasing()
+        finishSteadying()
         inkTask?.cancel()
         guard isViewLoaded, !loadingInk, !shapes.isBusy else { return }
         if !isBoard, !usingTool {
@@ -584,10 +679,12 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             guard !Task.isCancelled else { return }
             commitInk()
         }
+        shapes.refreshDecor()
     }
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         usingTool = true
+        steadyTask?.cancel()
         inkBeforeErasing = tools.eraserIsBorrowed ? Self.signature(canvas.drawing.strokes) : nil
     }
 
@@ -615,8 +712,20 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         loadInk()
     }
 
+    /// The same pages on different paper, so everything on them stays put.
+    private func paperChanged() {
+        for (index, pageView) in pageViews { pageView.restyle(doc.note.pages[index]) }
+        spare = Self.pageAfter(doc.note.pages)
+        spareView?.restyle(spare)
+        fillEdges()
+        refresh()
+        pageViews.keys.forEach(sharpen)
+        sharpenSpare()
+    }
+
     private func contentChanged(_ page: UUID?) {
         if let page {
+            shapes.refreshDecor()
             for pageView in pageViews.values where pageView.page.id == page { pageView.show(doc.content(page)) }
             return
         }
@@ -650,19 +759,14 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         pointerDrag.addTarget(self, action: #selector(dragged))
         pointerDrag.allowedTouchTypes = [UITouch.TouchType.pencil, .indirectPointer].map { $0.rawValue as NSNumber }
         pointerDrag.maximumNumberOfTouches = 1
-        // Only fingers: on a Mac trackpad a two-finger tap is a right-click.
-        for (gesture, touches, action) in [(undoTap, 2, #selector(undoTapped)), (redoTap, 3, #selector(redoTapped))] {
-            gesture.numberOfTouchesRequired = touches
-            gesture.addTarget(self, action: action)
-            gesture.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
-            gesture.isEnabled = !EditorModel.isMac
-        }
-        for gesture in [tap, doubleTap, press, pointerDrag, undoTap, redoTap] {
+        laserDrag.maximumNumberOfTouches = 1
+        canvas.panGestureRecognizer.require(toFail: laserDrag)
+        for gesture in [tap, doubleTap, press, pointerDrag, laserDrag] {
             gesture.delegate = self
             canvas.addGestureRecognizer(gesture)
         }
         let watcher = TouchWatcher()
-        watcher.onPencil = { [weak self] in self?.lastPencilTouch = Date() }
+        watcher.onFingerTap = { [weak self] in self?.fingersTapped($0) }
         watcher.onPencilLifted = { [weak self] in self?.tools.pencilSeen() }
         watcher.onMove = { [weak self] in self?.touchMoved($0, trail: $1) }
         watcher.delegate = self
@@ -672,15 +776,20 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         canvas.addGestureRecognizer(hover)
     }
 
-    @objc private func undoTapped() { model.undo(showing: true) }
-    @objc private func redoTapped() { model.redo(showing: true) }
+    /// Two fingers undo and three redo.
+    private func fingersTapped(_ count: Int) {
+        guard editor == nil, !shapes.isTyping, count < 4 else { return }
+        Task {
+            // PencilKit may still be finishing the stroke that should be undone.
+            for _ in 0..<8 where usingTool { try? await Task.sleep(for: .milliseconds(25)) }
+            if count == 2 { model.undo(showing: true) } else { model.redo(showing: true) }
+        }
+    }
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         // On empty paper the lasso's taps are PencilKit's, for its Paste menu.
         if gesture === tap, tools.tool == .lasso, !hasSelection { return shape(under: tap) != nil }
-        // Two knuckles of a resting hand look just like a two-finger tap, so ignore them while writing.
-        guard gesture === undoTap || gesture === redoTap else { return true }
-        return Date().timeIntervalSince(lastPencilTouch) > 0.7
+        return true
     }
 
     // MARK: Eraser ring
@@ -698,6 +807,9 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             }
             eraserPasses[eraserPasses.count - 1].points += points
         }
+        if tools.tool == .laser {
+            if touch != nil { laser.draw(through: points, color: UIColor(hex: tools.laserColor), zoom: canvas.zoomScale) } else { laser.lift(fadingAfter: tools.laserTime) }
+        }
         shapes.follow(hasSelection ? nil : touch, through: points, tool: tools.neatShapes ? tools.pencilKitTool as? PKInkingTool : nil)
         if inkReloadPending, !usingTool { inkReplaced() }
     }
@@ -706,6 +818,9 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     @objc private func hovered() {
         let isOver = hover.state == .began || hover.state == .changed
         placeEraser(at: isOver ? hover.location(in: view) : nil)
+        if tools.tool == .laser {
+            laser.point(at: isOver ? hover.location(in: canvas) / canvas.zoomScale : nil, color: UIColor(hex: tools.laserColor), zoom: canvas.zoomScale)
+        }
     }
 
     private func placeEraser(at point: CGPoint?) {
@@ -720,7 +835,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        let passive: (UIGestureRecognizer) -> Bool = { $0 is TouchWatcher || $0 === self.hover || $0 === self.undoTap || $0 === self.redoTap }
+        let passive: (UIGestureRecognizer) -> Bool = { $0 is TouchWatcher || $0 === self.hover }
         // The lasso is in PencilKit's hands, but a tap with it can still pick up a shape.
         let lassoTap = gesture === tap && other === canvas.drawingGestureRecognizer
         return passive(gesture) || passive(other) || (gesture === tap && other === doubleTap) || lassoTap
@@ -728,7 +843,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     /// Ours come before PencilKit's own taps. Those open a menu that takes the keyboard from a text box just made.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        gesture === tap && other is UITapGestureRecognizer && ![doubleTap, undoTap, redoTap].contains(other)
+        gesture === tap && other is UITapGestureRecognizer && other !== doubleTap
     }
 
     private func shape(under gesture: UIGestureRecognizer) -> Int64? {
@@ -768,6 +883,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             return edit(item, on: page)
         }
         if tools.tool == .text {
+            if let shape = shapes.writable(at: tap.location(in: canvas) / canvas.zoomScale) { return shapes.write(in: shape) }
             if CGRect(origin: .zero, size: page.size).contains(point) { addText(at: point, on: page) }
             return
         }
@@ -933,11 +1049,18 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     private func shapesSelected(_ selection: ShapeSelection?) {
         guard selection != model.shapes else { return }
+        let wasSelected = model.shapes != nil
         model.shapes = selection
+        guard wasSelected != (selection != nil) || selection == nil else { return }
         applyTool()
         becomeFirstResponder()
     }
 
+    func setShapeFill(_ fill: ShapeFill?, all: Bool) { shapes.setFill(fill, all: all) }
+    func setShapeOutline(_ hex: String, all: Bool) { shapes.setOutline(hex, all: all) }
+    func setShapeThickness(_ width: CGFloat, all: Bool) { shapes.setThickness(width, all: all) }
+    func typeInShape() { shapes.beginTyping() }
+    func changeShapeTextSize(by step: CGFloat) { shapes.changeTextSize(by: step) }
     func separateShapes() { shapes.separate() }
     func joinShapes() { shapes.join() }
     func duplicateShapes() { shapes.duplicate() }
@@ -982,12 +1105,12 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     // MARK: Keyboard
 
     override var keyCommands: [UIKeyCommand]? {
-        if shapes.editor != nil {
+        if shapes.editor != nil, !shapes.isTyping {
             return [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape)),
                     UIKeyCommand(title: "Delete shape", action: #selector(deleteShapes), input: UIKeyCommand.inputDelete),
                     UIKeyCommand(title: "Undo", action: #selector(undoEdit), input: "z", modifierFlags: .command)]
         }
-        guard editor == nil else {
+        guard editor == nil, !shapes.isTyping else {
             return [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape))]
         }
         func key(_ input: String, _ title: String, _ action: Selector, _ flags: UIKeyModifierFlags = []) -> UIKeyCommand {
@@ -1017,6 +1140,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
                 key("v", "Read and select", #selector(pickTool)), key("p", "Pen", #selector(pickTool)),
                 key("m", "Highlighter", #selector(pickTool)), key("e", "Eraser", #selector(pickTool)),
                 key("l", "Lasso", #selector(pickTool)), key("t", "Text", #selector(pickTool)),
+                key("k", "Laser pointer", #selector(pickTool)),
             ]
         }
         return commands
@@ -1037,7 +1161,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     @objc private func zoomIn() { zoomBy(1.25) }
     @objc private func zoomOut() { zoomBy(0.8) }
     @objc private func pickTool(_ command: UIKeyCommand) {
-        let keys: [String: Tool] = ["v": .read, "p": .pen, "m": .highlighter, "e": .eraser, "l": .lasso, "t": .text]
+        let keys: [String: Tool] = ["v": .read, "p": .pen, "m": .highlighter, "e": .eraser, "l": .lasso, "t": .text, "k": .laser]
         if let tool = keys[command.input ?? ""] { tools.tool = tool }
     }
 }
@@ -1045,7 +1169,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 /// The whiteboard's background: one screenful of dots that shifts with the scroll, so the board can be huge.
 private final class BoardGrid: UIView {
     private let tile = UIView()
-    private var key: (CGFloat, Paper, Bool)?
+    private struct Key: Equatable { let zoom: CGFloat, paper: Paper, isDark: Bool, spacing: CGFloat }
+    private var key: Key?
     private var step: CGFloat = 24
 
     override init(frame: CGRect) {
@@ -1058,8 +1183,9 @@ private final class BoardGrid: UIView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     func update(offset: CGPoint, zoom: CGFloat, page: Page) {
-        if key == nil || abs(key!.0 - zoom) > 0.001 || key!.1 != page.paper || key!.2 != page.isDark {
-            key = (zoom, page.paper, page.isDark)
+        let wanted = Key(zoom: zoom, paper: page.paper, isDark: page.isDark, spacing: page.spacing)
+        if key != wanted {
+            key = wanted
             backgroundColor = page.paperColor
             step = page.spacing * zoom
             while step < 14 { step *= 2 }

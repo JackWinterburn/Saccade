@@ -11,6 +11,20 @@ enum Paper: String, Codable, CaseIterable, Sendable {
     case plain, ruled, grid, dots
 
     var label: String { rawValue.capitalized }
+
+    /// Until the user chooses otherwise: how far apart lines, boxes or dots are on an A4 page, in points. Ruled lines are
+    /// about as far apart as on wide-ruled paper.
+    var standardSpacing: CGFloat { self == .ruled ? 32 : 24 }
+}
+
+/// What new notes start with. Spacings are those of an A4 page, in points.
+struct PaperDefaults: Codable, Equatable, Sendable {
+    private var spacings: [String: CGFloat] = [:]
+    var notebook = Paper.ruled
+    var whiteboard = Paper.dots
+
+    func spacing(_ paper: Paper) -> CGFloat { spacings[paper.rawValue] ?? paper.standardSpacing }
+    mutating func setSpacing(_ spacing: CGFloat, for paper: Paper) { spacings[paper.rawValue] = spacing }
 }
 
 /// One sheet in a note. A PDF-backed sheet points at a page of `source.pdf`; every other sheet is paper,
@@ -26,6 +40,8 @@ struct Page: Codable, Identifiable, Hashable, Sendable {
     /// Between ruled lines. Kept with the page, so a new default never moves the lines under handwriting.
     /// Pages from before it was kept don't say, and have the closer lines of the time.
     var lineHeight: CGFloat?
+    /// Between the lines of a grid, or between dots.
+    var gap: CGFloat?
 
     /// Pages of a PDF always keep their own colours.
     var isDark: Bool { dark == true && pdfIndex == nil }
@@ -34,21 +50,46 @@ struct Page: Codable, Identifiable, Hashable, Sendable {
     static let a4 = CGSize(width: 595, height: 842)
     static let board = CGSize(width: 10_000, height: 10_000)
 
-    /// What grids and dots are spaced by, and ruled lines once were.
+    /// What pages that don't say have.
     static let spacing: CGFloat = 24
-    /// About as far apart as wide-ruled paper, on an 11-inch iPad held upright. Pages fill the screen whatever their
-    /// size, so it goes by width. A whiteboard doesn't, so its lines are those of an A4 page.
-    static func lineHeight(for size: CGSize) -> CGFloat { size == board ? 32 : 32 * size.width / a4.width }
 
-    static func blank(_ paper: Paper, size: CGSize = Page.a4, dark: Bool = false) -> Page {
-        Page(width: size.width, height: size.height, paper: paper, dark: dark ? true : nil, lineHeight: lineHeight(for: size))
+    /// `spacing` is that of an A4 page.
+    static func blank(_ paper: Paper, size: CGSize = Page.a4, dark: Bool = false, spacing: CGFloat? = nil) -> Page {
+        var page = Page(width: size.width, height: size.height, paper: paper, dark: dark ? true : nil)
+        page.a4Spacing = spacing ?? paper.standardSpacing
+        return page
     }
 
-    var spacing: CGFloat { paper == .ruled ? lineHeight ?? Self.spacing : Self.spacing }
+    /// Another sheet of the same paper, which may be a different size.
+    func blankCopy(size: CGSize) -> Page {
+        var page = Page(width: size.width, height: size.height, paper: paper, dark: isDark ? true : nil)
+        page.lineHeight = lineHeight.map { $0 * page.scale / scale }
+        page.gap = gap.map { $0 * page.scale / scale }
+        return page
+    }
 
-    mutating func setPaper(_ new: Paper) {
-        if new == .ruled, paper != .ruled { lineHeight = Self.lineHeight(for: size) }
+    /// Pages fill the screen whatever their size, so spacing goes by width. A whiteboard doesn't, so it counts as A4.
+    private var scale: CGFloat { size == Self.board ? 1 : width / Self.a4.width }
+
+    var spacing: CGFloat { (paper == .ruled ? lineHeight : gap) ?? Self.spacing }
+
+    /// The same as it would be on an A4 page, so it can be compared between pages and shown to people.
+    var a4Spacing: CGFloat {
+        get { spacing / scale }
+        set {
+            switch paper {
+            case .plain: break
+            case .ruled: lineHeight = newValue * scale
+            case .grid, .dots: gap = newValue * scale
+            }
+        }
+    }
+
+    /// Takes the usual spacing for its new paper, or its own again if it hasn't changed.
+    mutating func setPaper(_ new: Paper, spacing: CGFloat? = nil) {
+        guard new != paper else { return }
         paper = new
+        a4Spacing = spacing ?? new.standardSpacing
     }
 }
 
@@ -114,11 +155,14 @@ struct Mark: Codable, Identifiable, Hashable, Sendable {
 /// any other; this remembers the points behind it.
 struct Shape: Codable, Identifiable, Hashable, Sendable {
     /// When the stroke was made, in milliseconds, which is how a stroke is told from others.
-    let id: Int64
+    var id: Int64
     /// In the stroke's own coordinates, so moving the stroke moves the shape.
     var geometry: ShapeGeometry
     /// Touching shapes with the same group are handled as one.
     var group = UUID()
+    var fill: ShapeFill?
+    var text: String?
+    var textSize: CGFloat?
 
     var drawnAt: Date { Self.date(id) }
     static func date(_ id: Int64) -> Date { Date(timeIntervalSinceReferenceDate: Double(id) / 1000) }
@@ -144,14 +188,17 @@ struct PageContent: Codable, Hashable, Sendable {
     }
 }
 
-struct LastSeen: Codable {
+/// What was on screen when a note was last looked at.
+struct LastSeen: Codable, Hashable, Sendable {
     var page: UUID
     /// How far down the page the top of the screen was, in page points.
     var down: CGFloat
     var date: Date
+    /// The page being read, which is often the one after the page at the very top. Progress goes by this.
+    var reading: UUID?
 }
 
-/// Where the reader left off.
+/// Where paced reading left off.
 struct ReadingState: Codable, Hashable, Sendable {
     var pageID: UUID
     var word: Int

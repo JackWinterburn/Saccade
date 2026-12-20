@@ -9,9 +9,37 @@ extension PKStroke {
 struct ShapeStyle {
     var ink: PKInk
     /// Every point of the shape is this one, somewhere else.
-    private let sample: PKStrokePoint
+    private var sample: PKStrokePoint
 
+    /// What PencilKit is told.
     var width: CGFloat { sample.size.width }
+    /// What it draws, which isn't the same: pens reach nothing at all by a width of 2. Measured from its pictures.
+    var drawnWidth: CGFloat {
+        get {
+            switch ink.inkType {
+            case .pen, .monoline, .fountainPen: max(width * 2 - 4, 0.25)
+            case .pencil: width * 1.25
+            default: width
+            }
+        }
+        set {
+            switch ink.inkType {
+            case .pen, .monoline, .fountainPen: setWidth(newValue / 2 + 2)
+            case .pencil: setWidth(newValue / 1.25)
+            default: setWidth(newValue)
+            }
+        }
+    }
+    var hex: String { ink.color.hex }
+
+    /// Keeps what makes a highlighter see-through.
+    mutating func setColor(_ hex: String) { ink = PKInk(ink.inkType, color: UIColor(hex: hex).withAlphaComponent(ink.color.cgColor.alpha)) }
+
+    private mutating func setWidth(_ width: CGFloat) {
+        let factor = width / sample.size.width
+        sample = PKStrokePoint(location: .zero, timeOffset: 0, size: sample.size * factor, opacity: sample.opacity, force: sample.force,
+                               azimuth: sample.azimuth, altitude: sample.altitude, secondaryScale: sample.secondaryScale / factor)
+    }
 
     /// PencilKit's idea of a width depends on the pen. These are measured from strokes drawn at an even pace, and only
     /// stand in until there is a real stroke to copy.
@@ -85,6 +113,15 @@ struct PlacedShape {
             guard let record = records[stroke.shapeID], seen[record.id] == 1, stroke.mask == nil, let style = ShapeStyle(stroke) else { return nil }
             return PlacedShape(record: record, geometry: record.geometry.applying(stroke.transform), style: style)
         }
+    }
+
+    /// The one whose outline is closest, or failing that the smallest one around the point.
+    static func topmost(at point: CGPoint, in shapes: [PlacedShape], reach: CGFloat, inside: Bool) -> Int? {
+        let away = shapes.map { $0.geometry.distance(to: point) }
+        if let near = shapes.indices.min(by: { away[$0] < away[$1] }), away[near] < reach { return near }
+        guard inside else { return nil }
+        func area(_ index: Int) -> CGFloat { shapes[index].geometry.bounds.width * shapes[index].geometry.bounds.height }
+        return shapes.indices.filter { shapes[$0].geometry.isHit(at: point, reach: 0, inside: true) }.min { area($0) < area($1) }
     }
 
     /// The shapes joined to this one, itself included. Being in the same group isn't enough: a piece carried away with

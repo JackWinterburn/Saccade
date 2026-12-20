@@ -7,7 +7,8 @@ import PencilKit
 ///
 ///     <note id>/note.json            title, kind, page list
 ///     <note id>/source.pdf           the imported PDF, never modified
-///     <note id>/reading.json         speed-reading position
+///     <note id>/reading.json         where paced reading stopped
+///     <note id>/place.json           the page last on screen, for PDFs
 ///     <note id>/pages/<page id>.json photos, text boxes, highlights
 ///     <note id>/ink/<page id>.ink    PencilKit drawing
 ///     <note id>/photos/<file>
@@ -48,12 +49,20 @@ actor LibraryDisk {
         decode(ReadingState.self, at: folder(id).appending(path: "reading.json"))
     }
 
+    func place(_ id: UUID) -> LastSeen? {
+        decode(LastSeen.self, at: folder(id).appending(path: "place.json"))
+    }
+
     func save(_ note: Note) throws {
         try write(Self.encoder.encode(note), to: folder(note.id).appending(path: "note.json"))
     }
 
     func save(_ reading: ReadingState, for id: UUID) throws {
         try write(Self.encoder.encode(reading), to: folder(id).appending(path: "reading.json"))
+    }
+
+    func save(_ place: LastSeen, for id: UUID) throws {
+        try write(Self.encoder.encode(place), to: folder(id).appending(path: "place.json"))
     }
 
     func delete(_ id: UUID) throws {
@@ -136,6 +145,7 @@ actor LibraryDisk {
                 if let reading = await other.reading(id), reading.updatedAt > (self.reading(id)?.updatedAt ?? .distantPast) {
                     try save(reading, for: id)
                 }
+                if let place = await other.place(id), place.date > (self.place(id)?.date ?? .distantPast) { try save(place, for: id) }
             } else {
                 try copyFolder(id, from: other)
             }

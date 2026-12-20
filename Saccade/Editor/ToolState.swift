@@ -3,9 +3,9 @@ import PencilKit
 import UIKit
 
 enum Tool: String, CaseIterable {
-    case read, pen, highlighter, eraser, lasso, text
+    case read, pen, highlighter, eraser, lasso, text, laser
 
-    var draws: Bool { self == .pen || self == .highlighter || self == .eraser || self == .lasso }
+    var draws: Bool { ![.read, .text].contains(self) }
 }
 
 enum PenStyle: String, CaseIterable {
@@ -57,6 +57,13 @@ final class ToolState {
     /// Draw a rough shape and hold still to make it neat.
     var neatShapes: Bool { didSet { defaults.set(neatShapes, forKey: "neatShapes") } }
 
+    /// Calms shaky strokes as they're finished.
+    var stabilisation: Stabilisation { didSet { defaults.set(stabilisation.rawValue, forKey: "stabilisation") } }
+
+    var laserColor: String { didSet { defaults.set(laserColor, forKey: "laserColor") } }
+    /// How long what it drew stays, in seconds.
+    var laserTime: Double { didSet { defaults.set(laserTime, forKey: "laserTime") } }
+
     /// The eraser was picked up with the Pencil itself, so it goes back once it has rubbed something out.
     @ObservationIgnored private(set) var eraserIsBorrowed = false
     @ObservationIgnored private var previous: Tool = .pen
@@ -65,11 +72,14 @@ final class ToolState {
     static let penColors = [InkColor.black, InkColor.white, "1F4FD8", "D92D20", "0B6E55", "C76A00"]
     static let highlighterColors = ["FFD21F", "5FD38A", "6FB7FF", "FF8FB4"]
 
+    static let laserColors = ["FF2D20", "FF9500", "20D04A", "1E90FF", "D63CFF"]
+    static let laserTimes = [1.0, 2, 4]
+
     static let eraserWidths = 6.0...60.0
 
     init() {
         let d = UserDefaults.standard
-        d.register(defaults: ["penWidth": 2.5, "highlighterWidth": 24.0, "eraserWidth": 18.0, "erasesWholeStrokes": false, "fingerDraws": true, "neatShapes": true])
+        d.register(defaults: ["penWidth": 2.5, "highlighterWidth": 24.0, "eraserWidth": 18.0, "erasesWholeStrokes": false, "fingerDraws": true, "neatShapes": true, "laserTime": 2.0])
         tool = d.string(forKey: "tool").flatMap(Tool.init) ?? .pen
         penStyle = d.string(forKey: "penStyle").flatMap(PenStyle.init) ?? .pen
         penColor = d.string(forKey: "penColor") ?? Self.penColors[0]
@@ -80,6 +90,9 @@ final class ToolState {
         eraserWidth = d.double(forKey: "eraserWidth")
         fingerDraws = d.bool(forKey: "fingerDraws")
         neatShapes = d.bool(forKey: "neatShapes")
+        stabilisation = d.string(forKey: "stabilisation").flatMap(Stabilisation.init) ?? .off
+        laserColor = d.string(forKey: "laserColor") ?? Self.laserColors[0]
+        laserTime = d.double(forKey: "laserTime")
     }
 
     /// The first time a Pencil touches the screen, stop fingers drawing. The user can turn it back on.
@@ -108,7 +121,7 @@ final class ToolState {
         case .highlighter: PKInkingTool(.marker, color: UIColor(hex: highlighterColor).withAlphaComponent(0.6), width: highlighterWidth)
         case .eraser: erasesWholeStrokes ? PKEraserTool(.vector) : PKEraserTool(.fixedWidthBitmap, width: eraserWidth)
         case .lasso: PKLassoTool()
-        case .read, .text: nil
+        case .read, .text, .laser: nil
         }
     }
 }

@@ -10,6 +10,9 @@ struct PlaceView: View {
     @State private var query = ""
     /// The notes ticked so far, while choosing several.
     @State private var chosen: Set<UUID>?
+    /// Shrinking away, before the rest close up around the gap.
+    @State private var leaving: Set<UUID> = []
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private var isSearching: Bool { !query.isEmpty }
 
@@ -55,7 +58,10 @@ struct PlaceView: View {
                 Button("Move to…") { browser.sheet = .moveNotes(chosen); self.chosen = nil }
                     .disabled(chosen.isEmpty)
                 Spacer()
-                Button("Delete", role: .destructive) { chosen.forEach(library.trash); self.chosen = nil }
+                Button("Delete", role: .destructive) {
+                    self.chosen = nil
+                    takeAway(chosen) { chosen.forEach(library.trash) }
+                }
                     .disabled(chosen.isEmpty)
             }
         } else {
@@ -108,10 +114,14 @@ struct PlaceView: View {
                     }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 22, alignment: .top)], spacing: 28) {
-                    ForEach(notes, content: card)
+                    ForEach(notes) { note in
+                        ZStack { card(note) }.transition(.opacity)
+                    }
                 }
             }
             .padding(20)
+            // Only when something arrives or leaves. Searching and loading should be instant.
+            .animation(.smooth(duration: 0.35), value: library.loaded ? library.notes(in: place).count + library.tree.rows().count * 10_000 : -1)
             if library.loaded, notes.isEmpty, folders.isEmpty { empty.padding(.top, 60) }
         }
     }
@@ -134,19 +144,40 @@ struct PlaceView: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(isOn ? .isSelected : [])
         } else {
-            Button { actions.open(note) } label: { NoteCard(note: note, folder: home, library: library) }
+            let isLeaving = leaving.contains(note.id)
+            Button { actions.open(note) } label: {
+                // Here and not as a transition, which would act on the menu's container and leave the picture behind.
+                NoteCard(note: note, folder: home, library: library)
+                    .scaleEffect(isLeaving && !reducesMotion ? 0.8 : 1)
+                    .opacity(isLeaving ? 0 : 1)
+            }
                 .buttonStyle(.plain)
                 .contextMenu { menu(for: note) }
                 .draggable(LibraryItem.note(note.id))
         }
     }
 
+    /// Shows notes going before they go. A touch-and-hold menu lifts its note off the page, and has to put it down first
+    /// or the note would vanish in mid-air.
+    private func takeAway(_ ids: Set<UUID>, fromMenu: Bool = false, then change: @escaping () -> Void) {
+        Task {
+            if fromMenu { try? await Task.sleep(for: .milliseconds(300)) }
+            withAnimation(.easeOut(duration: 0.2)) { leaving = ids }
+            try? await Task.sleep(for: .milliseconds(190))
+            change()
+            try? await Task.sleep(for: .milliseconds(400))
+            leaving.subtract(ids)
+        }
+    }
+
     @ViewBuilder private func menu(for note: Note) -> some View {
         Button("Rename", systemImage: "pencil") { browser.renaming = note }
         Button("Move to…", systemImage: "folder") { browser.sheet = .moveNotes([note.id]) }
-        Button(note.favourite ? "Remove from favourites" : "Add to favourites", systemImage: note.favourite ? "star.slash" : "star") { library.toggleFavourite(note.id) }
+        Button(note.favourite ? "Remove from favourites" : "Add to favourites", systemImage: note.favourite ? "star.slash" : "star") {
+            if place == .favourites { takeAway([note.id], fromMenu: true) { library.toggleFavourite(note.id) } } else { library.toggleFavourite(note.id) }
+        }
         Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) { library.trash(note.id) }
+        Button("Delete", systemImage: "trash", role: .destructive) { takeAway([note.id], fromMenu: true) { library.trash(note.id) } }
     }
 
     @ViewBuilder private var empty: some View {
@@ -232,11 +263,7 @@ private struct NoteCard: View {
     let library: Library
     @State private var cover: CGImage?
 
-    private var progress: Double? {
-        guard note.kind == .pdf, note.pages.count > 1, let reading = library.readings[note.id],
-              let page = note.pages.firstIndex(where: { $0.id == reading.pageID }) else { return nil }
-        return Double(page + 1) / Double(note.pages.count)
-    }
+    private var progress: Double? { library.progress(through: note) }
 
     private var detail: String {
         switch note.kind {
@@ -250,7 +277,7 @@ private struct NoteCard: View {
             Rectangle().fill(.white)
                 .aspectRatio(0.76, contentMode: .fit)
                 .overlay(alignment: .top) {
-                    if let cover { Image(decorative: cover, scale: 1).resizable().scaledToFill() }
+                    if let cover = cover ?? Thumbnails.lastShown(note.id) { Image(decorative: cover, scale: 1).resizable().scaledToFill() }
                 }
                 .clipShape(.rect(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.hairline, lineWidth: 0.5))
@@ -304,6 +331,7 @@ private struct TrashList: View {
                     }
                     .buttonStyle(.borderless)
                 }
+                .animation(.smooth(duration: 0.35), value: library.trashed.count)
             }
         }
         .alert("Delete “\(deleting?.title ?? "")” for good?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { note in

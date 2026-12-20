@@ -129,15 +129,16 @@ actor PageRenderer {
             mark.rects.forEach { context.fill($0) }
         }
         context.restoreGState()
-        for item in content.items {
-            switch item.kind {
-            case .photo:
-                if let name = item.photo, let image = PhotoInfo.image(at: photo(name), maxPixels: max(item.frame.width, item.frame.height) * inkScale) {
-                    UIImage(cgImage: image).draw(in: item.frame)
-                }
-            case .text:
-                (item.text as NSString).draw(with: item.frame, options: [.usesLineFragmentOrigin], attributes: TextStyle.attributes(item.fontSize, isDark: page.isDark), context: nil)
+        for item in content.items where item.kind == .photo {
+            if let name = item.photo, let image = PhotoInfo.image(at: photo(name), maxPixels: max(item.frame.width, item.frame.height) * inkScale) {
+                UIImage(cgImage: image).draw(in: item.frame)
             }
+        }
+        for shape in PlacedShape.find(in: drawing?.strokes ?? [], records: content.shapes) where shape.isDecorated {
+            shape.drawDecor(isDark: page.isDark, in: context)
+        }
+        for item in content.items where item.kind == .text {
+            (item.text as NSString).draw(with: item.frame, options: [.usesLineFragmentOrigin], attributes: TextStyle.attributes(item.fontSize, isDark: page.isDark), context: nil)
         }
         if let drawing, !drawing.strokes.isEmpty {
             let area = drawing.bounds.intersection(clip)

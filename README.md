@@ -10,8 +10,9 @@ Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native
 
 - **Mark up PDFs.** Highlight, draw, type, add photos, and put blank note pages between PDF pages. The original file is never changed.
 - **Read at your own pace, or be paced.** PDFs open as ordinary pages. If you want a pace to keep to, follow a red marker down the page, or see one word at a time at a fixed point.
-- **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners.
+- **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners, and can be filled with colour and written in.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards, on white or black paper. Pages fill the screen from edge to edge.
+- **Point things out.** A laser pointer draws glowing lines that fade by themselves.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
 - **Use Apple Pencil.** Pressure, tilt and palm rejection come from Apple's PencilKit.
 - **Sync through your own iCloud Drive.** No account and no server.
@@ -46,7 +47,7 @@ On each device: **More (…) > Sync between devices > Choose a sync folder**, th
 
 Notes are kept in a `Saccade` folder there. Each page is its own file, so editing different pages on two devices never conflicts. If two devices change the same page while offline, both sets of changes are kept.
 
-Update Saccade on every device at the same time. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it.
+Update Saccade on every device at the same time. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
 
 ## Pages and paper
 
@@ -54,9 +55,13 @@ Pages are always at least as wide as the screen, with a thin line between them. 
 
 **Dark paper** is in the **More (…)** menu. It turns the pages of a notebook or whiteboard black, and black ink and text white so that you can still read them. Ink that is too dark to see on black is made brighter. New notes use whichever paper you chose last. PDF pages always keep their own colours, but note pages added to a PDF can be dark.
 
-Ruled lines are spaced like wide-ruled paper. Pages made before that change keep their closer lines, so handwriting still sits on them. To widen them, choose another paper from the **More (…)** menu and then **Ruled** again.
+**More (…) > Paper and line spacing** changes the paper, and how far apart its lines, boxes or dots are: from 4 to 20 mm, measured on an A4 page. It changes every note page in that notebook, and moves the pattern but not your writing.
 
-Notes open where you left them on that device.
+The same place shows the default for new notes. Ruled, grid and dotted paper each have their own. Press **Make … the default** to use the spacing you have chosen from now on, or **Use default** to go back. You can also choose which paper new notebooks and whiteboards start with. Notes you already have never change by themselves.
+
+Notes open where you left them on that device. PDFs open where you last were on any device.
+
+The red line under a PDF in the library shows how far through it you are. It goes by the page you were last on, however you were reading.
 
 ## Reading modes
 
@@ -93,7 +98,7 @@ Scanned PDFs are read with on-device text recognition.
 
 | Mac key | On the page |
 | --- | --- |
-| V P M E L T | Select, pen, highlighter, eraser, lasso, text |
+| V P M E L T K | Select, pen, highlighter, eraser, lasso, text, laser pointer |
 | ⌘+ ⌘- | Zoom |
 | ⌘Z ⇧⌘Z | Undo, redo |
 
@@ -101,7 +106,7 @@ Scanned PDFs are read with on-device text recognition.
 
 ## Gestures
 
-On iPad and iPhone, tap the page with two fingers to undo and three to redo. Pinch to zoom.
+On iPad and iPhone, tap the page with two fingers to undo and three to redo. It works as soon as you stop writing, even with your hand still resting on the page. Pinch to zoom.
 
 ## Shapes
 
@@ -117,6 +122,10 @@ Draw a shape with the pen or highlighter and keep still for half a second before
 - **Separate** takes joined shapes apart. **Join** puts touching ones back together.
 - **Duplicate** and **Delete** are beside them.
 
+**Colour.** The round button in the same bar fills a shape, and changes the colour and thickness of its outline. When shapes are joined, choose between **This shape** and **All**.
+
+**Words.** Press the button with an **A** in a box, or tap inside a closed shape with the text tool, and type. Words stay centred, wrap to fit, and shrink if there are too many. Rub out part of the outline and the fill goes, but the words stay as an ordinary text box.
+
 If a shape snaps when you meant to write, undo it. To turn the feature off, tap the pen again and switch off **Hold to neaten shapes**.
 
 ## Eraser
@@ -128,6 +137,12 @@ Double-tap or squeeze the Pencil to borrow the eraser. It changes back to your l
 ## Apple Pencil
 
 Fingers draw until a Pencil first touches the page. From then on only the Pencil draws, and fingers scroll and zoom. Change this with **Draw with finger** in the pen settings.
+
+**Stabilisation** is there too, for the pen and highlighter. It has three strengths, and is off to begin with. Lines are smoothed just after you lift the Pencil, not while you draw, because PencilKit gives apps no way to change a line in progress. Corners and small letters are left nearly alone.
+
+## Laser pointer
+
+Draw with it to point something out. Lines stay while you keep going, then fade after 1, 2 or 4 seconds. Nothing is added to the note. Tap the tool again for its colour and timing.
 
 ## Photos
 

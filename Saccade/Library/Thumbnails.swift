@@ -4,9 +4,24 @@ import UIKit
 /// Cover pictures for the library. Cached on this device only; never written to the synced folder.
 actor Thumbnails {
     static let shared = Thumbnails()
+    /// The covers last shown, so a card that's built again, as when selecting notes, isn't blank first. Safe on any thread.
+    private nonisolated(unsafe) static let shown: NSCache<NSUUID, CGImage> = {
+        let cache = NSCache<NSUUID, CGImage>()
+        cache.countLimit = 60
+        return cache
+    }()
     private let folder = URL.cachesDirectory.appending(path: "Covers", directoryHint: .isDirectory)
 
+    /// What the note's card last showed, which may be out of date.
+    nonisolated static func lastShown(_ id: UUID) -> CGImage? { shown.object(forKey: id as NSUUID) }
+
     func cover(_ note: Note, in disk: LibraryDisk) async -> CGImage? {
+        let image = await load(note, in: disk)
+        if let image { Self.shown.setObject(image, forKey: note.id as NSUUID) }
+        return image
+    }
+
+    private func load(_ note: Note, in disk: LibraryDisk) async -> CGImage? {
         let stamp = Int(note.lastEdited.timeIntervalSince1970 * 1000)
         let url = folder.appending(path: "\(note.id.uuidString)-\(stamp).jpg")
         if let cached = UIImage(contentsOfFile: url.path)?.cgImage { return cached }

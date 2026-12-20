@@ -41,7 +41,7 @@ final class ShapePreview: UIView {
             if !shape.geometry.isOpen { path.closeSubpath() }
             layer.path = path
             layer.strokeColor = shape.style.ink.color.cgColor
-            layer.lineWidth = shape.style.width
+            layer.lineWidth = shape.style.drawnWidth
         }
         CATransaction.commit()
     }

@@ -30,7 +30,7 @@ One `PKCanvasView` spans the whole document, so a stroke, lasso or scroll can cr
 - **Edge to edge.** The smallest zoom is the one at which the widest page fills the window. Pages touch, with a hairline between them. `fillEdges` carries the paper on above the first page, and narrower pages get a surround in their own paper colour.
 - **The spare page.** A blank page is always drawn after the last one. It isn't part of the note until something is put on it; then `addSpare` appends it with `NoteDocument.append`, which leaves the undo history alone. It counts towards the canvas's content size, because PencilKit ignores strokes that begin outside it, and a negative inset stops it being scrolled to.
 - **Dark paper.** Each page stores whether it is dark, and `Page.isDark` is always false for a PDF page. Ink colours really change when the paper does (`InkColor`), so what is saved is what is seen and exported. The canvas is kept in light mode, because PencilKit would otherwise swap colours itself.
-- **Ruled lines.** Each page stores its own line height, so changing the default never moves lines under existing handwriting. It is in proportion to the page's width, because every page fills the screen.
+- **Spacing.** Each page stores its own line height or gap, so changing the default never moves lines under existing handwriting. It is in proportion to the page's width, because every page fills the screen; `Page.a4Spacing` is what people see and what `PaperDefaults` keeps. Defaults stay on the device.
 - **Status bar.** Its colour follows the paper beneath it, not the system's appearance.
 - **Sharpness.** Pages are redrawn for the current zoom once scrolling or zooming settles, on the `PageRenderer` actor, which has its own copy of the PDF.
 - **Saving ink.** `commitInk` sorts strokes by page and compares a signature per page. Only pages that changed are written.
@@ -41,7 +41,10 @@ One `PKCanvasView` spans the whole document, so a stroke, lasso or scroll can cr
 - **Cutting neat lines.** PencilKit erases by masking, and on perfectly straight strokes its masks leave sides that fade away. `NeatCut` replaces those with shorter strokes. It waits for a quarter-second pause, because PencilKit drops a touch that lands while its ink is being swapped.
 - **Undo.** PencilKit's own undo steps stop working once the app puts ink on the canvas itself. `InkCanvas` hides the undo manager from PencilKit, and `InkChange` records each change as the run of strokes that differs.
 - **PencilKit's tap menu.** It takes the keyboard from a new text box, so the app's own tap goes first everywhere except the lasso on empty paper.
-- **Tap to undo.** Two-finger taps are ignored for 0.7 seconds after the Pencil was last down, because a resting hand can look like one.
+- **Tap to undo.** UIKit's tap recogniser counts a resting palm as another finger, so it misses most taps made straight after writing. `FingerTaps` instead follows each touch from `TouchWatcher`. One counts if it lands with the Pencil off the page, is no bigger than a fingertip, and is brief and still. If something else is down, it waits 0.6 seconds to see whether that was a hand.
+- **Stabilisation.** PencilKit has no setting for it and won't let a live stroke be changed, so `Steadier` replaces the stroke once it ends. Each point moves to a weighted curve through its neighbours, as many as that curve can pass through without straying, so long lines are calmed and letters aren't flattened. The swap isn't an undo step: `InkChange` is told what each stroke became.
+- **Laser pointer.** `LaserView` is layers above the canvas. It never touches the note.
+- **Keyboard.** The canvas works out for itself how far to scroll for a text box or shape. `scrollRectToVisible` ignores the negative inset that hides the spare page.
 - **Palm rejection.** `ToolState.fingerDraws` sets PencilKit's drawing policy. It turns itself off the first time an Apple Pencil touches the page.
 
 ## Shapes
@@ -50,12 +53,14 @@ A shape is an ordinary PencilKit stroke, so the lasso, eraser, export and older 
 
 - **Recognising.** `ShapeController` watches the touch. After 450 ms within 5 points it passes the path to `ShapeRecognizer`, which has no state and no UIKit. It prefers to find nothing over finding the wrong thing, because handwriting often pauses.
 - **Holding on.** PencilKit's live stroke is cancelled and `ShapePreview` draws the neat one until the touch lifts.
+- **Fill and words.** Both are in the `Shape` record and drawn by `PageView` beneath the ink, so they move and turn with it. `ShapeGeometry.textArea` is the largest sensible box inside the outline, and `ShapeText.fitted` shrinks words that don't fit it. They are black or white, whichever is easier to read on the fill.
+- **Thickness.** A pen draws a line about twice its stated width less 4 points, and nothing at 2 or under (measured). `ShapeStyle.drawnWidth` converts, so the slider means what is seen.
 - **Weight.** PencilKit's point sizes don't match its tool widths. `PenMemory` copies the weight of the last real stroke from the same pen, and measured factors stand in until there is one.
 - **Moving.** Geometry is kept in the stroke's own coordinates. When the lasso moves a stroke it changes only the transform, so the record needs no update.
 - **Snapping.** `ShapeSnap.fit` slides one corner onto an anchor, then turns and stretches the shape slightly if a second corner can reach one too. That is how a roof lands on both corners of a house.
 - **Joining.** Shapes are joined if they share a group *and* still touch. A piece carried off with the lasso has therefore left, with nothing to clean up.
 - **Reshaping.** `ShapeSnap.reshape` moves one handle and brings attached ends along. A handle that snaps goes exactly to the anchor, even if a square ends up slightly off square.
-- **Erasing.** A partly erased shape is plain ink. Its record stays while the note is open, so undo can bring the shape back, and is dropped the next time the note opens if it is more than a day old.
+- **Erasing.** A partly erased shape is plain ink, and its words become a text box. Its record stays while the note is open, so undo can bring the shape back, and is dropped the next time the note opens if it is more than a day old.
 
 ## Reading modes
 
@@ -85,6 +90,7 @@ A library is a folder, with one folder per note and one file per library folder:
     note.json             title, kind, page list, paper, folder
     source.pdf            the imported PDF, never modified
     reading.json          where paced reading stopped
+    place.json            the page last on screen, for PDFs
     pages/<page id>.json  photos, text boxes, highlights, shapes
     ink/<page id>.ink     PencilKit drawing
     photos/<file>
@@ -94,7 +100,7 @@ Notes and folders each point at the folder they are in, so moving a folder chang
 
 Imported PDFs are never changed. `Exporter` draws a flattened copy when you export.
 
-The page last on screen is kept in user defaults and not synced, because screens differ.
+The page last on screen is kept in user defaults. PDFs also save it to `place.json`, which is what the library's progress line goes by, so it follows you between devices. `Library.progress` falls back on `reading.json` only when that is newer, which means another device has an older version of the app.
 
 `NoteDocument` holds the open note in memory and saves one second after the last change, when the note closes, and when the app goes to the background.
 
@@ -115,4 +121,6 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - A shape belongs to one page, so shapes on different pages can't be joined.
 - Password-protected PDFs have to be unlocked before importing.
 - Photos are limited to 10 MB each (`PhotoLimit.bytes`).
-- Adding or deleting a page from a menu, or changing the paper, clears the undo history, because ink undo steps refer to positions on the old layout.
+- Stabilised lines settle just after the Pencil lifts, not while drawing.
+- Fills and words in shapes are always beneath the ink, so a shape can't cover handwriting.
+- Adding or deleting a page from a menu clears the undo history, because ink undo steps refer to positions on the old layout.

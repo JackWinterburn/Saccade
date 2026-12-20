@@ -62,6 +62,7 @@ final class EditorModel {
     @ObservationIgnored private var starting = false
     @ObservationIgnored private var markerRect: CGRect?
     @ObservationIgnored private var paperWasDark: Bool?
+    @ObservationIgnored private var rememberedPage: UUID?
 
     static var isMac: Bool { ProcessInfo.processInfo.isMacCatalystApp }
 
@@ -69,7 +70,7 @@ final class EditorModel {
         self.doc = doc
         self.library = library
         player = RSVPPlayer(index: doc.text) { [weak doc] in doc?.note.pages ?? [] }
-        if doc.note.kind == .pdf { tools.tool = .read } else if tools.tool == .read { tools.tool = .pen }
+        if doc.note.kind == .pdf { tools.tool = .read } else if [.read, .laser].contains(tools.tool) { tools.tool = .pen }
         readingMode = UserDefaults.standard.string(forKey: "readingMode").flatMap(ReadingMode.init)
         matchInkToPaper()
         player.onWord = { [weak self] in self?.wordChanged() }
@@ -107,8 +108,16 @@ final class EditorModel {
     }
 
     private func rememberPlace() {
-        guard doc.note.kind != .whiteboard, let place = canvas?.place, doc.note.pages.indices.contains(place.page) else { return }
-        library.setLastSeen(doc.note.pages[place.page].id, down: place.down, in: doc.note.id)
+        let pages = doc.note.pages
+        guard doc.note.kind != .whiteboard, let place = canvas?.place, pages.indices.contains(place.page), pages.indices.contains(place.reading) else { return }
+        rememberedPage = pages[place.reading].id
+        library.setLastSeen(pages[place.page].id, down: place.down, reading: rememberedPage, in: doc.note.id)
+    }
+
+    /// Scrolling has come to rest. Progress through a PDF follows the page on screen.
+    func scrollSettled() {
+        guard canRead, let place = canvas?.place, doc.note.pages.indices.contains(place.reading), doc.note.pages[place.reading].id != rememberedPage else { return }
+        rememberPlace()
     }
 
     func close() async {
@@ -372,7 +381,7 @@ final class EditorModel {
     func redo(showing: Bool = false) { replay(showing, "Redo", "arrow.uturn.forward", \.canRedo, doc.undoManager.redo) }
 
     private func replay(_ showing: Bool, _ name: LocalizedStringKey, _ symbol: String, _ check: KeyPath<UndoManager, Bool>, _ action: () -> Void) {
-        canvas?.finishErasing()
+        canvas?.finishInk()
         // Puts down a photo or text box first, so its frame can't be left behind by the change.
         canvas?.endEditing()
         let possible = doc.undoManager[keyPath: check]
@@ -400,9 +409,10 @@ final class EditorModel {
     func addPage() {
         let pages = doc.note.pages
         let index = min(currentPage, pages.count - 1)
-        let model = pages.last { $0.pdfIndex == nil }
-        // Match the neighbouring page so the column of pages stays even.
-        doc.editPages { $0.insert(.blank(model?.paper ?? .ruled, size: pages[index].size, dark: model?.isDark ?? false), at: index + 1) }
+        // Match the paper already in the note, and the size of the neighbouring page so the column stays even.
+        let page = pages.last { $0.pdfIndex == nil }?.blankCopy(size: pages[index].size)
+            ?? .blank(library.paper.notebook, size: pages[index].size, spacing: library.paper.spacing(library.paper.notebook))
+        doc.editPages { $0.insert(page, at: index + 1) }
         canvas?.scroll(toPage: index + 1, animated: true)
         if tools.tool == .read { tools.tool = .pen }
     }
@@ -412,11 +422,13 @@ final class EditorModel {
         doc.editPages { $0.remove(at: index) }
     }
 
-    func setPaper(_ paper: Paper) {
-        doc.editPages { pages in
-            for index in pages.indices where pages[index].pdfIndex == nil { pages[index].setPaper(paper) }
-        }
-    }
+    /// The sheet that speaks for all the paper in this note.
+    var paperPage: Page? { doc.note.pages.first { $0.pdfIndex == nil } }
+
+    func setPaper(_ paper: Paper) { doc.editPaper { $0.setPaper(paper, spacing: library.paper.spacing(paper)) } }
+
+    /// `spacing` is that of an A4 page.
+    func setSpacing(_ spacing: CGFloat) { doc.editPaper { $0.a4Spacing = spacing } }
 
     var usesDarkPaper: Bool { doc.note.pages.contains(where: \.isDark) }
 

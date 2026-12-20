@@ -12,6 +12,7 @@ struct EditorView: View {
     @State private var showsFilePicker = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var exporting = false
+    @State private var showsPaper = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -160,10 +161,7 @@ struct EditorView: View {
                 Button(model.doc.note.kind == .pdf ? "Add note page after this one" : "Add page after this one", systemImage: "doc.badge.plus") { model.addPage() }
             }
             if model.doc.note.pages.contains(where: { $0.pdfIndex == nil }) {
-                Picker("Paper", selection: Binding { model.doc.note.pages.first { $0.pdfIndex == nil }?.paper ?? .plain } set: { model.setPaper($0) }) {
-                    ForEach(Paper.allCases, id: \.self) { Text($0.label) }
-                }
-                .pickerStyle(.menu)
+                Button("Paper and line spacing", systemImage: "squareshape.split.3x3") { showsPaper = true }
                 Toggle("Dark paper", systemImage: "moon", isOn: Binding { model.usesDarkPaper } set: { model.setDarkPaper($0) })
             }
             Divider()
@@ -179,6 +177,7 @@ struct EditorView: View {
             .disabled(exporting)
         } label: { BarIcon(symbol: "ellipsis") }
             .accessibilityLabel("More")
+            .popover(isPresented: $showsPaper) { PaperSettings(model: model, library: model.library).presentationCompactAdaptation(.popover) }
     }
 
     // MARK: Bottom bar
@@ -279,40 +278,6 @@ private struct ItemBar: View {
         }
         .padding(4)
         .floatingBar()
-    }
-}
-
-private struct ShapeBar: View {
-    let model: EditorModel
-    let shapes: ShapeSelection
-
-    var body: some View {
-        HStack(spacing: 2) {
-            if shapes.count > 1 { labelled("Separate", "square.on.square.dashed") { model.canvas?.separateShapes() } }
-            if shapes.canJoin { labelled("Join", "link") { model.canvas?.joinShapes() } }
-            BarButton("Duplicate", "plus.square.on.square") { model.canvas?.duplicateShapes() }
-            BarButton("Delete", "trash") { model.canvas?.deleteShapes() }
-            Button { model.canvas?.endEditing() } label: {
-                Text("Done").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent).padding(.horizontal, 14).frame(height: 40).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(4)
-        .floatingBar()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(shapes.name) selected")
-    }
-
-    private func labelled(_ title: LocalizedStringKey, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Theme.ink)
-                .padding(.horizontal, 10)
-                .frame(height: 40)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
     }
 }
 

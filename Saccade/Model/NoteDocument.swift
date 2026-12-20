@@ -19,6 +19,7 @@ final class NoteDocument {
 
     /// Tells the canvas which pages to redraw; `nil` means the page list itself changed.
     @ObservationIgnored var onContentChange: ((UUID?) -> Void)?
+    @ObservationIgnored var onPaperChange: (() -> Void)?
     @ObservationIgnored var onInkReplaced: (() -> Void)?
 
     @ObservationIgnored private var dirty: Set<PageFile> = []
@@ -109,6 +110,14 @@ final class NoteDocument {
         noteDirty = true
         scheduleSave()
         onContentChange?(nil)
+    }
+
+    /// Changes how every sheet of paper looks but not where anything is, so earlier steps can still be undone.
+    func editPaper(_ change: (inout Page) -> Void) {
+        for index in note.pages.indices where note.pages[index].pdfIndex == nil { change(&note.pages[index]) }
+        noteDirty = true
+        scheduleSave()
+        onPaperChange?()
     }
 
     /// Adds a page at the end. Nothing else moves, so earlier steps can still be undone.

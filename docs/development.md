@@ -39,6 +39,7 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 | `FolderTests.swift` | Folder trees, moving, deleting, merging; the paused sentence; the borrowed eraser |
 | `ShapeTests.swift` | Recognising rough shapes, leaving handwriting alone, snapping, reshaping, joining, cutting with the eraser, ink undo |
 | `PaperTests.swift` | Page layout, adding a page at the end, dark paper and ink colours, export, reading-mode speeds |
+| `EditingTests.swift` | Finger taps beside a resting hand, stabilisation, spacing defaults, PDF progress, shape fills, words and thickness |
 | `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
 
 The PDFs in `SaccadeTests/Fixtures` were generated for this project.
@@ -53,7 +54,9 @@ The simulator can't cover these. Try them on real devices after changing the can
 - [ ] Holding to neaten a shape with a Pencil, with a palm resting on the page, and with a mouse on the Mac
 - [ ] Handwriting for a page or two without a letter turning into a shape
 - [ ] The eraser ring with a Pencil, and with a mouse on the Mac
-- [ ] Two-finger tap to undo and three-finger tap to redo, including with a palm resting on the page
+- [ ] Two-finger tap to undo and three-finger tap to redo, the moment you stop writing, with and without a palm resting on the page
+- [ ] Each stabilisation strength with a Pencil, on long lines and on small handwriting
+- [ ] The laser pointer with a Pencil
 - [ ] Writing past the last page with a Pencil, with a palm resting on the page
 - [ ] Following along through a real book or paper, including one with columns
 - [ ] The same note open on two devices through iCloud Drive
