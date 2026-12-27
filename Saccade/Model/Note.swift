@@ -4,7 +4,10 @@ import Foundation
 // MARK: - Note
 
 enum NoteKind: String, Codable, CaseIterable, Sendable {
-    case notebook, whiteboard, pdf
+    case notebook, document, whiteboard, pdf
+
+    /// Typed, in blocks. Everything else is pages.
+    var isText: Bool { self == .document }
 }
 
 enum Paper: String, Codable, CaseIterable, Sendable {
@@ -111,6 +114,8 @@ struct Note: Codable, Identifiable, Hashable, Sendable {
     var pages: [Page]
 
     var lastEdited: Date { editedAt ?? modifiedAt }
+
+    static let untitledDocument = "Untitled document"
 }
 
 // MARK: - Page content

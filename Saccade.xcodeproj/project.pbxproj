@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		5AC000000000000000000052 /* Forme in Frameworks */ = {isa = PBXBuildFile; productRef = 5AC000000000000000000051 /* Forme */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		5AC000000000000000000030 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -29,7 +33,7 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		5AC000000000000000000014 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		5AC000000000000000000014 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (5AC000000000000000000052 /* Forme in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
 		5AC000000000000000000024 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
@@ -79,6 +83,9 @@
 				5AC000000000000000000012 /* Saccade */,
 			);
 			name = Saccade;
+			packageProductDependencies = (
+				5AC000000000000000000051 /* Forme */,
+			);
 			productName = Saccade;
 			productReference = 5AC000000000000000000011 /* Saccade.app */;
 			productType = "com.apple.product-type.application";
@@ -121,6 +128,9 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (en, Base);
 			mainGroup = 5AC000000000000000000002;
+			packageReferences = (
+				5AC000000000000000000050 /* XCLocalSwiftPackageReference "../Forme" */,
+			);
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5AC000000000000000000003 /* Products */;
@@ -282,6 +292,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5AC000000000000000000050 /* XCLocalSwiftPackageReference "../Forme" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Forme;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5AC000000000000000000051 /* Forme */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Forme;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 5AC000000000000000000001 /* Project object */;
 }

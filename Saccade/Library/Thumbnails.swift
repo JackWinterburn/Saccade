@@ -1,3 +1,4 @@
+import Forme
 import PencilKit
 import UIKit
 
@@ -25,13 +26,7 @@ actor Thumbnails {
         let stamp = Int(note.lastEdited.timeIntervalSince1970 * 1000)
         let url = folder.appending(path: "\(note.id.uuidString)-\(stamp).jpg")
         if let cached = UIImage(contentsOfFile: url.path)?.cgImage { return cached }
-        guard let page = note.pages.first else { return nil }
-
-        let files = await disk.pageFiles(note.id)
-        let content = files[PageFile(page: page.id, kind: .content)].flatMap { try? LibraryDisk.decoder.decode(PageContent.self, from: $0) } ?? PageContent()
-        let drawing = files[PageFile(page: page.id, kind: .ink)].flatMap { try? PKDrawing(data: $0) }
-        let pdf = page.pdfIndex == nil ? nil : await Task.detached { try? LibraryDisk.read(disk.pdfURL(note.id)) }.value
-        guard let image = await PageRenderer(pdf: pdf).snapshot(page, content, drawing, width: 520, photo: { disk.photoURL(note.id, $0) }) else { return nil }
+        guard let image = await note.kind.isText ? drawText(note, in: disk) : drawPage(note, in: disk) else { return nil }
 
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(note.id.uuidString) {
@@ -39,5 +34,25 @@ actor Thumbnails {
         }
         try? UIImage(cgImage: image).jpegData(compressionQuality: 0.85)?.write(to: url)
         return image
+    }
+
+    /// The top of a document, as it would print.
+    private func drawText(_ note: Note, in disk: LibraryDisk) async -> CGImage? {
+        guard let document = try? await disk.document(note.id) else { return nil }
+        // More than fits on a cover, however short the blocks are.
+        let top = BlockDocument(Array(document.blocks.prefix(40)))
+        return await MainActor.run {
+            let page = CGSize(width: 480, height: 632), margin: CGFloat = 44
+            return BlockRenderer(top, width: page.width - margin * 2) { disk.photoURL(note.id, $0) }.picture(size: page, margin: margin, scale: 520 / page.width).cgImage
+        }
+    }
+
+    private func drawPage(_ note: Note, in disk: LibraryDisk) async -> CGImage? {
+        guard let page = note.pages.first else { return nil }
+        let files = await disk.pageFiles(note.id)
+        let content = files[PageFile(page: page.id, kind: .content)].flatMap { try? LibraryDisk.decoder.decode(PageContent.self, from: $0) } ?? PageContent()
+        let drawing = files[PageFile(page: page.id, kind: .ink)].flatMap { try? PKDrawing(data: $0) }
+        let pdf = page.pdfIndex == nil ? nil : await Task.detached { try? LibraryDisk.read(disk.pdfURL(note.id)) }.value
+        return await PageRenderer(pdf: pdf).snapshot(page, content, drawing, width: 520, photo: { disk.photoURL(note.id, $0) })
     }
 }

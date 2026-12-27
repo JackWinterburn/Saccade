@@ -1,11 +1,16 @@
 # Architecture
 
-Saccade is one SwiftUI and UIKit app. It runs natively on iPad and iPhone, and on the Mac through Mac Catalyst. It has no server and no third-party dependencies: drawing is PencilKit, PDFs are PDFKit, text recognition is Vision, and sentence detection is NaturalLanguage.
+Saccade is one SwiftUI and UIKit app. It runs natively on iPad and iPhone, and on the Mac through Mac Catalyst. It has no server. Drawing is PencilKit, PDFs are PDFKit, text recognition is Vision, and sentence detection is NaturalLanguage. Its one dependency is [Forme](https://github.com/JackWinterburn/Forme), the block editor made for it, which is in its own repository.
 
 ```mermaid
 flowchart TD
     App["App<br/>AppState, menus, root view"] --> LibraryUI["Library<br/>folders, covers, deleted notes, sync sheet"]
     App --> EditorView["Editor<br/>EditorView, tool palette, pages sheet"]
+    App --> TextNoteView["Documents<br/>TextNoteView"]
+    TextNoteView --> TextNote["TextNote<br/>the open document"]
+    TextNote --> Forme["Forme package<br/>block editor"]
+    TextNote --> Library
+    TextNote --> Disk
     EditorView --> EditorModel
     EditorModel --> Canvas["CanvasController<br/>PencilKit canvas and pages"]
     EditorModel --> Player["RSVPPlayer<br/>timing and position"]
@@ -63,6 +68,16 @@ A shape is an ordinary PencilKit stroke, so the lasso, eraser, export and older 
 - **Reshaping.** `ShapeSnap.reshape` moves one handle and brings attached ends along. A handle that snaps goes exactly to the anchor, even if a square ends up slightly off square.
 - **Erasing.** A partly erased shape is plain ink, and its words become a text box. Its record stays while the note is open, so undo can bring the shape back, and is dropped the next time the note opens if it is more than a day old.
 
+## Documents
+
+A typed document has no pages, canvas or ink, so it has its own screen (`TextNoteView`) and its own open-note class (`TextNote`) beside `EditorView` and `NoteDocument`. `OpenNote` decides which one opens. Folders, search, covers, deleting and sync treat it like any other note.
+
+Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` saves a second after the last change, keeps photos in the note's folder, and hands over the copy on disk when another device changes it.
+
+`LibraryDisk.save` merges with what is on disk before writing, so a change that arrives between two saves isn't lost. A document that can't be read, or that a newer version of the app wrote, is never overwritten.
+
+`Library.words` holds the text of each document for search. PDFs and handwriting aren't searched.
+
 ## Reading modes
 
 `ReadingMode` is either unset, which means normal reading, *word by word* or *follow along*. Word by word shows words one at a time at a fixed point, known as rapid serial visual presentation (RSVP). Both modes share the same words, pacing and player, so a position in one is a position in the other. Only the speed is kept separately.
@@ -92,6 +107,7 @@ A library is a folder, with one folder per note and one file per library folder:
     source.pdf            the imported PDF, never modified
     reading.json          where paced reading stopped
     place.json            the page last on screen, for PDFs
+    document.json         the blocks of a typed document
     pages/<page id>.json  photos, text boxes, highlights, shapes
     ink/<page id>.ink     PencilKit drawing
     photos/<file>
@@ -111,6 +127,7 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 
 - **Safe access.** `LibraryDisk` makes its reads and writes of note files through `NSFileCoordinator`. `LibraryPresenter` hears about outside changes, and the open note reloads any page it has no unsaved edits on.
 - **Conflicts.** When iCloud reports two versions of a file, `Merge` combines them: strokes by creation date, items, highlights and shapes by id, and page lists by keeping every page. Because it is a union, something erased on one device can come back if the same page was edited on another while offline. That is deliberate: it never loses work.
+- **Documents.** Merged block by block, by version instead of as a union, so deleted blocks stay deleted. If both devices changed the same block, both copies are kept. Forme's [design notes](https://github.com/JackWinterburn/Forme/blob/main/docs/design.md#merging) have the rules.
 - **Folders.** The later change to a folder wins. A deleted folder leaves a marker behind, so a device that was offline can't bring it back. If two devices each move one folder into the other, both show at the top level. A note's folder is merged separately from its contents (`filedAt`), so writing on one device doesn't undo filing on another.
 - **Changing folder.** `LibraryDisk.absorb` carries notes across when you start or stop syncing. It records which versions have already been folded in, so a side with nothing new gives way to the other, and only real divergence is merged.
 - **Limits.** "Delete for good" removes a note from the current folder only. A copy left from before you started syncing comes back if you stop.

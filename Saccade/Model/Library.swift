@@ -1,9 +1,10 @@
+import FormeModel
 import Foundation
 import Observation
 import PDFKit
 
 enum LibraryError: LocalizedError {
-    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, folderUnavailable, ownFolder
+    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, folderUnavailable, ownFolder, unreadableDocument
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +14,7 @@ enum LibraryError: LocalizedError {
             "That photo is \(bytes.formatted(.byteCount(style: .file))). Photos need to be under \(PhotoLimit.bytes.formatted(.byteCount(style: .file)))."
         case .notAPhoto: "That file isn’t a photo Saccade can read."
         case .folderUnavailable: "Saccade can’t open that folder. Choose it again, or pick a different one."
+        case .unreadableDocument: "This document can’t be opened. It may have been changed by a newer version of Saccade, or still be downloading. Nothing in it has been lost."
         case .ownFolder: "That folder is only on this device, so it can’t sync. Choose iCloud Drive in the folder list instead."
         }
     }
@@ -29,6 +31,9 @@ final class Library {
     private(set) var readings: [UUID: ReadingState] = [:]
     /// Where PDFs were last open at, on any device.
     private(set) var places: [UUID: LastSeen] = [:]
+    /// What each document says, for searching.
+    private(set) var words: [UUID: String] = [:]
+    @ObservationIgnored private var wordsAsOf: [UUID: Date] = [:]
     /// Includes deleted folders; `tree` has only the ones to show.
     private var folders: [UUID: Folder] = [:] { didSet { if folders != oldValue { tree = FolderTree(Array(folders.values)) } } }
     private(set) var tree = FolderTree()
@@ -46,6 +51,8 @@ final class Library {
     /// Where notes live until a sync folder is chosen.
     @ObservationIgnored private let localRoot: URL
     @ObservationIgnored private let defaults: UserDefaults
+    /// Tells this device's changes to a document from another's.
+    @ObservationIgnored let device: String
     var paper: PaperDefaults { didSet { defaults.set(try? JSONEncoder().encode(paper), forKey: "paperDefaults") } }
     private static let bookmarkKey = "libraryFolderBookmark"
     private static let includedKey = "includedVersions"
@@ -53,6 +60,8 @@ final class Library {
     init(localRoot: URL = .documentsDirectory.appending(path: "Saccade", directoryHint: .isDirectory), defaults: UserDefaults = .standard) {
         self.localRoot = localRoot
         self.defaults = defaults
+        device = defaults.string(forKey: "deviceID") ?? String(UUID().uuidString.prefix(8))
+        defaults.set(device, forKey: "deviceID")
         paper = defaults.data(forKey: "paperDefaults").flatMap { try? JSONDecoder().decode(PaperDefaults.self, from: $0) } ?? PaperDefaults()
         if let (folder, scope) = Self.resolveBookmark(in: defaults) {
             disk = LibraryDisk(root: folder)
@@ -124,9 +133,31 @@ final class Library {
             store(note)
             if let reading { readings[id] = reading }
         }
+        await readWords(from: disk)
+        guard disk === self.disk, !Task.isCancelled else { return }
         let present = Set(ids)
         notes.removeAll { !present.contains($0.id) }
         loaded = true
+    }
+
+    /// Reads only the documents that have changed since they were last read.
+    private func readWords(from disk: LibraryDisk) async {
+        for note in notes where note.kind.isText && wordsAsOf[note.id] != note.modifiedAt {
+            // One that has yet to arrive is tried again next time.
+            guard let document = try? await disk.document(note.id) else { continue }
+            guard disk === self.disk, !Task.isCancelled else { return }
+            setWords(document.plainText, for: note)
+        }
+    }
+
+    func setWords(_ text: String, for note: Note) {
+        words[note.id] = text
+        wordsAsOf[note.id] = note.modifiedAt
+    }
+
+    /// Notes with something in their title, or in a document, that matches.
+    func search(_ query: String) -> [Note] {
+        active.filter { $0.title.localizedCaseInsensitiveContains(query) || words[$0.id]?.localizedCaseInsensitiveContains(query) == true }
     }
 
     private func store(_ note: Note) {
@@ -149,6 +180,10 @@ final class Library {
         let kind = paper ?? self.paper.notebook
         return try await add(Note(title: "Untitled notebook", kind: .notebook, folder: folder,
                                   pages: [.blank(kind, dark: usesDarkPaper, spacing: self.paper.spacing(kind))]))
+    }
+
+    func createDocument(in folder: UUID? = nil) async throws -> Note {
+        try await add(Note(title: Note.untitledDocument, kind: .document, folder: folder, pages: []))
     }
 
     func createWhiteboard(in folder: UUID? = nil) async throws -> Note {
@@ -376,6 +411,7 @@ final class Library {
         folders = [:]
         readings = [:]
         places = [:]
+        (words, wordsAsOf) = ([:], [:])
         loaded = false
         startWatching()
     }

@@ -12,6 +12,7 @@ Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native
 - **Read at your own pace, or be paced.** PDFs open as ordinary pages. If you want a pace to keep to, follow a red marker down the page, or see one word at a time at a fixed point.
 - **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners, and can be filled with colour and written in.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards, on white or black paper. Pages fill the screen from edge to edge.
+- **Type documents.** Headings, lists, to-dos, code and photos, in blocks you can drag around. Made for a keyboard.
 - **Point things out.** A laser pointer draws glowing lines that fade by themselves.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
 - **Use Apple Pencil.** Pressure, tilt and palm rejection come from Apple's PencilKit.
@@ -23,7 +24,7 @@ Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native
 
 You need Xcode and an Apple ID. A paid developer account is optional.
 
-1. Clone this repository and open `Saccade.xcodeproj`.
+1. Clone this repository and [Forme](https://github.com/JackWinterburn/Forme), its document editor, into the same folder. Open `Saccade.xcodeproj`.
 2. Select the **Saccade** target, open **Signing & Capabilities** and choose your team. Add your Apple ID under Xcode's Settings > Accounts if no team is listed. If Xcode says the bundle identifier is taken, change it to anything unique.
 3. Pick a destination in the toolbar and press Run:
    - **iPad or iPhone:** connect it by cable and turn on Developer Mode when asked (Settings > Privacy & Security).
@@ -35,7 +36,7 @@ Requires iOS or iPadOS 18, or macOS 15.
 
 ## Folders
 
-Folders hold notebooks, whiteboards, PDFs and other folders. Make one from **+ > Folder** or the sidebar, and touch and hold it to rename, colour, move or delete it. Anything you haven't filed is under **Unsorted**.
+Folders hold notebooks, documents, whiteboards, PDFs and other folders. Make one from **+ > Folder** or the sidebar, and touch and hold it to rename, colour, move or delete it. Anything you haven't filed is under **Unsorted**.
 
 To file a note, drag it onto a folder, or touch and hold it and choose **Move to…**. To file several, choose **More (…) > Select notes**. New notes go in the folder you are looking at.
 
@@ -47,7 +48,9 @@ On each device: **More (…) > Sync between devices > Choose a sync folder**, th
 
 Notes are kept in a `Saccade` folder there. Each page is its own file, so editing different pages on two devices never conflicts. If two devices change the same page while offline, both sets of changes are kept.
 
-Update Saccade on every device at the same time. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
+Documents are combined block by block. If both devices changed the same paragraph, you get both versions, one after the other, to choose between.
+
+Update Saccade on every device at the same time. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
 
 ## Pages and paper
 
@@ -62,6 +65,30 @@ The same place shows the default for new notes. Ruled, grid and dotted paper eac
 Notes open where you left them on that device. PDFs open where you last were on any device.
 
 The red line under a PDF in the library shows how far through it you are. It goes by the page you were last on, however you were reading.
+
+## Documents
+
+Choose **+ > Document**, or press ⌃⌘N on a Mac. Each paragraph, heading or list item is a block.
+
+- **Add a block:** press `/` and choose, or type what you want in Markdown: `# ` for a heading, `- ` for a list, `[] ` for a to-do, `> ` for a quote.
+- **Style words:** use the bar at the bottom, or type `**bold**`, `*italic*` or `` `code` ``.
+- **Move a block:** drag the dots beside it. Anything indented beneath it comes too.
+- **Change or delete a block:** tap or click the dots.
+- **Export:** **More (…)**, as a PDF or Markdown. With photos, Markdown comes as a zip.
+
+Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
+
+| Keys | |
+| --- | --- |
+| ⌘B ⌘I ⌘U | Bold, italic, underline |
+| ⇧⌘X ⇧⌘H ⌘E ⌘K | Strikethrough, highlight, code, link |
+| ⌥⌘0 to ⌥⌘9 | Text, headings 1 to 3, to-do, bullets, numbers, quote, code, callout |
+| Tab ⇧Tab | Indent, outdent |
+| ⌥⌘↑ ⌥⌘↓ | Move the block |
+| ⌘D ⌘↩ | Duplicate, mark as done |
+| Esc | Select the block |
+
+These work with a keyboard on iPad too, and are in the **Format** menu on a Mac.
 
 ## Reading modes
 
@@ -170,6 +197,7 @@ Photos can be up to 10 MB each. The limit is `PhotoLimit.bytes` in `Saccade/Mode
 | --- | --- |
 | `Saccade/App` | Start-up, menus, colours |
 | `Saccade/Model` | Notes, storage, sync and merging |
+| `Saccade/Documents` | Typed documents, built on [Forme](https://github.com/JackWinterburn/Forme) |
 | `Saccade/Editor` | Canvas, pages, tools, PDF export |
 | `Saccade/Shapes` | Recognising, snapping and editing shapes |
 | `Saccade/Reader` | Word extraction, pacing, the reading modes |

@@ -5,7 +5,9 @@
 - Xcode 27 or later. The project was built with Xcode 27.3.
 - iOS or iPadOS 18, or macOS 15.
 
-There is nothing to install and no package to fetch.
+- [Forme](https://github.com/JackWinterburn/Forme), the block editor, cloned beside this repository so that `Forme` and `Saccade` are in the same folder. Xcode finds it at `../Forme`, and changes made there show up here straight away.
+
+There is nothing else to install.
 
 ## Build and test
 
@@ -41,6 +43,7 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 | `PaperTests.swift` | Page layout, adding a page at the end, dark paper and ink colours, export, reading-mode speeds |
 | `EditingTests.swift` | Finger taps beside a resting hand, spacing defaults, PDF progress, shape fills, words and thickness |
 | `LassoTests.swift` | What the lasso picks up, turning and resizing ink and shapes, snapping, the selection box, the clipboard |
+| `DocumentTests.swift` | Saving and reopening documents, search, merging two devices, changing sync folder, export. The editor's own tests are in Forme. |
 | `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
 
 The PDFs in `SaccadeTests/Fixtures` were generated for this project.
@@ -61,6 +64,10 @@ The simulator can't cover these. Try them on real devices after changing the can
 - [ ] Pinching and rotating a lasso selection with a Mac trackpad
 - [ ] Writing past the last page with a Pencil, with a palm resting on the page
 - [ ] Following along through a real book or paper, including one with columns
+- [ ] Typing a document quickly on the on-screen keyboard, with autocorrect on, without losing words
+- [ ] Typing a document with an iPad keyboard, and dictating
+- [ ] Dragging a block by its dots with a pointer on the Mac, and clicking them for the menu
+- [ ] The same document changed on two devices while offline
 - [ ] The same note open on two devices through iCloud Drive
 - [ ] Choosing a sync folder on the Mac
 - [ ] Saving an exported PDF on the Mac

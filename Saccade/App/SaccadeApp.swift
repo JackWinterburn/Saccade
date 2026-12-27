@@ -1,3 +1,4 @@
+import Forme
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -24,6 +25,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         for menu in [UIMenu.Identifier.open, .openRecent, .document, .newScene] { builder.remove(menu: menu) }
         let create = UIMenu(options: .displayInline, children: [
             UIKeyCommand(title: "New Notebook", action: #selector(newNotebook), input: "n", modifierFlags: .command),
+            UIKeyCommand(title: "New Document", action: #selector(newDocument), input: "n", modifierFlags: [.command, .control]),
             UIKeyCommand(title: "New Whiteboard", action: #selector(newWhiteboard), input: "n", modifierFlags: [.command, .shift]),
             UIKeyCommand(title: "New Folder", action: #selector(newFolder), input: "n", modifierFlags: [.command, .alternate]),
             UIKeyCommand(title: "Import PDF…", action: #selector(importPDF), input: "o", modifierFlags: .command),
@@ -31,19 +33,27 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let sync = UIMenu(options: .displayInline, children: [UICommand(title: "Sync Between Devices…", action: #selector(showSync))])
         builder.insertChild(sync, atStartOfMenu: .file)
         builder.insertChild(create, atStartOfMenu: .file)
+        BlockMenu.install(in: builder)
     }
 
     /// These all start from the library, so they wait until the open note is closed.
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        let ours = [#selector(newNotebook), #selector(newWhiteboard), #selector(newFolder), #selector(importPDF), #selector(showSync)]
+        let ours = [#selector(newNotebook), #selector(newDocument), #selector(newWhiteboard), #selector(newFolder), #selector(importPDF), #selector(showSync)]
         return ours.contains(action) ? AppState.shared.open == nil : super.canPerformAction(action, withSender: sender)
     }
 
     @objc private func newNotebook() { AppState.shared.actions.newNotebook() }
+    @objc private func newDocument() { AppState.shared.actions.newDocument() }
     @objc private func newWhiteboard() { AppState.shared.actions.newWhiteboard() }
     @objc private func newFolder() { AppState.shared.actions.newFolder() }
     @objc private func importPDF() { AppState.shared.actions.importPDF() }
     @objc private func showSync() { AppState.shared.actions.showSync() }
+}
+
+/// The note on screen.
+enum OpenNote {
+    case pages(NoteDocument)
+    case text(TextNote)
 }
 
 @MainActor @Observable
@@ -51,7 +61,7 @@ final class AppState {
     static let shared = AppState()
     let library = Library()
     let browser = LibraryBrowser()
-    var open: NoteDocument?
+    var open: OpenNote?
     var isOpening = false
     var picksPDF = false
     var showsSync = false
@@ -72,6 +82,7 @@ struct LibraryActions {
     let app: AppState
 
     func newNotebook() { run { try await app.library.createNotebook(in: app.currentFolder) } }
+    func newDocument() { run { try await app.library.createDocument(in: app.currentFolder) } }
     func newWhiteboard() { run { try await app.library.createWhiteboard(in: app.currentFolder) } }
     func newFolder() { if app.open == nil { app.browser.sheet = .folder(nil, parent: app.currentFolder) } }
     func importPDF() { if app.open == nil { app.picksPDF = true } }
@@ -96,7 +107,12 @@ struct LibraryActions {
         guard app.open == nil, !app.isOpening else { return }
         app.isOpening = true
         Task {
-            do { app.open = try await NoteDocument.open(make(), in: app.library) } catch { app.library.errorMessage = error.localizedDescription }
+            do {
+                let note = try await make()
+                app.open = note.kind.isText ? .text(try await TextNote.open(note, in: app.library)) : .pages(try await NoteDocument.open(note, in: app.library))
+            } catch { 
+                app.library.errorMessage = error.localizedDescription
+            }
             app.isOpening = false
         }
     }
@@ -108,11 +124,16 @@ private struct RootView: View {
 
     var body: some View {
         ZStack {
-            if let doc = app.open {
+            switch app.open {
+            case .pages(let doc):
                 EditorView(doc: doc, library: app.library) { app.open = nil }
                     .id(ObjectIdentifier(doc))
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
-            } else {
+            case .text(let note):
+                TextNoteView(note: note) { app.open = nil }
+                    .id(ObjectIdentifier(note))
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            case nil:
                 LibraryView(library: app.library, browser: app.browser, actions: app.actions).transition(.opacity)
             }
             if app.isOpening { ProgressView().controlSize(.large).padding(28).background(.regularMaterial, in: .rect(cornerRadius: 16)) }

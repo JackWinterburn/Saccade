@@ -136,11 +136,7 @@ final class NoteDocument {
     }
 
     func addPhoto(_ data: Data) async throws -> (name: String, size: CGSize) {
-        guard data.count <= PhotoLimit.bytes else { throw LibraryError.photoTooLarge(data.count) }
-        guard let info = PhotoInfo(data) else { throw LibraryError.notAPhoto }
-        let name = "\(UUID().uuidString).\(info.pathExtension)"
-        try await disk.writePhoto(data, name: name, note: note.id)
-        return (name, info.size)
+        try await disk.addPhoto(data, note: note.id)
     }
 
     // MARK: Saving

@@ -6,7 +6,17 @@ import UIKit
 enum Exporter {
     @MainActor
     static func share(_ doc: NoteDocument) async throws {
-        let url = try await export(doc)
+        present(try await export(doc))
+    }
+
+    /// Where an export with this title goes before it's shared.
+    static func file(_ title: String, _ pathExtension: String) -> URL {
+        let name = title.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
+        return URL.temporaryDirectory.appending(path: "\(name).\(pathExtension)")
+    }
+
+    @MainActor
+    static func present(_ url: URL) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               let root = scene.keyWindow?.rootViewController else { return }
         #if targetEnvironment(macCatalyst)
@@ -32,8 +42,7 @@ enum Exporter {
         let note = doc.note, contents = doc.contents, drawings = doc.drawings, disk = doc.disk
         return try await Task.detached {
             let pdf = note.pages.contains { $0.pdfIndex != nil } ? PDFDocument(data: try LibraryDisk.read(disk.pdfURL(note.id))) : nil
-            let name = note.title.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
-            let url = URL.temporaryDirectory.appending(path: "\(name).pdf")
+            let url = file(note.title, "pdf")
             let format = UIGraphicsPDFRendererFormat()
             format.documentInfo = [kCGPDFContextTitle as String: note.title]
             try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: Page.a4), format: format).writePDF(to: url) { renderer in

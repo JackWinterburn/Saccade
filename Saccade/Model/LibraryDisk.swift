@@ -1,3 +1,4 @@
+import FormeModel
 import Foundation
 import PencilKit
 
@@ -6,6 +7,7 @@ import PencilKit
 /// Layout, one folder per note:
 ///
 ///     <note id>/note.json            title, kind, page list
+///     <note id>/document.json        what a document says, block by block
 ///     <note id>/source.pdf           the imported PDF, never modified
 ///     <note id>/reading.json         where paced reading stopped
 ///     <note id>/place.json           the page last on screen, for PDFs
@@ -113,6 +115,42 @@ actor LibraryDisk {
         try write(data, to: folder(id).appending(path: file.kind.folder).appending(path: file.name))
     }
 
+    // MARK: Documents
+
+    nonisolated private func documentURL(_ id: UUID) -> URL { folder(id).appending(path: "document.json") }
+
+    /// Nil if there's nothing yet, which can be because it's still on its way from another device.
+    func document(_ id: UUID) throws -> BlockDocument? {
+        let url = documentURL(id)
+        resolveConflicts(at: url, merge: Merge.documentFile)
+        guard let data = try? read(url) else {
+            // Something is there, so it mustn't be mistaken for an empty document and written over.
+            if FileManager.default.fileExists(atPath: url.path) { throw LibraryError.unreadableDocument }
+            return nil
+        }
+        guard let document = try? Self.decoder.decode(BlockDocument.self, from: data), document.format <= BlockDocument.format else { throw LibraryError.unreadableDocument }
+        return document
+    }
+
+    /// Takes in whatever another device has put there since, and returns the two together.
+    @discardableResult
+    func save(_ document: BlockDocument, for id: UUID) throws -> BlockDocument {
+        let merged = try self.document(id).map { BlockDocument.merge(document, $0) } ?? document
+        try write(Self.encoder.encode(merged), to: documentURL(id))
+        return merged
+    }
+
+    // MARK: Photos
+
+    /// Keeps a photo with the note, under a new name.
+    func addPhoto(_ data: Data, note id: UUID) throws -> (name: String, size: CGSize) {
+        guard data.count <= PhotoLimit.bytes else { throw LibraryError.photoTooLarge(data.count) }
+        guard let info = PhotoInfo(data) else { throw LibraryError.notAPhoto }
+        let name = "\(UUID().uuidString).\(info.pathExtension)"
+        try writePhoto(data, name: name, note: id)
+        return (name, info.size)
+    }
+
     func writePhoto(_ data: Data, name: String, note id: UUID) throws {
         try write(data, to: photoURL(id, name))
     }
@@ -164,6 +202,8 @@ actor LibraryDisk {
                 try write(data, page: file, note: id)
             }
         }
+        // Documents know which side has seen what, so they can always be merged.
+        if let document = try await other.document(id) { try save(document, for: id) }
         let photos = other.folder(id).appending(path: "photos")
         for name in (try? FileManager.default.contentsOfDirectory(atPath: photos.path)) ?? []
         where !FileManager.default.fileExists(atPath: photoURL(id, name).path) {
@@ -270,6 +310,12 @@ enum Merge {
         guard let x = try? LibraryDisk.decoder.decode(Folder.self, from: a),
               let y = try? LibraryDisk.decoder.decode(Folder.self, from: b) else { return nil }
         return x.modifiedAt >= y.modifiedAt ? a : b
+    }
+
+    static func documentFile(_ a: Data, _ b: Data) -> Data? {
+        guard let x = try? LibraryDisk.decoder.decode(BlockDocument.self, from: a),
+              let y = try? LibraryDisk.decoder.decode(BlockDocument.self, from: b), max(x.format, y.format) <= BlockDocument.format else { return nil }
+        return try? LibraryDisk.encoder.encode(BlockDocument.merge(x, y))
     }
 
     static func noteFile(_ a: Data, _ b: Data) -> Data? {

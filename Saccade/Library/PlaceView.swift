@@ -26,7 +26,7 @@ struct PlaceView: View {
 
     /// Searching looks everywhere, because the usual reason to search is not knowing where something is.
     private var notes: [Note] {
-        (isSearching ? library.active.filter { $0.title.localizedCaseInsensitiveContains(query) } : library.notes(in: place))
+        (isSearching ? library.search(query) : library.notes(in: place))
             .filter { kind == nil || $0.kind == kind }
             .sorted { $0.lastEdited > $1.lastEdited }
     }
@@ -206,6 +206,7 @@ extension NoteKind {
     var plural: String {
         switch self {
         case .notebook: "Notebooks"
+        case .document: "Documents"
         case .whiteboard: "Whiteboards"
         case .pdf: "PDFs"
         }
@@ -218,6 +219,7 @@ private struct NewNoteButtons: View {
     var body: some View {
         Button("Import PDF", systemImage: "doc.richtext") { actions.importPDF() }
         Button("Notebook", systemImage: "book.closed") { actions.newNotebook() }
+        Button("Document", systemImage: "text.alignleft") { actions.newDocument() }
         Button("Whiteboard", systemImage: "scribble.variable") { actions.newWhiteboard() }
     }
 }
@@ -241,8 +243,12 @@ private struct Welcome: View {
                     Button { actions.openGuide() } label: { Text("Try the two-minute guide").frame(maxWidth: .infinity).frame(height: 30) }
                         .buttonStyle(.bordered)
                     HStack(spacing: 10) {
-                        Button { actions.newNotebook() } label: { Text("New notebook").frame(maxWidth: .infinity).frame(height: 30) }
-                        Button { actions.newWhiteboard() } label: { Text("New whiteboard").frame(maxWidth: .infinity).frame(height: 30) }
+                        Button { actions.newNotebook() } label: { Text("Notebook").frame(maxWidth: .infinity).frame(height: 30) }
+                            .accessibilityLabel("New notebook")
+                        Button { actions.newDocument() } label: { Text("Document").frame(maxWidth: .infinity).frame(height: 30) }
+                            .accessibilityLabel("New document")
+                        Button { actions.newWhiteboard() } label: { Text("Whiteboard").frame(maxWidth: .infinity).frame(height: 30) }
+                            .accessibilityLabel("New whiteboard")
                     }
                     .buttonStyle(.bordered)
                 }
@@ -268,6 +274,7 @@ private struct NoteCard: View {
     private var detail: String {
         switch note.kind {
         case .whiteboard: "Whiteboard"
+        case .document: "Document"
         case .notebook, .pdf: note.pages.count == 1 ? "1 page" : "\(note.pages.count) pages"
         }
     }

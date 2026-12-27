@@ -1,16 +1,10 @@
-import PhotosUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct EditorView: View {
     @State private var model: EditorModel
     private let onClose: () -> Void
-    @State private var title: String
-    @FocusState private var titleFocused: Bool
     @State private var showsPages = false
-    @State private var showsPhotoPicker = false
-    @State private var showsFilePicker = false
-    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var photoSource: PhotoSource?
     @State private var exporting = false
     @State private var showsPaper = false
     @Environment(\.scenePhase) private var scenePhase
@@ -18,7 +12,6 @@ struct EditorView: View {
 
     init(doc: NoteDocument, library: Library, onClose: @escaping () -> Void) {
         _model = State(initialValue: EditorModel(doc: doc, library: library))
-        _title = State(initialValue: doc.note.title)
         self.onClose = onClose
     }
 
@@ -54,22 +47,7 @@ struct EditorView: View {
         .animation(.snappy(duration: 0.2), value: model.notice)
         .sheet(isPresented: $showsPages) { PagesSheet(model: model) }
         .sheet(item: $model.noteEditor, onDismiss: model.noteEditorClosed) { MarkNoteEditor(model: model, reference: $0) }
-        .photosPicker(isPresented: $showsPhotoPicker, selection: $pickedPhoto, matching: .images)
-        .fileImporter(isPresented: $showsFilePicker, allowedContentTypes: [.image]) { result in
-            guard case .success(let url) = result else { return }
-            Task { await addPhoto(from: url) }
-        }
-        .onChange(of: pickedPhoto) { _, item in
-            guard let item else { return }
-            pickedPhoto = nil
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    await model.addPhoto(data)
-                } else {
-                    model.errorMessage = "That photo couldn’t be loaded. If it’s stored in iCloud, check your connection and try again."
-                }
-            }
-        }
+        .picksPhotos(from: $photoSource) { await model.addPhoto($0) } onError: { model.errorMessage = $0 }
         .dropDestination(for: Data.self) { items, _ in
             guard let data = items.first else { return false }
             Task { await model.addPhoto(data) }
@@ -82,21 +60,6 @@ struct EditorView: View {
         .persistentSystemOverlays(model.isReading ? .hidden : .automatic)
     }
 
-    private func addPhoto(from url: URL) async {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        // Check the size first, so a huge file is never read into memory.
-        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PhotoLimit.bytes {
-            model.errorMessage = LibraryError.photoTooLarge(size).localizedDescription
-            return
-        }
-        guard let data = try? Data(contentsOf: url) else {
-            model.errorMessage = LibraryError.notAPhoto.localizedDescription
-            return
-        }
-        await model.addPhoto(data)
-    }
-
     /// The marker is moving, so there should be nothing on the page but the page.
     private var isFollowingAlong: Bool { model.isFollowing && !model.isPaused }
 
@@ -104,42 +67,17 @@ struct EditorView: View {
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                BarButton("Library", "chevron.left") {
-                    titleFocused = false
-                    model.doc.rename(title)
-                    Task {
-                        await model.close()
-                        onClose()
-                    }
+            TitleBar(title: model.doc.note.title, rename: model.doc.rename) { model.canvas?.becomeFirstResponder() } onBack: {
+                Task {
+                    await model.close()
+                    onClose()
                 }
-                TextField("Title", text: $title)
-                    .textFieldStyle(.plain)
-                    .font(.subheadline.weight(.semibold))
-                    .focused($titleFocused)
-                    .submitLabel(.done)
-                    .onSubmit { titleFocused = false }
-                    .onChange(of: titleFocused) { _, focused in
-                        guard !focused else { return }
-                        model.doc.rename(title)
-                        title = model.doc.note.title
-                        model.canvas?.becomeFirstResponder()
-                    }
-                    .frame(maxWidth: 260)
-                    .fixedSize(horizontal: sizeClass == .regular, vertical: false)
-                    .padding(.trailing, 14)
             }
-            .padding(4)
-            .floatingBar()
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 BarButton("Undo", "arrow.uturn.backward") { model.undo() }
                 if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { model.redo() } }
-                Menu {
-                    Button("Photo library", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
-                    Button("Choose a file", systemImage: "folder") { showsFilePicker = true }
-                } label: { BarIcon(symbol: "photo.badge.plus") }
-                    .accessibilityLabel("Add a photo")
+                PhotoMenu(source: $photoSource)
                 if model.doc.note.kind != .whiteboard {
                     BarButton("Pages and highlights", "square.grid.2x2") { showsPages = true }
                 }
