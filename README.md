@@ -108,6 +108,24 @@ Scanned PDFs are read with on-device text recognition.
 
 On iPad and iPhone, tap the page with two fingers to undo and three to redo. It works as soon as you stop writing, even with your hand still resting on the page. Pinch to zoom.
 
+## Lasso
+
+Draw a loop round handwriting or drawings to pick them up. A stroke is picked if at least half of it is inside the loop.
+
+- **Move** by dragging.
+- **Turn** with the round handle above the selection. It settles on every eighth of a turn.
+- **Two fingers** on the selection turn it, resize it and move it all at once. Pinching anywhere else still zooms the page. On a Mac trackpad, pinch and rotate over the selection.
+- **Tap** it for Cut, Copy, Delete and Duplicate. With ink copied, tap empty paper with the lasso to paste it there.
+
+Shapes keep their fills and words when turned or resized. Resizing makes lines thicker or thinner with the rest of the ink. Typed text boxes and photos aren't picked up.
+
+| Mac key | With ink selected |
+| --- | --- |
+| ⌫ | Delete |
+| ⌘X ⌘C ⌘V | Cut, copy, paste |
+| ⌘D | Duplicate |
+| Esc | Put it down |
+
 ## Shapes
 
 Draw a shape with the pen or highlighter and keep still for half a second before lifting. It becomes a neat line, curve, arrow, circle, oval, triangle, square, rectangle, other four-sided shape, pentagon, hexagon or star. Keep holding and move to change its size, or turn it.

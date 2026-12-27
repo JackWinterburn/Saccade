@@ -582,6 +582,26 @@ final class ShapeController {
         if let first = new.first { select(first) }
     }
 
+    /// Copies of strokes with identities of their own, for the lasso. Those that drew shapes get copies of their
+    /// records, in groups of their own, so they keep their fills and words.
+    func adopt(_ strokes: [PKStroke], records: [Shape]) -> [PKStroke] {
+        let known = Dictionary(records.map { ($0.id, $0) }) { first, _ in first }
+        var copies: [Shape] = [], groups: [UUID: UUID] = [:]
+        let result = strokes.map { stroke -> PKStroke in
+            let id = newID()
+            if var record = known[stroke.shapeID], stroke.mask == nil {
+                let group = groups[record.group] ?? UUID()
+                groups[record.group] = group
+                (record.id, record.group) = (id, group)
+                copies.append(record)
+            }
+            return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: Array(stroke.path), creationDate: Shape.date(id)),
+                            transform: stroke.transform, mask: stroke.mask, randomSeed: stroke.randomSeed)
+        }
+        if let first = result.first, !copies.isEmpty { host.doc.edit(host.page(first.renderBounds.midY)) { $0.shapes += copies } }
+        return result
+    }
+
     func delete() {
         settle()
         guard let editor else { return }

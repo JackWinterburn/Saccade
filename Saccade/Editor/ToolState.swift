@@ -116,8 +116,8 @@ final class ToolState {
         case .pen: PKInkingTool(penStyle.ink, color: UIColor(hex: penColor), width: penWidth * penStyle.widthFactor)
         case .highlighter: PKInkingTool(.marker, color: UIColor(hex: highlighterColor).withAlphaComponent(0.6), width: highlighterWidth)
         case .eraser: erasesWholeStrokes ? PKEraserTool(.vector) : PKEraserTool(.fixedWidthBitmap, width: eraserWidth)
-        case .lasso: PKLassoTool()
-        case .read, .text, .laser: nil
+        // The lasso is the app's own, so it can turn what it picks up.
+        case .read, .text, .laser, .lasso: nil
         }
     }
 }
