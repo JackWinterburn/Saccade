@@ -134,8 +134,9 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     override var undoManager: UndoManager? { doc.undoManager }
 
     /// The clock and battery sit on the paper, so they go by its colour and not by the system's dark mode.
-    override var preferredStatusBarStyle: UIStatusBarStyle { model.stage != nil ? .default : topIsDark ? .lightContent : .darkContent }
-    private var topIsDark = false { didSet { if topIsDark != oldValue { setNeedsStatusBarAppearanceUpdate() } } }
+    /// Beside the list of notes they sit on both, and `EditorView` puts the list's colour behind them.
+    override var preferredStatusBarStyle: UIStatusBarStyle { model.stage != nil || besideNotes ? .default : model.topIsDark ? .lightContent : .darkContent }
+    var besideNotes = false { didSet { if besideNotes != oldValue { setNeedsStatusBarAppearanceUpdate() } } }
     override var canBecomeFirstResponder: Bool { true }
     /// The system's own three-finger gestures would undo or redo a second time on top of ours.
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
@@ -345,7 +346,11 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             showDecor(index)
         }
         showSpare()
-        topIsDark = pageViews[layout.index(atY: visible.minY)]?.color.isDark ?? pages[0].isDark
+        let topIsDark = pageViews[layout.index(atY: visible.minY)]?.color.isDark ?? pages[0].isDark
+        if model.topIsDark != topIsDark {
+            model.topIsDark = topIsDark
+            setNeedsStatusBarAppearanceUpdate()
+        }
         let current = layout.index(atY: visible.minY + visible.height * 0.4)
         if model.currentPage != current { model.currentPage = min(current, pages.count - 1) }
     }
@@ -426,14 +431,15 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         return (index, y - layout.frames[index].minY, isAtEnd ? layout.frames.count - 1 : min(model.currentPage, layout.frames.count - 1))
     }
 
+    /// Where part of a page is now, in this view, which may have a sidebar beside it.
     func screenRect(page: Int, _ rect: CGRect) -> CGRect {
         let origin = layout.frames[page].origin
-        return canvas.convert(rect.offsetBy(dx: origin.x, dy: origin.y).scaled(canvas.zoomScale), to: nil)
+        return canvas.convert(rect.offsetBy(dx: origin.x, dy: origin.y).scaled(canvas.zoomScale), to: view)
     }
 
     func isOnScreen(page: Int, _ rect: CGRect) -> Bool {
         guard layout.frames.indices.contains(page) else { return false }
-        return view.bounds.inset(by: baseInsets).contains(view.convert(screenRect(page: page, rect), from: nil).center)
+        return view.bounds.inset(by: baseInsets).contains(screenRect(page: page, rect).center)
     }
 
     /// Scrolls only if the rectangle isn't already comfortably in view.
@@ -1215,6 +1221,7 @@ private final class BoardGrid: UIView {
 
 struct CanvasView: UIViewControllerRepresentable {
     let model: EditorModel
+    var besideNotes = false
 
     func makeUIViewController(context: Context) -> CanvasController {
         let controller = CanvasController(model: model)
@@ -1222,5 +1229,5 @@ struct CanvasView: UIViewControllerRepresentable {
         return controller
     }
 
-    func updateUIViewController(_ controller: CanvasController, context: Context) {}
+    func updateUIViewController(_ controller: CanvasController, context: Context) { controller.besideNotes = besideNotes }
 }

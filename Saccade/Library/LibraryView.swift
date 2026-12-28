@@ -15,7 +15,7 @@ struct LibraryView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $column) {
+        NavigationSplitView(columnVisibility: $browser.columns, preferredCompactColumn: $column) {
             Sidebar(library: library, browser: browser, column: $column)
                 .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 360)
                 .environment(\.sidebarIsBeside, sizeClass == .regular)
@@ -28,6 +28,7 @@ struct LibraryView: View {
                     }
             }
         }
+        .onDisappear { browser.columns = .automatic }
         .sheet(item: $browser.sheet) { sheet in
             switch sheet {
             case .folder(let folder, let parent): FolderEditor(library: library, folder: folder, parent: parent)

@@ -4,12 +4,19 @@ import SwiftUI
 struct ToolPalette: View {
     @Bindable var tools: ToolState
     let isBoard: Bool
+    /// Only what a drawing inside a document needs.
+    var isDrawing = false
+    var onDone: (() -> Void)?
     @State private var settingsFor: Tool?
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private struct Entry { let tool: Tool, title: LocalizedStringKey, symbol: String }
 
     private var entries: [Entry] {
+        all.filter { !isDrawing || [.pen, .highlighter, .eraser].contains($0.tool) }
+    }
+
+    private var all: [Entry] {
         [
             Entry(tool: .read, title: isBoard ? "Move around" : "Read and select", symbol: isBoard ? "hand.draw" : "character.cursor.ibeam"),
             Entry(tool: .pen, title: "Pen", symbol: "pencil.tip"),
@@ -30,7 +37,11 @@ struct ToolPalette: View {
                         settings(entry.tool).presentationCompactAdaptation(.popover)
                     }
             }
+            if let onDone {
+                Button("Done", action: onDone).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent).padding(.horizontal, 12).frame(height: 40)
+            }
         }
+        .buttonStyle(.plain)
         .padding(4)
         .floatingBar()
     }
@@ -62,7 +73,7 @@ struct ToolPalette: View {
             case .pen:
                 Picker("Pen", selection: $tools.penStyle) { ForEach(PenStyle.allCases, id: \.self) { Text($0.label) } }
                     .pickerStyle(.segmented)
-                ColorRow(hex: tools.penColor, presets: ToolState.penColors) { tools.penColor = $0 }
+                ColorRow(hex: tools.penColor, presets: isDrawing ? ToolState.penColors.filter { $0 != InkColor.white } : ToolState.penColors) { tools.penColor = $0 }
                 LabeledContent("Width") { Slider(value: $tools.penWidth, in: 0.8...14).frame(width: 200) }
             case .highlighter:
                 ColorRow(hex: tools.highlighterColor, presets: ToolState.highlighterColors) { tools.highlighterColor = $0 }
@@ -87,7 +98,7 @@ struct ToolPalette: View {
                     LabeledContent("Width") { Slider(value: $tools.eraserWidth, in: ToolState.eraserWidths).frame(width: 200) }
                 }
             }
-            if tool == .pen || tool == .highlighter {
+            if !isDrawing, tool == .pen || tool == .highlighter {
                 Divider()
                 Toggle("Hold to neaten shapes", isOn: $tools.neatShapes)
                 note("Draw a shape, then keep still before lifting.")

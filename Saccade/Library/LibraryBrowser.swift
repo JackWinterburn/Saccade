@@ -13,6 +13,7 @@ final class LibraryBrowser {
     var sheet: LibrarySheet?
     var renaming: Note?
     var deleting: Folder?
+    var columns = NavigationSplitViewVisibility.automatic
 
     init() {
         place = UserDefaults.standard.data(forKey: "place").flatMap { try? JSONDecoder().decode(Place.self, from: $0) } ?? .all

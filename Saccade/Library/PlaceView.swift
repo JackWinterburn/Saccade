@@ -213,14 +213,14 @@ extension NoteKind {
     }
 }
 
-private struct NewNoteButtons: View {
+struct NewNoteButtons: View {
     let actions: LibraryActions
 
     var body: some View {
-        Button("Import PDF", systemImage: "doc.richtext") { actions.importPDF() }
-        Button("Notebook", systemImage: "book.closed") { actions.newNotebook() }
-        Button("Document", systemImage: "text.alignleft") { actions.newDocument() }
-        Button("Whiteboard", systemImage: "scribble.variable") { actions.newWhiteboard() }
+        Button("Import a file", systemImage: "square.and.arrow.down") { actions.importFile() }
+        Button("Notebook", systemImage: NoteKind.notebook.symbol) { actions.newNotebook() }
+        Button("Document", systemImage: NoteKind.document.symbol) { actions.newDocument() }
+        Button("Whiteboard", systemImage: NoteKind.whiteboard.symbol) { actions.newWhiteboard() }
     }
 }
 
@@ -238,7 +238,7 @@ private struct Welcome: View {
                 }
                 .multilineTextAlignment(.center)
                 VStack(spacing: 10) {
-                    Button { actions.importPDF() } label: { Text("Import a PDF").frame(maxWidth: .infinity).frame(height: 30) }
+                    Button { actions.importFile() } label: { Text("Import a file").frame(maxWidth: .infinity).frame(height: 30) }
                         .buttonStyle(.borderedProminent)
                     Button { actions.openGuide() } label: { Text("Try the two-minute guide").frame(maxWidth: .infinity).frame(height: 30) }
                         .buttonStyle(.bordered)

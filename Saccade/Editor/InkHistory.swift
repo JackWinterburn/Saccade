@@ -4,6 +4,15 @@ import PencilKit
 /// shapes do. So the canvas hides the undo manager from PencilKit, and every change is recorded here instead.
 final class InkCanvas: PKCanvasView {
     override var undoManager: UndoManager? { nil }
+
+    /// Only the part that shows. In a document the canvas goes on below its box, where VoiceOver would find it over the words.
+    override var accessibilityFrame: CGRect {
+        get {
+            guard let superview else { return super.accessibilityFrame }
+            return UIAccessibility.convertToScreenCoordinates(bounds.intersection(convert(superview.bounds, from: superview)), in: self)
+        }
+        set { super.accessibilityFrame = newValue }
+    }
 }
 
 extension PKStroke {
@@ -28,6 +37,8 @@ struct InkChange {
     let start: Int
     let old: [PKStroke]
     let new: [PKStroke]
+
+    init(start: Int, old: [PKStroke], new: [PKStroke]) { (self.start, self.old, self.new) = (start, old, new) }
 
     init?(from old: [PKStroke], to new: [PKStroke]) {
         let a = old.map(\.signature), b = new.map(\.signature)

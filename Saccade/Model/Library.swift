@@ -4,7 +4,7 @@ import Observation
 import PDFKit
 
 enum LibraryError: LocalizedError {
-    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, folderUnavailable, ownFolder, unreadableDocument
+    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, trashedNote(String), folderUnavailable, ownFolder, unreadableDocument
 
     var errorDescription: String? {
         switch self {
@@ -12,6 +12,10 @@ enum LibraryError: LocalizedError {
         case .lockedPDF: "That PDF is password-protected. Remove the password in Preview or Files, then import it again."
         case .photoTooLarge(let bytes):
             "That photo is \(bytes.formatted(.byteCount(style: .file))). Photos need to be under \(PhotoLimit.bytes.formatted(.byteCount(style: .file)))."
+        case .notText: "That file isn’t text Saccade can read."
+        case .textTooLarge(let bytes): "That file is \(bytes.formatted(.byteCount(style: .file))). Text files need to be under \(MarkdownImport.bytes.formatted(.byteCount(style: .file)))."
+        case .missingNote: "That note isn’t in this library. It may have been deleted, or still be on its way from another device."
+        case .trashedNote(let title): "“\(title)” is in Recently deleted. Put it back to open it."
         case .notAPhoto: "That file isn’t a photo Saccade can read."
         case .folderUnavailable: "Saccade can’t open that folder. Choose it again, or pick a different one."
         case .unreadableDocument: "This document can’t be opened. It may have been changed by a newer version of Saccade, or still be downloading. Nothing in it has been lost."
@@ -33,6 +37,8 @@ final class Library {
     private(set) var places: [UUID: LastSeen] = [:]
     /// What each document says, for searching.
     private(set) var words: [UUID: String] = [:]
+    /// The notes each document links to.
+    private var links: [UUID: Set<UUID>] = [:]
     @ObservationIgnored private var wordsAsOf: [UUID: Date] = [:]
     /// Includes deleted folders; `tree` has only the ones to show.
     private var folders: [UUID: Folder] = [:] { didSet { if folders != oldValue { tree = FolderTree(Array(folders.values)) } } }
@@ -146,13 +152,20 @@ final class Library {
             // One that has yet to arrive is tried again next time.
             guard let document = try? await disk.document(note.id) else { continue }
             guard disk === self.disk, !Task.isCancelled else { return }
-            setWords(document.plainText, for: note)
+            index(document, for: note)
         }
     }
 
-    func setWords(_ text: String, for note: Note) {
-        words[note.id] = text
+    /// Notes what a document says and links to.
+    func index(_ document: BlockDocument, for note: Note) {
+        words[note.id] = document.plainText
+        links[note.id] = Set(document.noteLinks.map(\.note))
         wordsAsOf[note.id] = note.modifiedAt
+    }
+
+    /// The notes with a link to this one, by name.
+    func linking(to id: UUID) -> [Note] {
+        active.filter { $0.id != id && links[$0.id]?.contains(id) == true }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     /// Notes with something in their title, or in a document, that matches.
@@ -184,6 +197,18 @@ final class Library {
 
     func createDocument(in folder: UUID? = nil) async throws -> Note {
         try await add(Note(title: Note.untitledDocument, kind: .document, folder: folder, pages: []))
+    }
+
+    func createDocument(titled title: String, _ blocks: [Block] = [], in folder: UUID?) async throws -> Note {
+        let note = Note(title: title, kind: .document, folder: folder, pages: [])
+        if !blocks.isEmpty {
+            var document = BlockDocument()
+            document.update(to: blocks, by: device)
+            // First, so there's never a note without what's in it.
+            try await disk.save(document, for: note.id)
+            index(document, for: note)
+        }
+        return try await add(note)
     }
 
     func createWhiteboard(in folder: UUID? = nil) async throws -> Note {
@@ -227,9 +252,11 @@ final class Library {
 
     // MARK: Changing
 
-    func save(_ note: Note) {
+    /// Shows it at once. The task is done when it's on disk, which matters when the app is about to be suspended.
+    @discardableResult
+    func save(_ note: Note) -> Task<Void, Never> {
         store(note)
-        Task {
+        return Task {
             do { try await disk.save(note) } catch { errorMessage = "Couldn’t save “\(note.title)”. \(error.localizedDescription)" }
         }
     }
@@ -411,7 +438,7 @@ final class Library {
         folders = [:]
         readings = [:]
         places = [:]
-        (words, wordsAsOf) = ([:], [:])
+        (words, links, wordsAsOf) = ([:], [:], [:])
         loaded = false
         startWatching()
     }

@@ -12,7 +12,7 @@ import PencilKit
 ///     <note id>/reading.json         where paced reading stopped
 ///     <note id>/place.json           the page last on screen, for PDFs
 ///     <note id>/pages/<page id>.json photos, text boxes, highlights
-///     <note id>/ink/<page id>.ink    PencilKit drawing
+///     <note id>/ink/<page id>.ink    PencilKit drawing, on a page or in a document
 ///     <note id>/photos/<file>
 ///     folders/<folder id>.json       name, colour and parent of one folder
 ///
@@ -32,6 +32,11 @@ actor LibraryDisk {
     nonisolated func folder(_ id: UUID) -> URL { root.appending(path: id.uuidString, directoryHint: .isDirectory) }
     nonisolated func pdfURL(_ id: UUID) -> URL { folder(id).appending(path: "source.pdf") }
     nonisolated func photoURL(_ id: UUID, _ name: String) -> URL { folder(id).appending(path: "photos/\(name)") }
+    nonisolated func inkURL(_ id: UUID, _ page: UUID) -> URL { folder(id).appending(path: "ink/\(PageFile(page: page, kind: .ink).name)") }
+    /// The file for a picture or a drawing in a document. Only ever one of the note's own, whatever a pasted block says.
+    nonisolated func blockURL(_ id: UUID, _ source: String) -> URL {
+        Drawings.file(source).map { inkURL(id, $0) } ?? photoURL(id, (source as NSString).lastPathComponent)
+    }
 
     // MARK: Notes
 
@@ -109,6 +114,13 @@ actor LibraryDisk {
             }
         }
         return result
+    }
+
+    /// One drawing, or nil if it hasn't arrived.
+    func ink(_ page: UUID, note id: UUID) -> Data? {
+        let url = inkURL(id, page)
+        resolveConflicts(at: url) { Merge.pageFile($0, $1, kind: .ink) }
+        return try? read(url)
     }
 
     func write(_ data: Data, page file: PageFile, note id: UUID) throws {

@@ -36,7 +36,7 @@ One `PKCanvasView` spans the whole document, so a stroke, lasso or scroll can cr
 - **The spare page.** A blank page is always drawn after the last one. It isn't part of the note until something is put on it; then `addSpare` appends it with `NoteDocument.append`, which leaves the undo history alone. It counts towards the canvas's content size, because PencilKit ignores strokes that begin outside it, and a negative inset stops it being scrolled to.
 - **Dark paper.** Each page stores whether it is dark, and `Page.isDark` is always false for a PDF page. Ink colours really change when the paper does (`InkColor`), so what is saved is what is seen and exported. The canvas is kept in light mode, because PencilKit would otherwise swap colours itself.
 - **Spacing.** Each page stores its own line height or gap, so changing the default never moves lines under existing handwriting. It is in proportion to the page's width, because every page fills the screen; `Page.a4Spacing` is what people see and what `PaperDefaults` keeps. Defaults stay on the device.
-- **Status bar.** Its colour follows the paper beneath it, not the system's appearance.
+- **Status bar.** Its colour follows the paper beneath it, not the system's appearance. Beside the list of notes it lies over both, so it goes by the system, and `EditorView` puts a strip of the list's colour behind it if the paper would hide it.
 - **Sharpness.** Pages are redrawn for the current zoom once scrolling or zooming settles, on the `PageRenderer` actor, which has its own copy of the PDF.
 - **Saving ink.** `commitInk` sorts strokes by page and compares a signature per page. Only pages that changed are written.
 - **Whiteboards.** A whiteboard is a single 10,000 × 10,000 point page. Its dots are drawn for the visible screen only.
@@ -78,6 +78,17 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 
 `Library.words` holds the text of each document for search. PDFs and handwriting aren't searched.
 
+- **Drawings.** `DrawingEmbed` is a Forme block of Saccade's own. The block holds a height and the name of an ink file, which sits with the ink of ordinary pages, so sync merges its strokes in the same way. Every drawing is 720 points wide on paper and scaled to fit, so it looks the same on a phone. `Drawings` holds the ink of the open document. If a block is duplicated, both share a file until one is drawn on, which then gets a copy.
+- **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
+- **Folded sections** are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
+- **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
+
+## The list beside a note
+
+`NotesSidebar` is a plain list beside the editor in `RootView`, not a `NavigationSplitView`, because the library has one of those already and the editor replaces it. `LibraryActions` opens the next note before closing the last, so one that can't be read leaves you where you were.
+
+It's drawn over the edge of the page, and the editor isn't clipped. Clipping it puts it in a container the size of the safe area, and everything inside is then told there is no safe area.
+
 ## Reading modes
 
 `ReadingMode` is either unset, which means normal reading, *word by word* or *follow along*. Word by word shows words one at a time at a fixed point, known as rapid serial visual presentation (RSVP). Both modes share the same words, pacing and player, so a position in one is a position in the other. Only the speed is kept separately.
@@ -109,7 +120,7 @@ A library is a folder, with one folder per note and one file per library folder:
     place.json            the page last on screen, for PDFs
     document.json         the blocks of a typed document
     pages/<page id>.json  photos, text boxes, highlights, shapes
-    ink/<page id>.ink     PencilKit drawing
+    ink/<page id>.ink     PencilKit drawing, on a page or in a document
     photos/<file>
 ```
 
@@ -137,6 +148,8 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - Pages can't be made narrower than the window, so in a very wide window only part of a page fits. Narrow the window to see more.
 - Hexagons are the hardest shape to recognise. A very rough one may come out as a pentagon or circle.
 - A shape belongs to one page, so shapes on different pages can't be joined.
+- A drawing in a document has the pen, highlighter and eraser. The lasso, shapes and laser pointer work on pages only.
+- A table is merged as one block. If it's changed on two devices while offline, both copies are kept.
 - Password-protected PDFs have to be unlocked before importing.
 - Photos are limited to 10 MB each (`PhotoLimit.bytes`).
 - Fills and words in shapes are always beneath the ink, so a shape can't cover handwriting.

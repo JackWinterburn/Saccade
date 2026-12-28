@@ -23,6 +23,8 @@ final class EditorModel {
     let tools = ToolState()
     let player: RSVPPlayer
 
+    /// The paper at the top of the screen is dark, whatever the system's own appearance.
+    var topIsDark = false
     var currentPage = 0 { didSet { if currentPage != oldValue { matchInkToPaper() } } }
     var selection: TextSelection?
     var activeMark: MarkReference?
@@ -60,6 +62,9 @@ final class EditorModel {
 
     @ObservationIgnored weak var canvas: CanvasController?
     @ObservationIgnored private var starting = false
+    @ObservationIgnored private var isReady = false
+    /// Where to go once the canvas has its size, having followed a link here.
+    @ObservationIgnored private var destination: NoteLink?
     @ObservationIgnored private var markerRect: CGRect?
     @ObservationIgnored private var paperWasDark: Bool?
     @ObservationIgnored private var rememberedPage: UUID?
@@ -76,6 +81,10 @@ final class EditorModel {
         player.onWord = { [weak self] in self?.wordChanged() }
         player.onPage = { [weak self] in self?.pageTurned() }
         player.onFinish = { [weak self] in self?.stopReading() }
+    }
+
+    /// Takes in changes from other devices, until it's closed.
+    func listen() {
         library.onExternalChange = { [weak self] in
             guard let self else { return }
             Task {
@@ -93,11 +102,12 @@ final class EditorModel {
     /// Called once the canvas has its size: return to what was last on screen, or to where paced reading stopped if
     /// that was later, perhaps on another device.
     func canvasReady() {
-        let seen = library.lastSeen(doc.note.id)
-        if let seen, let page = doc.note.pages.firstIndex(where: { $0.id == seen.page }) { canvas?.scroll(toPage: page, down: seen.down) }
+        isReady = true
+        let seen = library.lastSeen(doc.note.id), destination = destination
+        if let destination { show(destination) } else if let seen, let page = doc.note.pages.firstIndex(where: { $0.id == seen.page }) { canvas?.scroll(toPage: page, down: seen.down) }
         guard canRead, let reading = library.readings[doc.note.id],
               let page = doc.note.pages.firstIndex(where: { $0.id == reading.pageID }) else { return }
-        let goesThere = reading.updatedAt > (seen?.date ?? .distantPast)
+        let goesThere = destination == nil && reading.updatedAt > (seen?.date ?? .distantPast)
         if goesThere { canvas?.scroll(toPage: page) }
         Task {
             let words = await player.text(page).words
@@ -105,6 +115,18 @@ final class EditorModel {
             setMarker(ReadingPosition(page: page, word: reading.word), rect: words[reading.word].rect)
             if goesThere { canvas?.reveal(page: page, words[reading.word].rect) }
         }
+    }
+
+    /// Goes to the page or highlight a link is to.
+    func show(_ link: NoteLink) {
+        guard isReady else { return destination = link }
+        destination = nil
+        guard let page = doc.note.pages.firstIndex(where: { $0.id == link.page }) else { return }
+        if isReading { endReading() }
+        canvas?.scroll(toPage: page)
+        guard let mark = doc.content(doc.note.pages[page].id).marks.first(where: { $0.id == link.mark }) else { return }
+        canvas?.reveal(page: page, mark.rects.first ?? .zero)
+        activeMark = MarkReference(page: doc.note.pages[page].id, mark: mark)
     }
 
     private func rememberPlace() {

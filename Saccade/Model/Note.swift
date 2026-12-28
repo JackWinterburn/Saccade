@@ -8,6 +8,15 @@ enum NoteKind: String, Codable, CaseIterable, Sendable {
 
     /// Typed, in blocks. Everything else is pages.
     var isText: Bool { self == .document }
+
+    var symbol: String {
+        switch self {
+        case .notebook: "book.closed"
+        case .document: "text.alignleft"
+        case .whiteboard: "scribble.variable"
+        case .pdf: "doc.richtext"
+        }
+    }
 }
 
 enum Paper: String, Codable, CaseIterable, Sendable {

@@ -12,6 +12,7 @@ struct TitleBar: View {
     @State private var typed = ""
     @FocusState private var isFocused: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.notesSidebar) private var sidebar
 
     var body: some View {
         HStack(spacing: 2) {
@@ -19,6 +20,9 @@ struct TitleBar: View {
                 rename(typed)
                 isFocused = false
                 onBack()
+            }
+            if let sidebar {
+                BarButton(sidebar.wrappedValue ? "Hide notes" : "Show notes", "sidebar.left") { sidebar.wrappedValue.toggle() }.padding(.trailing, 6)
             }
             TextField("Title", text: $typed)
                 .textFieldStyle(.plain)

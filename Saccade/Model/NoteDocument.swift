@@ -164,7 +164,7 @@ final class NoteDocument {
         noteDirty = false
         note.modifiedAt = Date()
         note.editedAt = note.modifiedAt
-        library.save(note)
+        let saving = library.save(note)
         writesInFlight += 1
         writeGeneration += 1
         defer {
@@ -186,6 +186,7 @@ final class NoteDocument {
                 library.errorMessage = "Your latest changes aren’t saved yet. \(error.localizedDescription)"
             }
         }
+        await saving.value
     }
 
     // MARK: Changes from other devices

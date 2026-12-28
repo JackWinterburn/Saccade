@@ -12,7 +12,8 @@ Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native
 - **Read at your own pace, or be paced.** PDFs open as ordinary pages. If you want a pace to keep to, follow a red marker down the page, or see one word at a time at a fixed point.
 - **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners, and can be filled with colour and written in.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards, on white or black paper. Pages fill the screen from edge to edge.
-- **Type documents.** Headings, lists, to-dos, code and photos, in blocks you can drag around. Made for a keyboard.
+- **Type documents.** Headings, lists, to-dos, code and photos, in blocks you can drag around. Made for a keyboard, with room for handwriting too.
+- **Connect them.** Link one note to another, and collect a PDF's highlights in a document that leads back to each page.
 - **Point things out.** A laser pointer draws glowing lines that fade by themselves.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
 - **Use Apple Pencil.** Pressure, tilt and palm rejection come from Apple's PencilKit.
@@ -42,6 +43,12 @@ To file a note, drag it onto a folder, or touch and hold it and choose **Move to
 
 Deleting a folder asks whether to keep the notes inside.
 
+## The list beside a note
+
+On an iPad or Mac, the button next to the note's title shows or hides a list of all your notes, in their folders and in order of name. Choose one to open it in place of the one you have open. The box at the top searches titles and the words in documents. On a Mac, ⌃⌘S does the same as the button.
+
+It's there from the start in a wide window, and hidden in a narrower one until you ask for it. Under 700 points wide, and on iPhone, there's no room for it.
+
 ## Sync
 
 On each device: **More (…) > Sync between devices > Choose a sync folder**, then pick **iCloud Drive**. The folder picker starts in Saccade's own folder, so go back to the list of locations first.
@@ -50,7 +57,7 @@ Notes are kept in a `Saccade` folder there. Each page is its own file, so editin
 
 Documents are combined block by block. If both devices changed the same paragraph, you get both versions, one after the other, to choose between.
 
-Update Saccade on every device at the same time. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
+Update Saccade on every device at the same time. A version from before tables and drawings existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
 
 ## Pages and paper
 
@@ -74,9 +81,21 @@ Choose **+ > Document**, or press ⌃⌘N on a Mac. Each paragraph, heading or l
 - **Style words:** use the bar at the bottom, or type `**bold**`, `*italic*` or `` `code` ``.
 - **Move a block:** drag the dots beside it. Anything indented beneath it comes too.
 - **Change or delete a block:** tap or click the dots.
-- **Export:** **More (…)**, as a PDF or Markdown. With photos, Markdown comes as a zip.
+- **Export:** **More (…)**, as a PDF or Markdown. With photos or drawings, Markdown comes as a zip.
 
 Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
+
+**Drawings.** Press the squiggle button at the top, or type `/drawing`. An Apple Pencil draws in the box straight away. With a finger or mouse, tap the box first, so that you can still scroll past it. It grows as you near the bottom, and the grip there changes its height. Press **Done** to go back to typing. Drawings use the pen, highlighter and eraser only.
+
+**Tables.** Type `/table`. Tab and Return move on, and add a row at the end. The table button in the bar at the bottom adds and deletes rows and columns.
+
+**Folding.** The arrow beside a heading hides everything under it. The **Outline** button at the top lists the headings, to go to one or to fold them all. What you fold stays folded on that device only.
+
+**Links between notes.** Type `[[` and choose a note, or make a new one. The note it leads to has **Linked from** in its **More (…)** menu, to go back. Links keep working when a note is renamed or moved.
+
+**From a PDF.** Press **Pages and highlights**, then **Highlights**, then **Add to a document**. Each highlight becomes a quote with your note beneath it, and a link back to its page. Do it again later and only new highlights are added.
+
+**Markdown and text files.** **+ > Import a file** makes a document from one. Pictures stored beside the file aren't brought in; their descriptions are left in their place.
 
 | Keys | |
 | --- | --- |
@@ -86,6 +105,7 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 | Tab ⇧Tab | Indent, outdent |
 | ⌥⌘↑ ⌥⌘↓ | Move the block |
 | ⌘D ⌘↩ | Duplicate, mark as done |
+| ⌥⌘T | Fold or unfold the section |
 | Esc | Select the block |
 
 These work with a keyboard on iPad too, and are in the **Format** menu on a Mac.

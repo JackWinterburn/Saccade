@@ -1,23 +1,24 @@
 import SwiftUI
 
 struct EditorView: View {
-    @State private var model: EditorModel
-    private let onClose: () -> Void
+    @Bindable var model: EditorModel
+    let onClose: () -> Void
     @State private var showsPages = false
     @State private var photoSource: PhotoSource?
     @State private var exporting = false
     @State private var showsPaper = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
-
-    init(doc: NoteDocument, library: Library, onClose: @escaping () -> Void) {
-        _model = State(initialValue: EditorModel(doc: doc, library: library))
-        self.onClose = onClose
-    }
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.notesSidebar) private var sidebar
 
     var body: some View {
         ZStack {
-            CanvasView(model: model).ignoresSafeArea()
+            CanvasView(model: model, besideNotes: besideNotes).ignoresSafeArea()
+            if besideNotes, model.stage == nil, model.topIsDark != (colorScheme == .dark) {
+                // The clock and battery can only be one colour, and it has to suit the list of notes too.
+                Color.clear.frame(height: 0).background(Theme.desk, ignoresSafeAreaEdges: .top).frame(maxHeight: .infinity, alignment: .top)
+            }
             VStack(spacing: 0) {
                 topBar
                     .opacity(isFollowingAlong ? 0 : 1)
@@ -60,6 +61,8 @@ struct EditorView: View {
         .persistentSystemOverlays(model.isReading ? .hidden : .automatic)
     }
 
+    private var besideNotes: Bool { sidebar?.wrappedValue == true }
+
     /// The marker is moving, so there should be nothing on the page but the page.
     private var isFollowingAlong: Bool { model.isFollowing && !model.isPaused }
 
@@ -67,12 +70,7 @@ struct EditorView: View {
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            TitleBar(title: model.doc.note.title, rename: model.doc.rename) { model.canvas?.becomeFirstResponder() } onBack: {
-                Task {
-                    await model.close()
-                    onClose()
-                }
-            }
+            TitleBar(title: model.doc.note.title, rename: model.doc.rename, onDone: { model.canvas?.becomeFirstResponder() }, onBack: onClose)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 BarButton("Undo", "arrow.uturn.backward") { model.undo() }
@@ -103,6 +101,7 @@ struct EditorView: View {
                 Toggle("Dark paper", systemImage: "moon", isOn: Binding { model.usesDarkPaper } set: { model.setDarkPaper($0) })
             }
             Divider()
+            LinkedFrom(library: model.library, note: model.doc.note)
             Button("Export as PDF", systemImage: "square.and.arrow.up") {
                 model.canvas?.endEditing()
                 model.canvas?.commitInk()

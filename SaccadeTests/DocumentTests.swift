@@ -1,5 +1,6 @@
 import Forme
 import PDFKit
+import PencilKit
 import Testing
 import UIKit
 @testable import Saccade
@@ -84,6 +85,100 @@ import UIKit
         #expect(merged.contains("Theirs") && merged.contains("words"), "\(merged)")
     }
 
+    // MARK: Drawings
+
+    private func stroke(y: CGFloat = 20) -> PKStroke {
+        let points = (0..<20).map { PKStrokePoint(location: CGPoint(x: 20 + Double($0) * 8, y: y), timeOffset: Double($0) / 60, size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: 1) }
+        return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSinceNow: .random(in: -1e6...0))))
+    }
+
+    /// As the view does when the pen lifts.
+    private func draw(_ stroke: PKStroke, on block: Block, in note: TextNote) throws {
+        let file = try #require(Drawings.file(note.editor.block(block.id)?.source)), old = try #require(note.drawings.drawing(file))
+        note.drawings.drew(from: old, to: PKDrawing(strokes: old.strokes + [stroke]), in: block.id)
+    }
+
+    private func strokes(_ block: Block?, in note: TextNote) -> Int? {
+        block.flatMap { note.editor.block($0.id) }.flatMap { Drawings.file($0.source) }.flatMap { note.drawings.drawing($0) }?.strokes.count
+    }
+
+    @Test func drawingsAreSavedUndoneAndPrinted() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        text.editor.insert(markdown: "Before")
+        text.drawings.insert()
+        let block = try #require(text.editor.document.blocks.first { $0.kind == Drawings.kind })
+        #expect(text.drawings.active == block.id)
+        try draw(stroke(), on: block, in: text)
+        try draw(stroke(y: 90), on: block, in: text)
+        text.editor.run(.undo)
+        #expect(strokes(block, in: text) == 1)
+        text.editor.run(.redo)
+        #expect(strokes(block, in: text) == 2)
+
+        let pdf = try #require(PDFDocument(url: try await text.exportPDF())?.page(at: 0)?.thumbnail(of: CGSize(width: 595, height: 842), for: .mediaBox).cgImage)
+        #expect(darkness(pdf) > 40, "the ink is in the PDF")
+        let markdown = try await text.exportMarkdown()
+        #expect(markdown.pathExtension == "zip")
+
+        await text.flush()
+        let again = self.library(library.disk.root)
+        await again.reload()
+        let reopened = try await TextNote.open(try #require(again.notes.first), in: again)
+        let file = try #require(Drawings.file(reopened.editor.document.blocks.first { $0.kind == Drawings.kind }?.source))
+        reopened.drawings.load(file)
+        for _ in 0..<40 where reopened.drawings.drawing(file) == nil { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(reopened.drawings.drawing(file)?.strokes.count == 2)
+
+        // Undone all the way, the block goes and so does its toolbar.
+        for _ in 0..<3 { text.editor.run(.undo) }
+        #expect(text.editor.block(block.id) == nil && text.drawings.active == nil)
+        text.editor.run(.redo); text.editor.run(.redo)
+        #expect(strokes(block, in: text) == 1)
+    }
+
+    private func darkness(_ image: CGImage) -> Int {
+        let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
+        // Below the words, which are at the top.
+        return ((image.height / 8)..<image.height).reduce(0) { sum, y in sum + (0..<image.width).count { bytes[y * image.width + $0] < 160 } }
+    }
+
+    @Test func aCopiedDrawingHasInkOfItsOwnOnceDrawnOn() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        text.drawings.insert()
+        let first = try #require(text.editor.document.blocks.first { $0.kind == Drawings.kind })
+        try draw(stroke(), on: first, in: text)
+        text.editor.insert([Block(Drawings.kind, props: first.props)])
+        let second = try #require(text.editor.document.blocks.last { $0.kind == Drawings.kind })
+        #expect(second.id != first.id && second.source == first.source)
+        try draw(stroke(y: 60), on: second, in: text)
+        #expect(strokes(first, in: text) == 1 && strokes(second, in: text) == 2)
+        text.editor.run(.undo)
+        #expect(strokes(first, in: text) == 1 && strokes(second, in: text) == 1)
+    }
+
+    @Test func inkFromAnotherDeviceArrives() async throws {
+        let ipad = library()
+        let note = try await ipad.createDocument(), here = try await TextNote.open(note, in: ipad)
+        here.drawings.insert()
+        let block = try #require(here.editor.document.blocks.first { $0.kind == Drawings.kind }), file = try #require(Drawings.file(block.source))
+        await here.flush()
+        let mac = library(ipad.disk.root)
+        await mac.reload()
+        let there = try await TextNote.open(try #require(mac.notes.first), in: mac)
+        there.drawings.load(file)
+        for _ in 0..<40 where there.drawings.drawing(file) == nil { try await Task.sleep(for: .milliseconds(25)) }
+        try draw(stroke(), on: block, in: there)
+        await there.flush()
+        await here.reloadFromDisk()
+        #expect(strokes(block, in: here) == 1)
+    }
+
     @Test func aDocumentFromANewerVersionIsLeftAlone() async throws {
         let library = library()
         let note = try await library.createDocument()
@@ -101,10 +196,87 @@ import UIKit
         text.rename("Trip / notes")
         #expect(try String(contentsOf: await text.exportMarkdown(), encoding: .utf8).hasPrefix("# Trip / notes\n\nSome words"))
         await text.addPhoto(photo())
-        let pdf = try #require(PDFDocument(url: try text.exportPDF()))
+        let pdf = try #require(PDFDocument(url: try await text.exportPDF()))
         #expect(pdf.string?.contains("Trip / notes") == true && pdf.string?.contains("Some words") == true)
         #expect(try await text.exportMarkdown().pathExtension == "zip")
         await text.flush()
         #expect(await Thumbnails.shared.cover(text.note, in: library.disk) != nil)
+    }
+}
+
+@MainActor struct LinkTests {
+    private func library() -> Library {
+        Library(localRoot: .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    }
+
+    @Test func addressesComeBackTheSame() {
+        for link in [NoteLink(note: UUID()), NoteLink(note: UUID(), page: UUID()), NoteLink(note: UUID(), page: UUID(), mark: UUID())] {
+            #expect(NoteLink(link.address) == link)
+        }
+        for address in ["https://note/\(UUID())", "saccade://folder/\(UUID())", "saccade://note/nonsense", "saccade:", ""] { #expect(NoteLink(address) == nil) }
+    }
+
+    @Test func notesKnowWhatLinksToThem() async throws {
+        let library = library()
+        let target = try await library.createWhiteboard()
+        let text = try await TextNote.open(library.createDocument(titled: "Index", in: nil), in: library)
+        text.editor.insert([Block(.paragraph, "See ")])
+        text.link(to: target)
+        #expect(text.editor.document.blocks[0].text.runs.last == .init("Untitled whiteboard", link: NoteLink(note: target.id).address))
+        await text.flush()
+        #expect(library.linking(to: target.id).map(\.title) == ["Index"] && library.linking(to: text.note.id).isEmpty)
+        // Read afresh, and in a table too.
+        let again = Library(localRoot: library.disk.root, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        await again.reload()
+        #expect(again.linking(to: target.id).count == 1)
+        _ = try await again.createDocument(titled: "Table", [.table(BlockTable([[RichText([.init("x", link: NoteLink(note: target.id).address)])]]))], in: nil)
+        #expect(again.linking(to: target.id).map(\.title) == ["Index", "Table"])
+    }
+
+    @Test func highlightsAreAddedOnce() async throws {
+        let library = library()
+        let source = Note(title: "Paper", kind: .pdf, pages: [.blank(.plain)]), page = source.pages[0].id
+        var highlights = [Highlight(page: page, number: 1, mark: Mark(rects: [], text: "broken\nacross  lines", note: "Why?")), Highlight(page: page, number: 1, mark: Mark(rects: [], text: "second"))]
+        let target = try await library.createDocument(titled: "Notes on Paper", in: nil)
+        #expect(try await library.add(highlights, from: source, to: target) == 2)
+        let blocks = try #require(try await library.disk.document(target.id)).blocks
+        #expect(blocks.map(\.kind) == [.quote, .paragraph, .quote] && blocks[0].text.plain == "broken across lines\nPage 1" && blocks[1].text.plain == "Why?")
+        #expect(blocks[0].text.runs.last?.link.flatMap(NoteLink.init) == NoteLink(note: source.id, page: page, mark: highlights[0].mark.id))
+        #expect(try await library.add(highlights, from: source, to: target) == 0)
+        highlights.append(Highlight(page: page, number: 1, mark: Mark(rects: [], text: "third")))
+        #expect(try await library.add(highlights, from: source, to: target) == 1)
+        #expect(library.linking(to: source.id).map(\.id) == [target.id] && library.search("third").map(\.id) == [target.id])
+        // Among other things, they get a heading.
+        let other = try await library.createDocument(titled: "Mixed", [Block(.paragraph, "Mine")], in: nil)
+        #expect(try await library.add(highlights, from: source, to: other) == 3)
+        #expect(try await library.disk.document(other.id)?.blocks.prefix(3).map(\.kind) == [.paragraph, .heading2, .quote])
+    }
+
+    @Test func importsMarkdown() async throws {
+        let library = library(), folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func file(_ name: String, _ text: String) throws -> URL {
+            let url = folder.appending(path: name)
+            try Data(text.utf8).write(to: url)
+            return url
+        }
+        let note = try await library.importFile(try file("notes.md", "# My trip\r\n\r\nWords\r\n\r\n| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n\r\n![A map](map.png)\r\n\r\n![](https://a.com/b.png)\r\n"))
+        let blocks = try #require(try await library.disk.document(note.id)).blocks
+        #expect(note.title == "My trip" && note.kind == .document && blocks.map(\.kind) == [.paragraph, .table, .paragraph, .paragraph], "\(blocks)")
+        #expect(blocks[2].text.plain == "A map" && blocks[3].text.runs.first?.link == "https://a.com/b.png")
+        #expect(library.search("words").map(\.id) == [note.id])
+        #expect(try await library.importFile(try file("Shopping.txt", "milk\n\neggs")).title == "Shopping")
+        #expect(try await library.importFile(try file("facts.md", "---\ntitle: \"Facts\"\ntags: x\n---\n# Heading\ntext")).title == "Facts")
+        let ruled = try await library.importFile(try file("ruled.md", "---\n\nafter a line\n\n---\n"))
+        #expect(ruled.title == "ruled" && library.search("after a line").map(\.id) == [ruled.id])
+        let bad = folder.appending(path: "bad.txt")
+        try Data([1, 0, 2, 0]).write(to: bad)
+        await #expect(throws: LibraryError.self) { try await library.importFile(bad) }
+
+        // What's exported comes back.
+        let text = try await TextNote.open(note, in: library)
+        let again = try await library.importFile(try await text.exportMarkdown())
+        let same = try #require(try await library.disk.document(again.id)).blocks
+        #expect(again.title == "My trip" && same.count == blocks.count && zip(same, blocks).allSatisfy { $0.hasSameContent(as: $1) })
     }
 }

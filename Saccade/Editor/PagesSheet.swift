@@ -6,6 +6,8 @@ struct PagesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tab = Tab.pages
     @State private var deleting: Int?
+    @State private var choosesDocument = false
+    @State private var added: (note: Note, count: Int)?
 
     enum Tab: String { case pages = "Pages", contents = "Contents", highlights = "Highlights" }
 
@@ -13,11 +15,7 @@ struct PagesSheet: View {
         model.canRead ? [.pages] + (model.doc.outline.isEmpty ? [] : [.contents]) + [.highlights] : [.pages]
     }
 
-    private var marks: [(page: Int, mark: Mark)] {
-        model.doc.note.pages.enumerated().flatMap { index, page in
-            model.doc.content(page.id).marks.sorted { ($0.rects.first?.minY ?? 0) < ($1.rects.first?.minY ?? 0) }.map { (index, $0) }
-        }
-    }
+    private var marks: [(page: Int, mark: Mark)] { model.doc.highlights.map { ($0.number - 1, $0.mark) } }
 
     var body: some View {
         NavigationStack {
@@ -39,12 +37,46 @@ struct PagesSheet: View {
                             .frame(maxWidth: 320)
                     }
                 }
+                if tab == .highlights, !marks.isEmpty {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Add to a document", systemImage: "text.badge.plus") { choosesDocument = true }.labelStyle(.iconOnly)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
+        }
+        .sheet(isPresented: $choosesDocument) {
+            NotePicker(library: model.library, title: "Add highlights to", suggestion: "Notes on \(model.doc.note.title)") { $0.kind.isText } onPick: { note in
+                send { note }
+            } onCreate: { title in
+                send { try await model.library.createDocument(titled: title, in: model.doc.note.folder) }
+            }
+        }
+        .alert(added?.count == 0 ? "Nothing new to add" : "Highlights added", isPresented: Binding { added != nil } set: { if !$0 { added = nil } }, presenting: added) { added in
+            Button("Open document") {
+                dismiss()
+                AppState.shared.actions.open(added.note)
+            }
+            Button("Done", role: .cancel) {}
+        } message: { added in
+            Text(added.count == 0 ? "“\(added.note.title)” has all of these already." : "\(added.count) highlight\(added.count == 1 ? " is" : "s are") now in “\(added.note.title)”.")
         }
         .confirmationDialog("Delete page \((deleting ?? 0) + 1)?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, titleVisibility: .visible) {
             Button("Delete page", role: .destructive) { if let deleting { model.deletePage(deleting) } }
         } message: { Text("Everything on it goes too. This can’t be undone.") }
+    }
+
+    private func send(to target: @escaping () async throws -> Note) {
+        let highlights = model.doc.highlights, source = model.doc.note
+        Task {
+            do {
+                let note = try await target()
+                added = (note, try await model.library.add(highlights, from: source, to: note))
+            } catch {
+                dismiss()
+                model.errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func jump(to page: Int) {
