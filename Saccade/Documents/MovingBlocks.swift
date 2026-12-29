@@ -30,10 +30,12 @@ extension TextNote {
         let chosen = Set(ids)
         /// Columns take everything in them along.
         func moving() -> [Block] { editor.document.blocks.filter { block in chosen.contains(block.id) || block.place.map { chosen.contains($0.container) } == true } }
+        guard target.id != note.id else { return }
+        drawings.activate(nil)
+        await shareFiles()
         let blocks = moving()
-        guard !blocks.isEmpty, target.id != note.id else { return }
+        guard !blocks.isEmpty else { return }
         do {
-            drawings.activate(nil)
             try await drawings.save()
             try await library.append(copies(of: blocks, for: target.id), to: target)
         } catch {
@@ -61,15 +63,16 @@ extension TextNote {
         let outermost = blocks.filter { home($0) == nil }.map(\.indent).min() ?? 0
         var names: [String: String] = [:], result: [Block] = []
         for var block in blocks {
-            // A synced block's files are where every document finds them, once they've been saved.
-            if let place = block.place, synced.contains(place.container), block.source.map(disk.isShared) ?? true {
+            // A synced block's files are where every document finds them.
+            if let place = block.place, synced.contains(place.container) {
+                guard block.sources.allSatisfy({ $0.contains("://") || disk.isShared($0) }) else { throw LibraryError.missingFile }
                 block.id = ids[block.id] ?? UUID()
                 block.place?.container = ids[place.container] ?? place.container
                 result.append(block)
                 continue
             }
             for name in Set(block.props.values.flatMap(\.fileNames)) where names[name] == nil { names[name] = try await disk.copyFile(name, from: note.id, to: target) }
-            if let source = block.source, !source.contains("://"), names[source] == nil { throw LibraryError.missingFile }
+            guard block.sources.allSatisfy({ $0.contains("://") || names[$0] != nil }) else { throw LibraryError.missingFile }
             block.props = block.props.mapValues { $0.renaming(names) }
             let home = home(block)
             block.id = ids[block.id] ?? UUID()
@@ -81,7 +84,7 @@ extension TextNote {
     }
 }
 
-private extension JSONValue {
+extension JSONValue {
     /// Anything in a block that could be one of the note's files, wherever its kind keeps it.
     var fileNames: [String] {
         switch self {

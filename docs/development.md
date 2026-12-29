@@ -45,6 +45,7 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 | `LassoTests.swift` | What the lasso picks up, turning and resizing ink and shapes, snapping, the selection box, the clipboard |
 | `DocumentTests.swift` | Saving and reopening documents, search, merging two devices, changing sync folder, drawings, links between notes, collecting highlights, importing Markdown, export. The editor's own tests are in Forme. |
 | `SyncedTests.swift` | Synced blocks: changes in every document that shows one, their pictures and drawings, moving, two devices, files that are missing or broken |
+| `MediaTests.swift` | Fetching pages for bookmarks, without a network; adding, moving, pasting, syncing and exporting files |
 | `CommandTests.swift` | Shortcuts that clash, with each other or the system; which commands are available; what the palette finds and in what order; preferences |
 | `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
 
@@ -75,6 +76,11 @@ The simulator can't cover these. Try them on real devices after changing the can
 - [ ] The same document changed on two devices while offline
 - [ ] The same note open on two devices through iCloud Drive
 - [ ] Choosing a sync folder on the Mac
+- [ ] Making a bookmark of a real page, on the Mac as well
+- [ ] Dragging a file in from Finder and from Files, and pasting one
+- [ ] Playing audio and video, filling the screen with it, and closing the document meanwhile
+- [ ] A file added on one device, opened on another through iCloud Drive before and after it has arrived
+- [ ] Adding a video from Photos that's only in iCloud
 - [ ] Saving an exported PDF on the Mac
 
 The simulator can send two-finger taps, but not three-finger taps, Pencil input or a palm.

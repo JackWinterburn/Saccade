@@ -179,4 +179,102 @@ import UIKit
         #expect(there.errorMessage != nil && left.contains("99"))
         #expect(try await last.disk.document(first.id)?.plainText.contains("Mine") == true)
     }
+
+    // MARK: Files
+
+    /// Made up, but with a film's name and a picture for it.
+    private func film(in note: TextNote, at words: String) async throws -> AttachedFile {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory), url = folder.appending(path: "Estuary.mp4")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0) }).write(to: url)
+        note.editor.reveal(try block(words, in: note))
+        await note.addFiles([url])
+        let poster = try await note.disk.addPhoto(photo(), note: note.note.id).name, block = try #require(note.editor.document.blocks.first { $0.kind == .file })
+        note.editor.change(block.id) { $0.file?.poster = poster }
+        return try #require(note.editor.block(block.id)?.file)
+    }
+
+    private func isHere(_ name: String?, _ note: Note, _ library: Library) -> Bool { name.map { FileManager.default.fileExists(atPath: library.disk.blockURL(note.id, $0).path) } ?? false }
+
+    @Test func aFilmOutlivesTheDocumentItWasAddedIn() async throws {
+        let library = library(), (first, second, id) = try await two(library), here = try await TextNote.open(first, in: library), window = try await onScreen(here)
+        defer { window.isHidden = true }
+        let film = try await film(in: here, at: "Shared")
+        var bookmark = Bookmark("https://example.com")
+        bookmark.picture = try await library.disk.addPhoto(photo(), note: first.id).name
+        let inTemplate = try await library.disk.addPhoto(photo(), note: first.id).name
+        here.editor.change(try place(in: here).id) { $0.sharedBlocks += [.bookmark(bookmark), .template("Photo", [.image(inTemplate, width: 40, height: 20)])] }
+        let names = [film.source, film.poster, bookmark.picture, inTemplate]
+        #expect(here.editor.syncedID(holding: try #require(here.editor.document.blocks.first { $0.kind == .file }).id) == id)
+        await here.close()
+        #expect(here.errorMessage == nil && names.allSatisfy { $0.map(library.disk.isShared) == true })
+
+        await library.deleteForever(first.id)
+        #expect(!FileManager.default.fileExists(atPath: library.disk.folder(first.id).path))
+        let there = try await TextNote.open(second, in: library)
+        #expect(there.editor.document.blocks.compactMap(\.file) == [film] && names.allSatisfy { isHere($0, second, library) })
+        #expect(there.editor.media.state(film.source) == .ready && library.disk.state(of: film.source, note: second.id) == .ready)
+        #expect(try Data(contentsOf: library.disk.blockURL(second.id, film.source)).count == 200_000)
+        #expect(try await there.exportMarkdown().pathExtension == "zip" && there.exported(there.printed.blocks).places[film.source] == "files/Estuary.mp4")
+        // In another folder, and then moved to another document as an ordinary block.
+        let other = self.library()
+        _ = try await other.disk.absorb(library.disk, included: [:])
+        #expect(names.allSatisfy { isHere($0, second, other) })
+        let third = try await library.createDocument(titled: "Third", [Block(.paragraph, "Words")], in: nil), block = try #require(there.editor.document.blocks.first { $0.kind == .file })
+        await there.move([block.id], to: third)
+        let alone = try #require(try await library.disk.document(third.id)?.blocks.compactMap(\.file).first)
+        #expect(alone.source != film.source && !library.disk.isShared(alone.source) && isHere(alone.source, third, library) && isHere(alone.poster, third, library))
+    }
+
+    /// The document is deleted before its file could be shared, as when that's still in iCloud.
+    @Test func aFileThatHadNotArrivedIsKept() async throws {
+        let library = library(), (first, second, _) = try await two(library), name = "\(UUID().uuidString).mp4", photos = library.disk.photoURL(first.id, name).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+        let standIn = photos.appending(path: ".\(name).icloud")
+        try Data("stand-in".utf8).write(to: standIn)
+        let here = try await TextNote.open(first, in: library)
+        here.editor.change(try place(in: here).id) { $0.sharedBlocks += [.file(AttachedFile(name, name: "Film.mp4"))] }
+        await here.close()
+        #expect(here.errorMessage == nil && !library.disk.isShared(name), "saving doesn't wait for it")
+        await library.deleteForever(first.id)
+        #expect(library.disk.isShared(name))
+        let there = try await TextNote.open(second, in: library)
+        #expect(there.editor.document.blocks.compactMap(\.file).map(\.source) == [name] && LibraryDisk.isThere(library.disk.blockURL(second.id, name)))
+    }
+
+    /// Moved straight after it was added, before anything was saved.
+    @Test func movingAPlaceWithAFilm() async throws {
+        let library = library(), (first, second, id) = try await two(library), here = try await TextNote.open(first, in: library), window = try await onScreen(here)
+        defer { window.isHidden = true }
+        let film = try await film(in: here, at: "Shared"), third = try await library.createDocument(titled: "Third", [Block(.paragraph, "Words")], in: nil)
+        await here.move([try place(in: here).id], to: third)
+        #expect(here.errorMessage == nil && !here.editor.document.syncedIDs.contains(id))
+        await here.close()
+        await library.deleteForever(first.id)
+        for note in [second, third] {
+            let there = try await TextNote.open(note, in: library)
+            #expect(there.editor.document.blocks.compactMap(\.file) == [film] && isHere(film.source, note, library) && isHere(film.poster, note, library))
+        }
+    }
+
+    /// Tabs are the document's own, and so are the files in them.
+    @Test func aFilmInATab() async throws {
+        let library = library()
+        var tabs = Block.tabs(["One", "Two"])
+        tabs.setContents([Block(.toggle, "Films")], of: tabs.parts[1].id)
+        let first = try await library.createDocument(titled: "First", BlockTree.flatten([tabs, Block(.paragraph, "After")]), in: nil), second = try await library.createDocument(titled: "Second", [Block(.paragraph, "Other")], in: nil)
+        let here = try await TextNote.open(first, in: library), window = try await onScreen(here)
+        defer { window.isHidden = true }
+        let film = try await film(in: here, at: "Films"), added = try #require(here.editor.document.blocks.first { $0.kind == .file })
+        #expect(added.place?.part == tabs.parts[1].id)
+        await here.flush()
+        #expect(here.exported(here.printed.blocks).places[film.source] == "files/Estuary.mp4")
+        await here.move([tabs.id], to: second)
+        #expect(here.errorMessage == nil)
+        await here.close()
+        await library.deleteForever(first.id)
+        let there = try await TextNote.open(second, in: library), copy = try #require(there.editor.document.blocks.first { $0.kind == .file }), file = try #require(copy.file)
+        #expect(file.source != film.source && isHere(file.source, second, library) && isHere(file.poster, second, library))
+        #expect(BlockTree.nest(there.editor.document.blocks).first { $0.kind == .tabs }?.parts.map(\.name) == ["One", "Two"] && copy.place?.part == tabs.parts[1].id)
+    }
 }

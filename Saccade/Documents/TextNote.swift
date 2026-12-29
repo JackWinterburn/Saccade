@@ -24,6 +24,17 @@ final class TextNote {
     /// Choosing a photo to go in another's place. Apart from the one above, so that giving up on it leaves nothing behind for the next photo added.
     var replacementSource: PhotoSource?
     @ObservationIgnored private var replaced: UUID?
+    /// What's being copied into the document, if it's taking a while.
+    var adding: String?
+    /// Looks pages up for bookmarks.
+    @ObservationIgnored var fetcher: any LinkFetching = WebLinkFetcher()
+    /// Asks whether a very large file should be added.
+    @ObservationIgnored var confirmsLarge: (_ name: String, _ bytes: Int) async -> Bool = TextNote.askAboutLarge
+    /// Choosing a picture for the cover.
+    var coverSource: PhotoSource?
+    /// The template button being changed, and choosing a photo to go in it.
+    var template: TemplateDraft?
+    var templatePhotoSource: PhotoSource?
     private(set) var isExporting = false
     @ObservationIgnored private var textDirty = false
     @ObservationIgnored private var noteDirty = false
@@ -90,6 +101,8 @@ final class TextNote {
         }
         editor.onImageData = { [weak self] data in Task { await self?.addPhoto(data) } }
         editor.onImageFile = { [weak self] source, data in Task { await self?.keep(data, as: source) } }
+        setUpMedia()
+        offerHeader()
     }
 
     /// Takes in changes from other devices, until it's closed.
@@ -141,11 +154,15 @@ final class TextNote {
         }
     }
 
-    /// A photo or drawing that came with blocks pasted from another document.
+    /// A photo, drawing or other file that came with blocks pasted from another document.
     private func keep(_ data: Data, as name: String) async {
         if let file = Drawings.file(name) { return drawings.keep(data, as: file) }
-        guard name == (name as NSString).lastPathComponent, !name.hasPrefix("."), data.count <= PhotoLimit.bytes, PhotoInfo(data) != nil else { return }
-        do { try await disk.writePhoto(data, name: name, note: note.id) } catch { errorMessage = error.localizedDescription }
+        guard name == (name as NSString).lastPathComponent, !name.hasPrefix("."), data.count <= PhotoLimit.bytes, PhotoInfo(data) != nil || Self.isStoredName(name),
+              !LibraryDisk.isThere(disk.blockURL(note.id, name)) else { return }
+        do {
+            try await disk.writePhoto(data, name: name, note: note.id)
+            editor.media.filesChanged()
+        } catch { errorMessage = error.localizedDescription }
     }
 
     // MARK: Saving
@@ -175,6 +192,7 @@ final class TextNote {
         (textDirty, noteDirty) = (false, false)
         note.modifiedAt = Date()
         note.editedAt = note.modifiedAt
+        note.icon = document.settings.icon
         do {
             try await drawings.save()
         } catch {
@@ -203,26 +221,33 @@ final class TextNote {
         }
     }
 
-    /// Pictures and drawings in synced blocks are kept with those, for the other documents that show them. Until a file has
-    /// arrived here it's left as it is, and tried again next time.
-    private func shareFiles() async {
-        let inside = editor.document.blocks.filter { block in block.source?.contains("://") == false && editor.syncedID(holding: block.id) != nil }
+    /// Files in synced blocks are kept with those, for the other documents that show them. One that hasn't arrived here is left
+    /// as it is, as waiting for it would hold up saving the words, and tried again next time.
+    func shareFiles() async {
+        let inside = editor.document.blocks.filter { !$0.files.isEmpty && editor.syncedID(holding: $0.id) != nil }
         guard !inside.isEmpty else { return }
         do { try await drawings.save() } catch { return }
         for block in inside {
-            guard let source = block.source, shared[source] != source else { continue }
-            var name = shared[source]
-            if name == nil { name = try? await disk.share(source, from: note.id) }
-            guard let name else { continue }
-            (shared[source], shared[name]) = (name, name)
-            guard name != source, editor.block(block.id)?.source == source else { continue }
-            drawings.renamed(source, to: name)
-            editor.change(block.id, undoable: false) { $0.source = name }
+            for file in Set(block.files) where shared[file] == nil {
+                switch disk.state(of: file, note: note.id) {
+                case .ready:
+                    guard let name = try? await disk.share(file, from: note.id) else { continue }
+                    (shared[file], shared[name]) = (name, name)
+                    drawings.renamed(file, to: name)
+                case .away: disk.download(file, note: note.id)
+                default: continue
+                }
+            }
+            // Only ink gets another name. A template button can have some too.
+            let names = shared.filter { $0.key != $0.value }
+            guard let now = editor.block(block.id), now.files.contains(where: { names[$0] != nil }) else { continue }
+            editor.change(block.id, undoable: false) { $0.props = $0.props.mapValues { $0.renaming(names) } }
         }
     }
 
     func close() async {
         library.onExternalChange = nil
+        editor.media.stop()
         editor.endEditing()
         await flush()
     }
@@ -241,6 +266,7 @@ final class TextNote {
         let document = try? await disk.document(note.id)
         await library.readSynced(editor.document.syncedIDs.union(document?.syncedIDs ?? []))
         if let document { editor.merge(document) }
+        editor.media.filesChanged()
         await drawings.reload()
         if !noteDirty, let latest = await disk.note(note.id), latest.modifiedAt > note.modifiedAt { note = latest }
     }
@@ -273,12 +299,13 @@ final class TextNote {
         return url
     }
 
-    /// One file, or a zipped folder when there are photos to go with it.
+    /// One file, or a zipped folder when there are photos or other files to go with it.
     func exportMarkdown() async throws -> URL {
         try await drawings.save()
         // Nothing else reads ink, so drawings go as pictures.
         var pictures: [String: Data] = [:]
-        let blocks = printed.blocks.map { block in
+        let (whole, places) = exported(printed.blocks)
+        let blocks = whole.map { block in
             guard block.kind == Drawings.kind, let source = block.source, let file = Drawings.file(source), let data = try? Data(contentsOf: disk.blockURL(note.id, source)),
                   let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink) else { return block }
             let name = "\(file.uuidString).png"
@@ -288,11 +315,12 @@ final class TextNote {
             image.place = block.place
             return image
         }
-        let sources = Set(blocks.compactMap(\.source))
+        let sources = Set(blocks.filter { $0.kind == .image }.compactMap(\.source))
         let photos = sources.map(editor.image).compactMap(\.self).filter { FileManager.default.fileExists(atPath: $0.path) }
-        let text = Markdown.write(blocks) { "photos/\(($0 as NSString).lastPathComponent)" }
+        let attached = places.map { (from: disk.blockURL(note.id, $0.key), to: $0.value) }
+        let text = Markdown.write(blocks) { places[$0] ?? "photos/\(($0 as NSString).lastPathComponent)" }
         let file = Exporter.file(note.title, "md")
-        guard !photos.isEmpty || !pictures.isEmpty else {
+        guard !photos.isEmpty || !pictures.isEmpty || !attached.isEmpty else {
             try Data(text.utf8).write(to: file)
             return file
         }
@@ -301,9 +329,11 @@ final class TextNote {
             let holder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             let folder = holder.appending(path: file.deletingPathExtension().lastPathComponent, directoryHint: .isDirectory)
             defer { try? files.removeItem(at: holder) }
-            try files.createDirectory(at: folder.appending(path: "photos"), withIntermediateDirectories: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !photos.isEmpty || !pictures.isEmpty { try files.createDirectory(at: folder.appending(path: "photos"), withIntermediateDirectories: true) }
             try Data(text.utf8).write(to: folder.appending(path: file.lastPathComponent))
             for photo in photos { try LibraryDisk.read(photo).write(to: folder.appending(path: "photos/\(photo.lastPathComponent)")) }
+            for (from, to) in attached { try LibraryDisk.copy(from, to: folder.appending(path: to)) }
             for (name, picture) in pictures { try picture.write(to: folder.appending(path: "photos/\(name)")) }
             let zip = file.deletingPathExtension().appendingPathExtension("zip")
             var result: Result<Void, Error> = .failure(CocoaError(.fileWriteUnknown)), failure: NSError?
