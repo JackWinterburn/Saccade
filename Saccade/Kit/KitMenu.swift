@@ -152,6 +152,8 @@ private struct KitMenuColumn<Items: View>: View {
             }
         }
         .padding(6)
+        // New rows for each page, so that every one of them says where it is.
+        .id(menu.pages.count)
         .frame(maxWidth: .infinity, alignment: .leading)
         .buttonStyle(KitMenuButtonStyle())
         .toggleStyle(KitMenuToggleStyle())
@@ -255,6 +257,8 @@ private struct KitMenuRow<RowLabel: View>: View {
             row.y = y
             menu?.rows[id] = row
         }
+        // While the popover finds its size a row can go and come back where it was, with no change of place to say so.
+        .onAppear { menu?.rows[id] = row }
         .onDisappear { menu?.rows[id] = nil }
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }

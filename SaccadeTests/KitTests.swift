@@ -160,6 +160,34 @@ import UIKit
         #expect(tops.count == 2 && tops[1] - tops[0] == 46, "44 for the row and 2 between: \(tops)")
     }
 
+    /// While a popover finds its size its rows can leave and come back without moving, and each has to be counted still.
+    @Test func everyRowOfAnOpenMenuAnswersTheKeyboard() async throws {
+        let menu = KitMenuModel()
+        // Icons, shortcuts and second lines change a row's size after it first appears, as a real menu's do.
+        let window = try host(VStack {
+            HStack {
+                Spacer()
+                Text("Menu").modifier(KitMenuPopover(menu: menu) {
+                    Button("Open", kit: "square.and.pencil") {}.kitShortcut("N")
+                    Button {} label: {
+                        Label("Rename", kit: "pencil")
+                        Text("In a dialog with a field")
+                    }
+                    Divider()
+                    KitSubmenu("Move", icon: "folder") { Button("Here") {} }
+                    Section("Paper") { ForEach(1...7, id: \.self) { Button("Row \($0)") {} } }
+                })
+            }
+            Spacer()
+        }.padding(40))
+        defer { window.isHidden = true }
+        try await pause()
+        menu.open()
+        try await wait { menu.rows.count == 10 }
+        try await pause()
+        #expect(menu.rows.count == 10, "\(menu.rows.values.map(\.y).sorted())")
+    }
+
     @Test func aMenuClosedWithoutChoosingRunsNothing() async throws {
         let menu = KitMenuModel(), record = Record()
         let window = try host(Text("Menu").modifier(KitMenuPopover(menu: menu) { Button("Choose me") { record.run() } }))
