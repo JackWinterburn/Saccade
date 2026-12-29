@@ -1,6 +1,7 @@
 import Forme
 import PDFKit
 import PencilKit
+import SwiftUI
 import Testing
 import UIKit
 @testable import Saccade
@@ -31,6 +32,55 @@ import UIKit
         let blocks = try await TextNote.open(found, in: again).editor.document.blocks
         #expect(blocks.prefix(3).map(\.kind) == [.heading1, .todo, .image] && blocks[1].isDone && blocks[1].text.runs.last == .init("flights", [.bold]))
         #expect(FileManager.default.fileExists(atPath: again.disk.photoURL(found.id, try #require(blocks[2].source)).path))
+    }
+
+    @Test func aPhotoCanBeReplacedAndItsCaptionFound() async throws {
+        let library = library(), note = try await library.createDocument()
+        let text = try await TextNote.open(note, in: library)
+        await text.addPhoto(photo())
+        let image = try #require(text.editor.document.blocks.first { $0.kind == .image })
+        text.editor.change(image.id) { $0.caption = "The heron"; $0.imageScale = 0.5 }
+        // Nothing was asked for yet.
+        await text.replacePhoto(photo())
+        #expect(text.editor.block(image.id)?.source == image.source)
+        text.editor.onReplaceImage?(image.id)
+        #expect(text.replacementSource == .library && text.photoSource == nil)
+        await text.replacePhoto(photo())
+        let after = try #require(text.editor.block(image.id))
+        #expect(after.source != image.source && after.caption == "The heron" && after.imageScale == 0.5 && text.errorMessage == nil)
+        await text.flush()
+        #expect(library.search("heron").map(\.id) == [note.id])
+    }
+
+    /// The document has the keyboard when a photo is opened, and would keep Esc for itself.
+    @Test(arguments: [false, true]) func escClosesAPhotoSeenFullScreen(onceOpen: Bool) async throws {
+        let library = library(), text = try await TextNote.open(library.createDocument(), in: library)
+        await text.addPhoto(photo())
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), root = UIHostingController(rootView: BlockEditorView(text.editor))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        func wait(_ test: () -> Bool) async throws { for _ in 0..<150 where !test() { try await Task.sleep(for: .milliseconds(20)) } }
+        func open() -> UIAccessibilityCustomAction? { all(root.view).compactMap { ($0 as? UIImageView)?.accessibilityCustomActions?.first { $0.name == "Full screen" } }.first }
+        try await wait { open() != nil }
+        text.editor.focus()
+        #expect(text.editor.state.isEditing)
+        let action = try #require(open())
+        _ = action.actionHandler?(action)
+        let viewer = try #require(root.presentedViewController)
+        try await wait { viewer.isFirstResponder }
+        // It has the keyboard before it has finished opening, so a quick Esc comes in the middle of that.
+        if onceOpen { try await wait { !viewer.isBeingPresented } }
+        #expect(viewer.isFirstResponder && !text.editor.state.isEditing && viewer.isBeingPresented != onceOpen)
+        let escape = try #require(viewer.keyCommands?.first { $0.input == UIKeyCommand.inputEscape })
+        // To whatever has the keyboard, as a real key goes.
+        #expect(UIApplication.shared.sendAction(escape.action!, to: nil, from: escape, for: nil))
+        try await wait { root.presentedViewController == nil }
+        #expect(root.presentedViewController == nil && !text.editor.keepsFocusAway)
+        try await wait { text.editor.state.isEditing }
+        #expect(text.editor.state.isEditing, "the caret comes back")
     }
 
     @Test func searchLooksInsideDocuments() async throws {
@@ -160,6 +210,50 @@ import UIKit
         #expect(strokes(first, in: text) == 1 && strokes(second, in: text) == 2)
         text.editor.run(.undo)
         #expect(strokes(first, in: text) == 1 && strokes(second, in: text) == 1)
+    }
+
+    @Test func drawingsAndPhotosWorkInColumns() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        var columns = Block.columns(2)
+        columns.setContents([Block(.heading1, "Pears"), Block(.paragraph, "ripe")], of: columns.parts[0].id)
+        columns.setContents([Block(.paragraph, "quinces")], of: columns.parts[1].id)
+        text.editor.insert(BlockTree.flatten([columns]))
+        text.drawings.insert()
+        let block = try #require(text.editor.document.blocks.last { $0.kind == Drawings.kind && $0.source != nil })
+        try draw(stroke(), on: block, in: text)
+        #expect(strokes(block, in: text) == 1)
+
+        // Into a column, with its ink, and back.
+        let before = text.editor.document.blocks
+        var moved = block
+        moved.place = BlockPlace(container: columns.id, part: columns.parts[1].id)
+        var document = text.editor.document
+        document.update(to: before.map { $0.id == block.id ? moved : $0 }, by: "other")
+        text.editor.merge(document)
+        #expect(text.editor.document.blocks.first { $0.id == block.id }?.place?.part == columns.parts[1].id)
+        try draw(stroke(y: 60), on: block, in: text)
+        #expect(strokes(block, in: text) == 2)
+        #expect(text.editor.headings.map(\.title) == ["Pears"])
+
+        // A copy of the columns shares the file until one of them is drawn on.
+        let whole = try #require(BlockTree.nest(text.editor.document.blocks).first { $0.kind == .columns })
+        text.editor.insert(BlockTree.flatten([whole.renewed()]))
+        let both = text.editor.document.blocks.filter { $0.kind == Drawings.kind && $0.source == block.source }
+        let source = try #require(block.source)
+        #expect(both.count == 2 && text.editor.count(ofSource: source) == 2)
+        let copy = try #require(both.first { $0.id != block.id })
+        try draw(stroke(y: 90), on: copy, in: text)
+        #expect(strokes(block, in: text) == 2 && strokes(copy, in: text) == 3)
+
+        #expect(try await text.exportMarkdown().pathExtension == "zip")
+        #expect(try PDFDocument(url: await text.exportPDF())?.string?.contains("quinces") == true)
+        await text.flush()
+        #expect(await Thumbnails.shared.cover(text.note, in: library.disk) != nil)
+        let again = self.library(library.disk.root)
+        await again.reload()
+        let reopened = try await TextNote.open(try #require(again.notes.first), in: again)
+        #expect(reopened.editor.document.blocks.map(\.id) == text.editor.document.blocks.map(\.id))
     }
 
     @Test func inkFromAnotherDeviceArrives() async throws {
@@ -339,7 +433,14 @@ import UIKit
         // Among other things, they get a heading.
         let other = try await library.createDocument(titled: "Mixed", [Block(.paragraph, "Mine")], in: nil)
         #expect(try await library.add(highlights, from: source, to: other) == 3)
-        #expect(try await library.disk.document(other.id)?.blocks.prefix(3).map(\.kind) == [.paragraph, .heading2, .quote])
+        #expect(try await library.disk.document(other.id)?.blocks.map(\.kind) == [.paragraph, .heading2, .quote, .paragraph, .quote, .quote])
+        // An empty column at the end is left as it is.
+        var columns = Block.columns(2)
+        columns.setContents([Block(.paragraph, "Left")], of: columns.parts[0].id)
+        let last = try await library.createDocument(titled: "Columns", BlockTree.flatten([columns]), in: nil)
+        #expect(try await library.add(highlights, from: source, to: last) == 3)
+        let tree = BlockTree.nest(try #require(try await library.disk.document(last.id)).blocks)
+        #expect(tree.map(\.kind) == [.columns, .heading2, .quote, .paragraph, .quote, .quote] && tree[0].parts.count == 2 && tree[0].contents.count == 2)
     }
 
     @Test func importsMarkdown() async throws {

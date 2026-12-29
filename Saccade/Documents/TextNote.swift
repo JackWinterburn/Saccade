@@ -18,6 +18,9 @@ final class TextNote {
     var moving: [UUID]?
     var showsOutline = false
     var photoSource: PhotoSource?
+    /// Choosing a photo to go in another's place. Apart from the one above, so that giving up on it leaves nothing behind for the next photo added.
+    var replacementSource: PhotoSource?
+    @ObservationIgnored private var replaced: UUID?
     private(set) var isExporting = false
     @ObservationIgnored private var textDirty = false
     @ObservationIgnored private var noteDirty = false
@@ -60,6 +63,10 @@ final class TextNote {
             self?.touch(text: true)
             self?.drawings.documentChanged()
         }
+        editor.onReplaceImage = { [weak self] id in
+            self?.replaced = id
+            self?.replacementSource = .library
+        }
         editor.onImageData = { [weak self] data in Task { await self?.addPhoto(data) } }
         editor.onImageFile = { [weak self] source, data in Task { await self?.keep(data, as: source) } }
     }
@@ -97,6 +104,17 @@ final class TextNote {
         do {
             let photo = try await disk.addPhoto(data, note: note.id)
             editor.insertImage(photo.name, size: photo.size)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// The old photo's file stays, in case this is undone.
+    func replacePhoto(_ data: Data) async {
+        guard let id = replaced else { return }
+        do {
+            let photo = try await disk.addPhoto(data, note: note.id)
+            editor.replaceImage(id, with: photo.name, size: photo.size)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -210,7 +228,10 @@ final class TextNote {
                   let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink) else { return block }
             let name = "\(file.uuidString).png"
             pictures[name] = picture
-            return Block.image(name, width: DrawingEmbed.width, height: DrawingEmbed.height(block))
+            var image = Block.image(name, width: DrawingEmbed.width, height: DrawingEmbed.height(block))
+            // In the same column.
+            image.place = block.place
+            return image
         }
         let sources = Set(blocks.compactMap(\.source))
         let photos = sources.map(editor.image).compactMap(\.self).filter { FileManager.default.fileExists(atPath: $0.path) }
