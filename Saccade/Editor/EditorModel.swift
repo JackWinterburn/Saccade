@@ -157,6 +157,8 @@ final class EditorModel {
         canvas?.commitInk()
         library.onExternalChange = nil
         await doc.flush()
+        // What was typed on it can be searched for from now on.
+        await library.readPages()
     }
 
     /// Saves without closing, when the app goes to the background.

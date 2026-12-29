@@ -80,7 +80,8 @@ struct PaletteItems {
 
     private func inside(_ query: String, except named: Set<UUID>) -> [PaletteItem] {
         guard query.count > 1 else { return [] }
-        return notes.lazy.filter { !named.contains($0.id) }
+        let wanted = SearchText(query)
+        return notes.lazy.filter { !named.contains($0.id) && app.library.says($0.id, wanted) }
             .compactMap { note in app.library.words[note.id].flatMap { PaletteMatch.snippet(query, in: $0) }.map { item(note, detail: $0) } }
             .prefix(8).map(\.self)
     }

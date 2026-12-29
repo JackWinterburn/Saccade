@@ -49,6 +49,7 @@ struct DatabaseScreen: View {
             if let database = library.databases[id], !database.isDeleted {
                 VStack(alignment: .leading, spacing: 0) {
                     heading(database)
+                    AssistantNotice(AppState.shared.assistant, of: id).padding(.horizontal, 20).padding(.bottom, 8)
                     DatabaseContents(place: place).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { place.width = $0 }

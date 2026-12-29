@@ -2,7 +2,16 @@ import Forme
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case appearance, notes, drawing, reading, shortcuts, sync, about
+    case appearance, notes, drawing, reading, shortcuts, sync, assistant, about
+
+    /// AI apps can only reach the one on a Mac.
+    static let shown = allCases.filter { tab in
+        #if targetEnvironment(macCatalyst)
+        true
+        #else
+        tab != .assistant
+        #endif
+    }
 
     var id: Self { self }
 
@@ -14,6 +23,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .reading: "Reading"
         case .shortcuts: "Keyboard shortcuts"
         case .sync: "Sync"
+        case .assistant: "AI apps"
         case .about: "About"
         }
     }
@@ -26,6 +36,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .reading: "book"
         case .shortcuts: "keyboard"
         case .sync: "arrow.triangle.2.circlepath.icloud"
+        case .assistant: "sparkles"
         case .about: "info.circle"
         }
     }
@@ -58,7 +69,7 @@ struct SettingsView: View {
 
     private var narrow: some View {
         NavigationStack(path: path) {
-            List(SettingsTab.allCases) { tab in
+            List(SettingsTab.shown) { tab in
                 NavigationLink(value: tab) { label(tab) }
             }
             .navigationTitle("Settings")
@@ -75,7 +86,7 @@ struct SettingsView: View {
         return NavigationStack {
             HStack(spacing: 0) {
                 VStack(spacing: 2) {
-                    ForEach(SettingsTab.allCases) { tab in
+                    ForEach(SettingsTab.shown) { tab in
                         Button { app.settingsTab = tab } label: {
                             label(tab)
                                 .fontWeight(tab == shown ? .semibold : .regular)
@@ -117,6 +128,7 @@ struct SettingsView: View {
         case .reading: ReadingSettings()
         case .shortcuts: ShortcutSettings()
         case .sync: SyncSettings(library: app.library, noteIsOpen: app.open != nil)
+        case .assistant: AssistantSettings(assistant: app.assistant, library: app.library)
         case .about: AboutSettings(app: app)
         }
     }

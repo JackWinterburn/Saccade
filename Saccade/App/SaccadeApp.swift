@@ -126,6 +126,9 @@ final class AppState {
     let library = Library()
     let browser = LibraryBrowser()
     let preferences = Preferences()
+    @ObservationIgnored private(set) lazy var assistant = Assistant(history: AssistantHistory(.applicationSupportDirectory.appending(path: "Assistant/changes.json"))) { [unowned self] access, name, history in
+        LibraryTools(library: library, access: access, by: name, history: history, openDocument: { [weak self] in self?.document }, openNote: { [weak self] in self?.open?.note.id })
+    }
     var open: OpenNote?
     var isOpening = false {
         didSet {
@@ -214,6 +217,7 @@ final class AppState {
 
     private init() {
         library.appIsDark = { [weak self] in self?.window?.traitCollection.userInterfaceStyle == .dark }
+        assistant.update()
     }
 
     var model: EditorModel? { if case .pages(let model) = open { model } else { nil } }

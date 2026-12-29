@@ -41,8 +41,10 @@ final class Library {
     private(set) var readings: [UUID: ReadingState] = [:]
     /// Where PDFs were last open at, on any device.
     private(set) var places: [UUID: LastSeen] = [:]
-    /// What each document says, for searching.
+    /// What each note says, as far as it's typed.
     private(set) var words: [UUID: String] = [:]
+    @ObservationIgnored private var searchable: [UUID: SearchText] = [:]
+    @ObservationIgnored private var pageTask: Task<Void, Never>?
     /// The emoji of each document that has been read, or that it has none.
     private var icons: [UUID: String?] = [:]
     /// The notes each document links to.
@@ -200,6 +202,29 @@ final class Library {
         guard disk === self.disk, !Task.isCancelled else { return }
         await readSynced(Set(synced.documents.keys))
         await readWords(from: disk)
+        guard disk === self.disk, !Task.isCancelled else { return }
+        // On its own, as a shelf of new textbooks takes a while and nothing else should wait for it.
+        pageTask?.cancel()
+        pageTask = Task { await readPages() }
+    }
+
+    /// Reads the words on the pages of notes that have changed since they were last read.
+    func readPages() async {
+        let disk = disk
+        for note in notes where !note.kind.isText && wordsAsOf[note.id] != note.modifiedAt {
+            let hasPDF = note.pages.contains { $0.pdfIndex != nil }, typed = await disk.typed(on: note)
+            let work = Task.detached(priority: .utility) { () -> (String, SearchText)? in
+                guard let printed = hasPDF ? disk.pdfText(note.id) : "" else { return nil }
+                let text = [printed, typed].filter { !$0.isEmpty }.joined(separator: LibraryDisk.pageBreak)
+                return (text, SearchText(text))
+            }
+            let read = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard disk === self.disk, !Task.isCancelled else { return }
+            // One that has yet to arrive is tried again next time.
+            guard let (text, ready) = read, notes.contains(where: { $0.id == note.id }) else { continue }
+            if words[note.id] != text { (words[note.id], searchable[note.id]) = (text, ready) }
+            wordsAsOf[note.id] = note.modifiedAt
+        }
     }
 
     private func take(_ batch: [LibraryDisk.Stored]) {
@@ -295,6 +320,7 @@ final class Library {
         document.show { synced.document($0) }
         syncedIn[note.id] = document.syncedIDs
         words[note.id] = document.plainText
+        searchable[note.id] = SearchText(document.plainText)
         links[note.id] = Set(document.noteLinks.map(\.note))
         let shown = document.databaseIDs
         if databasesIn[note.id] ?? [] != shown { databasesIn[note.id] = shown }
@@ -314,9 +340,15 @@ final class Library {
         active.filter { $0.id != id && links[$0.id]?.contains(id) == true }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    /// Notes with something in their title, or in a document, that matches.
+    /// Notes with something in their title, or typed in them, that matches.
     func search(_ query: String) -> [Note] {
-        active.filter { $0.title.localizedCaseInsensitiveContains(query) || words[$0.id]?.localizedCaseInsensitiveContains(query) == true }
+        let wanted = SearchText(query)
+        return active.filter { $0.title.localizedStandardContains(query) || says($0.id, wanted) }
+    }
+
+    func says(_ note: UUID, _ wanted: SearchText) -> Bool {
+        // Asked for so that lists of what's found are drawn again when it changes.
+        words[note] != nil && searchable[note]?.contains(wanted) == true
     }
 
     private func store(_ note: Note) {
@@ -403,6 +435,19 @@ final class Library {
         return Task {
             do { try await disk.save(note) } catch { errorMessage = "Couldn’t save “\(note.title)”. \(error.localizedDescription)" }
         }
+    }
+
+    /// Saves a document that isn't on screen.
+    func write(_ document: BlockDocument, to note: Note) async throws {
+        var note = notes.first { $0.id == note.id } ?? note
+        // Before the note, whose new date tells other devices to look here.
+        let saved = try await disk.save(document, for: note.id)
+        note.modifiedAt = Date()
+        (note.editedAt, note.icon) = (note.modifiedAt, saved.settings.icon)
+        index(saved, for: note)
+        await save(note).value
+        // It may have been opened in the meantime.
+        onExternalChange?()
     }
 
     /// What was last on screen in a note. For a PDF that may have been on another device.
@@ -599,7 +644,8 @@ final class Library {
         folders = [:]
         readings = [:]
         places = [:]
-        (words, links, wordsAsOf, syncedIn, icons) = ([:], [:], [:], [:], [:])
+        pageTask?.cancel()
+        (words, searchable, links, wordsAsOf, syncedIn, icons) = ([:], [:], [:], [:], [:], [:])
         databasesIn = [:]
         synced = SyncedBlocks(device: device)
         databases = Databases(next)

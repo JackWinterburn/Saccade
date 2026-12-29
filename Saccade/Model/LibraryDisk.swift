@@ -136,6 +136,7 @@ actor LibraryDisk {
 
     func delete(_ id: UUID) throws {
         try keepShared(from: id)
+        try? FileManager.default.removeItem(at: Self.keptWords(id))
         var failure: Error?
         var coordinationError: NSError?
         NSFileCoordinator(filePresenter: presenter)

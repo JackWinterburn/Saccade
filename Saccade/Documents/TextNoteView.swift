@@ -17,6 +17,7 @@ struct TextNoteView: View {
                 .picksPhotos(from: $note.replacementSource) { await note.replacePhoto($0) } onError: { note.errorMessage = $0 }
             VStack(spacing: 0) {
                 topBar
+                AssistantNotice(AppState.shared.assistant, of: note.note.id).padding(.top, 8)
                 if let adding = note.adding {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)

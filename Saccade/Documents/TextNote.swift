@@ -225,6 +225,12 @@ final class TextNote {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    /// Takes on what something other than this screen has done to the document.
+    func take(_ document: BlockDocument) {
+        editor.merge(document)
+        touch(text: true)
+    }
+
     // MARK: Saving
 
     private func touch(text: Bool) {
