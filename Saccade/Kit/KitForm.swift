@@ -35,7 +35,7 @@ struct KitSection<Content: View>: View {
                 Group(subviews: content) { rows in
                     ForEach(rows) { row in
                         if row.id != rows.first?.id { Rectangle().fill(Theme.hairline).frame(height: 1).accessibilityHidden(true) }
-                        row.padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        row.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                     }
                 }
             }
@@ -69,14 +69,20 @@ struct KitRow: View {
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     private var face: some View {
-        HStack(spacing: 12) {
-            if let icon { KitIcon(icon).foregroundStyle(Theme.ink) }
-            VStack(alignment: .leading, spacing: 0) {
-                title.kitText(.body)
-                if let detail { Text(detail).kitText(.detail, color: Theme.inkThree) }
+        // The icon goes above very large words, which otherwise have no room for their longest one.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        return HStack(spacing: 12) {
+            layout {
+                if let icon { KitIcon(icon).foregroundStyle(Theme.ink) }
+                VStack(alignment: .leading, spacing: 0) {
+                    title.kitText(.body)
+                    if let detail { Text(detail).kitText(.detail, color: Theme.inkThree) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             if chevron { KitIcon("chevron.right", size: 17).foregroundStyle(Theme.inkThree) }
         }
         .multilineTextAlignment(.leading)

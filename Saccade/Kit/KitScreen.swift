@@ -25,7 +25,10 @@ struct KitHeader<Buttons: View>: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     words
-                    HStack(spacing: 8) { buttons }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { buttons }
+                        VStack(alignment: .leading, spacing: 8) { buttons }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

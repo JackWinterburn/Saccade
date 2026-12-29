@@ -25,6 +25,8 @@ struct KitGallery: View {
     @State private var newName = "Week 10"
     @State private var folder: String?
     @State private var menu = KitMenuModel()
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .footnote) private var swatch: CGFloat = 76
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -119,7 +121,7 @@ struct KitGallery: View {
     }
 
     private func swatches(_ colors: [(String, Color)]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), alignment: .top)], alignment: .leading, spacing: 12) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: swatch), alignment: .top)], alignment: .leading, spacing: 12) {
             ForEach(colors, id: \.0) { name, color in
                 VStack(alignment: .leading, spacing: 4) {
                     RoundedRectangle(cornerRadius: 10).fill(color).frame(height: 40).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.hairline))
@@ -148,7 +150,8 @@ struct KitGallery: View {
 
     private var surfaces: some View {
         KitSection("Shape") {
-            HStack(spacing: 24) {
+            // Stacked for large text, where three across would cut the words.
+            (textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 24)) : AnyLayout(HStackLayout(spacing: 24))) {
                 Text("Flat").kitText(.detail).frame(maxWidth: .infinity, minHeight: 80).kitCard()
                 Text("Paper").kitText(.detail).frame(maxWidth: .infinity, minHeight: 80).kitPaper()
                 Text("Floating").kitText(.detail).frame(maxWidth: .infinity, minHeight: 80).kitFloating()

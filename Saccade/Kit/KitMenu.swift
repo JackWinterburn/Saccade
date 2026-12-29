@@ -108,6 +108,10 @@ struct KitMenuPopover<Items: View>: ViewModifier {
 private struct KitMenuColumn<Items: View>: View {
     let menu: KitMenuModel
     let items: () -> Items
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// Wider for very large text, or words break in two beside their icon.
+    private var width: CGFloat { textSize.isAccessibilitySize ? 400 : 280 }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -118,7 +122,8 @@ private struct KitMenuColumn<Items: View>: View {
             }
             .onChange(of: menu.current) { _, row in if let row { scroll.scrollTo(row) } }
         }
-        .frame(width: 280)
+        // Less where the screen is narrower.
+        .frame(idealWidth: width, maxWidth: width)
         .background(KitKeys(keeper: menu.keys) { menu.press($0) }.accessibilityHidden(true))
         .environment(menu)
         .accessibilityElement(children: .contain)
@@ -178,9 +183,12 @@ private struct KitMenuRow<RowLabel: View>: View {
     @Environment(KitMenuModel.self) private var menu: KitMenuModel?
     @Environment(\.kitShortcut) private var shortcut
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var id = UUID()
     @State private var isHovered = false
     @State private var hasIcon = false
+    /// The icon and the gap after it.
+    @ScaledMetric(relativeTo: .body) private var icon: CGFloat = 19
 
     var body: some View {
         // Taken apart out here: inside the button below, a button style's `configuration.label` would mean that button's own.
@@ -195,12 +203,14 @@ private struct KitMenuRow<RowLabel: View>: View {
                         if part.id == parts.first?.id {
                             part
                         } else {
-                            part.font(.kit(.detail)).foregroundStyle(Theme.inkThree).padding(.leading, hasIcon ? 31 : 0)
+                            part.font(.kit(.detail)).foregroundStyle(Theme.inkThree).padding(.leading, hasIcon ? icon + 12 : 0)
                         }
                     }
+                    // Under the words when they're very large, so it doesn't squeeze them.
+                    if textSize.isAccessibilitySize { shortcutWords.padding(.leading, hasIcon ? icon + 12 : 0) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let shortcut { Text(shortcut).font(.kit(.detail)).foregroundStyle(Theme.inkThree) }
+                if !textSize.isAccessibilitySize { shortcutWords }
                 if isOn { KitIcon("checkmark") }
                 if opensPage { KitIcon("chevron.right") }
             }
@@ -218,6 +228,10 @@ private struct KitMenuRow<RowLabel: View>: View {
         }
         .onDisappear { menu?.rows[id] = nil }
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    @ViewBuilder private var shortcutWords: some View {
+        if let shortcut { Text(shortcut).font(.kit(.detail)).foregroundStyle(Theme.inkThree) }
     }
 }
 

@@ -10,8 +10,12 @@ struct KitNotice: View {
         (self.text, self.icon, self.undo) = (text, icon, undo)
     }
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
-        HStack(spacing: 12) {
+        // One under another for very large text, or the words are cut in two to fit side by side.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             KitIcon(icon)
             Text(text).kitText(.body).frame(maxWidth: .infinity, alignment: .leading)
             if let undo {

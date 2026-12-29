@@ -313,6 +313,7 @@ struct KitSegments<Value: Hashable>: View {
                         KitCheck(isOn: option == selection, isRadio: true)
                         Text(name(option)).kitText(.body).multilineTextAlignment(.leading)
                     }
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(.rect)
                 }
