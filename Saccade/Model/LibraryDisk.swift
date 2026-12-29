@@ -220,6 +220,14 @@ actor LibraryDisk {
         try write(data, to: photoURL(id, name))
     }
 
+    /// Copies a document's picture or drawing into another note, and gives the name it has there. Nil if there's no such file.
+    func copyFile(_ source: String, from id: UUID, to other: UUID) throws -> String? {
+        let url = blockURL(id, source), name = "\(UUID().uuidString).\(url.pathExtension)"
+        guard isThere(url) else { return nil }
+        try write(try Drawings.file(source).flatMap { ink($0, note: id) } ?? read(url), to: blockURL(other, name))
+        return name
+    }
+
     func importPDF(from source: URL, note id: UUID) throws {
         let data = try Self.read(source, presenter: presenter)
         try write(data, to: pdfURL(id))
