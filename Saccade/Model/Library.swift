@@ -99,7 +99,10 @@ final class Library {
         defaults.set(device, forKey: "deviceID")
         synced = SyncedBlocks(device: device)
         paper = defaults.data(forKey: "paperDefaults").flatMap { try? JSONDecoder().decode(PaperDefaults.self, from: $0) } ?? PaperDefaults()
-        pageStyle = PageStyle(defaults.data(forKey: "pageStyle").flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: $0) } ?? [:])
+        // Serif until something else has been chosen. Choosing the standard one saves that there's nothing set.
+        var style = PageStyle()
+        style.font = .serif
+        pageStyle = defaults.data(forKey: "pageStyle").flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: $0) }.map { PageStyle($0) } ?? style
         // Before there was a setting, it was whichever had been used last.
         paperTheme = defaults.string(forKey: "paperTheme").flatMap(NoteTheme.init) ?? (defaults.bool(forKey: "darkPaper") ? .dark : .light)
         let chosen = Self.resolveBookmark(in: defaults), disk = chosen.map { LibraryDisk(root: $0.folder) } ?? LibraryDisk(root: localRoot, isPrivate: true)

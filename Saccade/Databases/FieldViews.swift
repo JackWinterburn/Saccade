@@ -6,18 +6,11 @@ extension BlockColor {
     var tint: Color { Color(BlockTheme().color(self)) }
 }
 
+/// A choice as a tag. The dot has its colour and the words are ink.
 struct ChoiceChip: View {
     let choice: Choice
 
-    var body: some View {
-        Text(choice.name)
-            .font(.subheadline)
-            .lineLimit(1)
-            .foregroundStyle(choice.color == .gray ? Theme.ink : choice.color.tint)
-            .padding(.horizontal, 8)
-            .frame(height: 24)
-            .background(choice.color.tint.opacity(0.16), in: .capsule)
-    }
+    var body: some View { KitTag(choice.name, color: choice.color.tint).lineLimit(1) }
 }
 
 /// A field's value as it's read, and nothing if there isn't one.
@@ -32,11 +25,20 @@ struct FieldText: View {
             HStack(spacing: 4) { ForEach(item[field.id].choiceIDs.compactMap(field.choice(id:))) { ChoiceChip(choice: $0) } }
         case .date:
             let isLate = !place.isDone(item) && item[field.id]?.string.flatMap(DateStamp.init).map { $0.dateOnly.stored < DateStamp(Date.now).stored } == true
-            Text(place.text(item, field)).foregroundStyle(isLate ? Color.red : Theme.ink).lineLimit(1)
-                .accessibilityLabel(isLate ? "Late, \(place.text(item, field))" : place.text(item, field))
-        case .tick: if item[field.id]?.bool == true { Image(systemName: "checkmark.square.fill").foregroundStyle(Theme.accent).accessibilityLabel(field.name) }
-        case .link: Text(Self.short(place.text(item, field))).foregroundStyle(Theme.accent).lineLimit(1).truncationMode(.middle)
-        case .note: Text(place.text(item, field)).foregroundStyle(Theme.accent).lineLimit(1)
+            // Said by a sign as well as by VoiceOver, as red is kept for other things.
+            HStack(spacing: 4) {
+                if isLate { KitIcon("exclamationmark.triangle", size: 15) }
+                Text(place.text(item, field)).lineLimit(1)
+            }
+            .foregroundStyle(Theme.ink)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isLate ? "Late, \(place.text(item, field))" : place.text(item, field))
+        case .tick:
+            if item[field.id]?.bool == true {
+                HStack { KitIcon("checkmark.square.fill") }.accessibilityElement(children: .ignore).accessibilityLabel(field.name)
+            }
+        case .link: Text(Self.short(place.text(item, field))).underline().lineLimit(1).truncationMode(.middle)
+        case .note: Text(place.text(item, field)).underline().lineLimit(1)
         case .text, .number, nil: Text(place.text(item, field)).lineLimit(1)
         }
     }
@@ -59,7 +61,7 @@ struct FieldCell: View {
 
     var body: some View {
         content
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(.rect)
             .accessibilityElement(children: place.editing == cell ? .contain : .combine)
             .accessibilityLabel(field.name)
@@ -70,20 +72,20 @@ struct FieldCell: View {
         switch field.kind {
         case .tick:
             let isOn = item[field.id]?.bool == true
-            Button { place.set(isOn ? nil : .bool(true), field, of: item.id) } label: {
-                Image(systemName: isOn ? "checkmark.square.fill" : "square").font(.title3).foregroundStyle(isOn ? Theme.accent : Theme.quiet).fill()
-            }
-            .buttonStyle(.plain)
+            Button { place.set(isOn ? nil : .bool(true), field, of: item.id) } label: { KitCheck(isOn: isOn).fill() }
+                .buttonStyle(KitBareStyle(radius: 8))
+                .accessibilityLabel(field.name)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
         case .choice, .choices:
-            button { isPicking = true }.popover(isPresented: $isPicking) { ChoicePicker(place: place, item: item.id, field: field).presentationCompactAdaptation(.sheet) }
+            button { isPicking = true }.popover(isPresented: $isPicking) { ChoicePicker(place: place, item: item.id, field: field).presentationCompactAdaptation(.sheet).presentationBackground(Theme.card) }
         case .date:
-            button { isPicking = true }.popover(isPresented: $isPicking) { DayPicker(place: place, item: item.id, field: field).presentationCompactAdaptation(.sheet) }
+            button { isPicking = true }.popover(isPresented: $isPicking) { DayPicker(place: place, item: item.id, field: field).presentationCompactAdaptation(.sheet).presentationBackground(Theme.card) }
         case .note:
             button { place.sheet = .note(item: item.id, field: field.id) }
                 .contextMenu {
                     if let note = item[field.id]?.string.flatMap(UUID.init), place.title(note) != nil {
-                        Button("Open", systemImage: "arrow.up.right") { AppState.shared.actions.follow(NoteLink(note: note)) }
-                        Button("Take out", systemImage: "xmark") { place.set(nil, field, of: item.id) }
+                        Button("Open", kit: "arrow.up.right") { AppState.shared.actions.follow(NoteLink(note: note)) }
+                        Button("Take out", kit: "xmark") { place.set(nil, field, of: item.id) }
                     }
                 }
         case .text, .number, .link:
@@ -91,25 +93,25 @@ struct FieldCell: View {
                 HStack(spacing: 4) {
                     button { place.editing = cell }
                     if field.kind == .link, let url = item[field.id]?.string.flatMap(URL.init), ["http", "https"].contains(url.scheme?.lowercased()) {
-                        Link(destination: url) { Image(systemName: "arrow.up.right.square").frame(width: 28, height: 28).contentShape(.rect) }.accessibilityLabel("Open \(field.name)")
+                        Link(destination: url) { KitIcon("arrow.up.right.square").foregroundStyle(Theme.ink).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Open \(field.name)")
                     }
                 }
             }
-        case nil: FieldText(place: place, item: item, field: field).foregroundStyle(Theme.quiet)
+        case nil: FieldText(place: place, item: item, field: field).foregroundStyle(Theme.inkThree)
         }
     }
 
     private func button(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Group { if isBlank { Text(prompt).foregroundStyle(Theme.quiet) } else { FieldText(place: place, item: item, field: field) } }.fill()
+            Group { if isBlank { Text(prompt).foregroundStyle(Theme.inkThree) } else { FieldText(place: place, item: item, field: field) } }.fill()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KitBareStyle(radius: 8))
     }
 }
 
 private extension View {
     /// Takes taps anywhere in the cell, and not only on what's in it.
-    func fill() -> some View { frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(.rect) }
+    func fill() -> some View { frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect) }
 }
 
 /// Where words are typed. It's there only while they are.
@@ -169,6 +171,7 @@ struct ChoicePicker: View {
     let field: Field
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
+    @State private var isTyping = false
 
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -177,46 +180,70 @@ struct ChoicePicker: View {
         let field = place.database?[field.id] ?? field, chosen = place.item(item)?[field.id].choiceIDs ?? []
         let found = field.choices.filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
         VStack(spacing: 0) {
-            LineField(text: $query, prompt: field.choices.isEmpty ? "Name a choice" : "Find or add", corrects: false) { names in
-                for name in names {
-                    let known = field.choice(named: name) ?? field.choices.first { $0.name.localizedCaseInsensitiveContains(name) }
-                    if let known { toggle(known.id, field) } else { create(name, field) }
-                }
-            } onDone: { dismiss() }
-                .padding(.horizontal, 14)
-                .frame(height: 46)
-            Divider()
+            line(field)
+            Theme.hairline.frame(height: 1)
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(found) { choice in
-                        let isOn = chosen.contains(choice.id)
-                        Button { toggle(choice.id, field) } label: {
-                            HStack {
-                                ChoiceChip(choice: choice)
-                                Spacer()
-                                if isOn { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 40)
-                            .contentShape(.rect)
-                        }
-                        .accessibilityAddTraits(isOn ? .isSelected : [])
-                    }
-                    if !typed.isEmpty, field.choice(named: typed) == nil {
-                        Button { create(typed, field) } label: { Label("Add “\(typed)”", systemImage: "plus").pickerRow() }.foregroundStyle(Theme.accent)
-                    }
-                    if typed.isEmpty {
-                        if !chosen.isEmpty, field.kind == .choice { Button { place.set(nil, field, of: item); dismiss() } label: { Label("Clear", systemImage: "xmark").pickerRow() }.foregroundStyle(Theme.quiet) }
-                        Button { dismiss(); DispatchQueue.main.async { place.sheet = .field(field.id) } } label: { Label("Edit choices…", systemImage: "slider.horizontal.3").pickerRow() }.foregroundStyle(Theme.quiet)
-                    }
+                    ForEach(found) { choice in row(choice, field, isOn: chosen.contains(choice.id)) }
+                    others(field, hasChosen: !chosen.isEmpty)
                 }
-                .buttonStyle(.plain)
                 .padding(.vertical, 6)
             }
             .frame(maxHeight: 320)
         }
-        .frame(minWidth: 240)
+        .frame(minWidth: 260)
+        .background(Theme.card)
         .presentationDetents([.medium])
+    }
+
+    private func line(_ field: Field) -> some View {
+        LineField(text: $query, prompt: field.choices.isEmpty ? "Name a choice" : "Find or add", corrects: false) { names in
+            for name in names {
+                let known = field.choice(named: name) ?? field.choices.first { $0.name.localizedCaseInsensitiveContains(name) }
+                if let known { toggle(known.id, field) } else { create(name, field) }
+            }
+        } onDone: { dismiss() } onFocus: { isTyping = $0 }
+            .kitFieldLook(isFocused: isTyping)
+            .padding(12)
+    }
+
+    private func row(_ choice: Choice, _ field: Field, isOn: Bool) -> some View {
+        Button { toggle(choice.id, field) } label: {
+            HStack {
+                ChoiceChip(choice: choice)
+                Spacer()
+                if isOn { KitIcon("checkmark").foregroundStyle(Theme.ink) }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(KitBareStyle(radius: 10))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    @ViewBuilder private func others(_ field: Field, hasChosen: Bool) -> some View {
+        if !typed.isEmpty, field.choice(named: typed) == nil {
+            action("Add “\(typed)”", icon: "plus") { create(typed, field) }
+        }
+        if typed.isEmpty {
+            if hasChosen, field.kind == .choice { action("Clear", icon: "xmark") { place.set(nil, field, of: item); dismiss() } }
+            action("Edit choices…", icon: "slider.horizontal.3") { dismiss(); DispatchQueue.main.async { place.sheet = .field(field.id) } }
+        }
+    }
+
+    private func action(_ title: LocalizedStringKey, icon: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            HStack(spacing: 12) {
+                KitIcon(icon)
+                Text(title).multilineTextAlignment(.leading)
+            }
+            .kitText(.body)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 14)
+            .contentShape(.rect)
+        }
+        .buttonStyle(KitBareStyle(radius: 10))
     }
 
     private func toggle(_ choice: String, _ field: Field) {
@@ -242,10 +269,6 @@ struct ChoicePicker: View {
     }
 }
 
-private extension View {
-    func pickerRow() -> some View { frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 14).contentShape(.rect) }
-}
-
 struct DayPicker: View {
     let place: DatabasePlace
     let item: UUID
@@ -255,9 +278,19 @@ struct DayPicker: View {
     private var stamp: DateStamp? { place.item(item)?[field.id]?.string.flatMap(DateStamp.init) }
 
     var body: some View {
+        // As tall as what's in it, and scrolling only where the screen can't hold that.
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .background(Theme.card)
+        .presentationDetents([.large])
+    }
+
+    private var content: some View {
         let today = DateStamp(Date.now), hasTime = stamp?.minutes != nil
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
+        return VStack(spacing: 10) {
+            FlowRow(spacing: 8) {
                 quick("Today", today)
                 quick("Tomorrow", today.adding(days: 1))
                 quick("Next week", today.startOfWeek.adding(days: 7))
@@ -265,19 +298,19 @@ struct DayPicker: View {
             DatePicker(field.name, selection: Binding { (stamp ?? today).date() } set: { save(DateStamp($0, hasTime: hasTime)) }, displayedComponents: hasTime ? [.date, .hourAndMinute] : .date)
                 .datePickerStyle(.graphical)
                 .labelsHidden()
+                .tint(Theme.ink)
                 // Its own size, so it isn't squeezed as the popover opens.
                 .frame(width: 300)
-            HStack {
-                Toggle("Time", isOn: Binding { hasTime } set: { save(DateStamp((stamp ?? today).date(), hasTime: $0)) }).fixedSize().disabled(stamp == nil)
-                Spacer()
-                Button("Clear", role: .destructive) { place.set(nil, field, of: item); dismiss() }.disabled(stamp == nil)
-            }
-            .padding(.horizontal, 4)
+            Toggle("Time", isOn: Binding { hasTime } set: { save(DateStamp((stamp ?? today).date(), hasTime: $0)) })
+                .toggleStyle(.kit)
+                .disabled(stamp == nil)
+            Button("Clear") { place.set(nil, field, of: item); dismiss() }
+                .buttonStyle(.kit(.quiet))
+                .disabled(stamp == nil)
         }
-        .font(.subheadline)
+        .font(.kit(.body))
         .padding(14)
         .frame(width: 328)
-        .presentationDetents([.large])
     }
 
     private func save(_ new: DateStamp) { place.set(.string(new.stored), field, of: item) }
@@ -288,7 +321,6 @@ struct DayPicker: View {
             save(DateStamp(year: day.year, month: day.month, day: day.day, minutes: stamp?.minutes) ?? day)
             dismiss()
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
+        .buttonStyle(.kit())
     }
 }

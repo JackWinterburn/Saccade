@@ -7,7 +7,7 @@ struct ItemTable: View {
     let database: Database
     let items: [DatabaseItem]
 
-    private static let row: CGFloat = 40
+    private static let row: CGFloat = 54
     @State private var height: CGFloat = 0
 
     private var fields: [Field] { place.arrangement.fields(of: database) }
@@ -57,7 +57,7 @@ struct ItemTable: View {
                         ForEach(shown) { row($0, widths) }
                         // As wide as the screen, however wide the table is.
                         if items.isEmpty { NothingHere(place: place, database: database).frame(width: max(place.width - margin * 2, 0), alignment: .leading) }
-                    } header: { header(widths).background(Color(.systemBackground)) }
+                    } header: { header(widths).background(Theme.paper) }
                 }
                 .padding(.horizontal, margin)
                 // Anything smaller than the screen would be in the middle of it.
@@ -75,30 +75,34 @@ struct ItemTable: View {
 
     private func row(_ item: DatabaseItem, _ widths: [String: CGFloat]) -> some View {
         HStack(spacing: 0) {
-            ForEach(fields) { field in
-                HStack(spacing: 0) {
-                    FieldCell(place: place, item: item, field: field, prompt: field.isName ? "Untitled" : "")
-                        .fontWeight(field.isName ? .medium : nil)
-                    if field.isName {
-                        Button { place.sheet = .item(item.id) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.caption).foregroundStyle(Theme.quiet).frame(width: 30, height: 36).contentShape(.rect) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Open \(item.title)")
-                            .help("Open")
-                    }
-                }
-                .padding(.leading, field.isName ? 2 : 10)
-                .padding(.trailing, 4)
-                .frame(width: widths[field.id], height: Self.row, alignment: .leading)
-                .clipped()
-                .background { if place.editing == .init(item: item.id, field: field.id) { RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.accent, lineWidth: 1.5) } }
-                .overlay(alignment: .trailing) { Theme.hairline.opacity(0.5).frame(width: 0.5) }
-            }
-            Color.clear.frame(width: 44, height: Self.row)
+            ForEach(fields) { field in cell(item, field, widths[field.id]) }
+            Color.clear.frame(width: 44, height: 1)
         }
-        .overlay(alignment: .bottom) { Theme.hairline.opacity(0.6).frame(height: 0.5) }
+        .overlay(alignment: .bottom) { Theme.hairline.frame(height: 1) }
         .contentShape(.rect)
         .contextMenu { ItemMenu(place: place, item: item, database: database) }
         .dragsItem(item, in: place)
+    }
+
+    private func cell(_ item: DatabaseItem, _ field: Field, _ width: CGFloat?) -> some View {
+        HStack(spacing: 0) {
+            FieldCell(place: place, item: item, field: field, prompt: field.isName ? "Untitled" : "")
+                .font(.kit(.body, weight: field.isName ? .medium : nil))
+            if field.isName {
+                Button { place.sheet = .item(item.id) } label: {
+                    KitIcon("arrow.up.left.and.arrow.down.right", size: 15).foregroundStyle(Theme.inkThree).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .buttonStyle(KitBareStyle(radius: 10))
+                .accessibilityLabel("Open \(item.title)")
+                .help("Open")
+            }
+        }
+        .padding(.leading, field.isName ? 2 : 12)
+        .padding(.trailing, 4)
+        .frame(width: width, alignment: .leading)
+        .frame(minHeight: Self.row)
+        .clipped()
+        .overlay { if place.editing == .init(item: item.id, field: field.id) { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.ink, lineWidth: 2).allowsHitTesting(false) } }
     }
 
     // MARK: Headings
@@ -106,33 +110,42 @@ struct ItemTable: View {
     private func header(_ widths: [String: CGFloat]) -> some View {
         HStack(spacing: 0) {
             ForEach(fields) { field in
-                Menu { FieldMenu(place: place, field: field) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: field.kind?.symbol ?? "questionmark").font(.caption)
-                        Text(field.name).lineLimit(1)
-                        if let sort = place.arrangement.sort, sort.field == field.id { Image(systemName: sort.isDescending ? "arrow.down" : "arrow.up").font(.caption2.weight(.semibold)) }
-                        Spacer(minLength: 0)
-                    }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Theme.quiet)
-                    .padding(.leading, field.isName ? 2 : 10)
-                    .frame(width: widths[field.id], height: 34)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .overlay(alignment: .trailing) { handle(field, widths[field.id] ?? 0) }
+                heading(field, widths[field.id])
+                    .overlay(alignment: .trailing) { handle(field, widths[field.id] ?? 0) }
             }
-            Menu { AddFieldMenu(place: place) } label: { Image(systemName: "plus").foregroundStyle(Theme.quiet).frame(width: 44, height: 34).contentShape(.rect) }
-                .buttonStyle(.plain)
+            KitMenu { AddFieldMenu(place: place) } label: { KitIcon("plus").foregroundStyle(Theme.inkThree).frame(width: 44, height: 44).contentShape(.rect) }
+                .buttonStyle(KitBareStyle(radius: 10))
                 .accessibilityLabel("Add a field")
         }
-        .overlay(alignment: .bottom) { Theme.hairline.frame(height: 0.5) }
+        .overlay(alignment: .bottom) { Theme.hairline.frame(height: 1) }
+    }
+
+    private func heading(_ field: Field, _ width: CGFloat?) -> some View {
+        let sort = place.arrangement.sort.flatMap { $0.field == field.id ? $0 : nil }
+        let order: String = sort.map { $0.isDescending ? "Sorted backwards" : "Sorted forwards" } ?? ""
+        return KitMenu { FieldMenu(place: place, field: field) } label: {
+            HStack(spacing: 6) {
+                KitIcon(field.kind?.symbol ?? "questionmark", size: 15)
+                Text(field.name).lineLimit(1)
+                if let sort { KitIcon(sort.isDescending ? "arrow.down" : "arrow.up", size: 13) }
+                Spacer(minLength: 0)
+            }
+            .font(.kit(.description, weight: .medium))
+            .foregroundStyle(Theme.inkThree)
+            .padding(.leading, field.isName ? 2 : 12)
+            .frame(width: width)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(KitBareStyle(radius: 8))
+        .accessibilityValue(order)
     }
 
     /// Makes a column wider or narrower.
     private func handle(_ field: Field, _ width: CGFloat) -> some View {
-        Theme.hairline.opacity(0.5).frame(width: 0.5)
-            .frame(width: 14, height: 34, alignment: .trailing)
+        // No line, as a table has none down it. The pointer shows where to take hold.
+        Color.clear
+            .frame(width: 14, height: 44)
             .contentShape(.rect)
             .hoverEffect(.highlight)
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { drag in
@@ -158,19 +171,19 @@ struct FieldMenu: View {
     let field: Field
 
     var body: some View {
-        Button("Edit field…", systemImage: "slider.horizontal.3") { place.sheet = .field(field.id) }
+        Button("Edit field…", kit: "slider.horizontal.3") { place.sheet = .field(field.id) }
         Divider()
-        Button("Sort forwards", systemImage: "arrow.up") { place.arrangement.sort = .init(field: field.id) }
-        Button("Sort backwards", systemImage: "arrow.down") { place.arrangement.sort = .init(field: field.id, isDescending: true) }
-        if place.arrangement.sort != nil { Button("Don’t sort", systemImage: "arrow.up.arrow.down") { place.arrangement.sort = nil } }
+        Button("Sort forwards", kit: "arrow.up") { place.arrangement.sort = .init(field: field.id) }
+        Button("Sort backwards", kit: "arrow.down") { place.arrangement.sort = .init(field: field.id, isDescending: true) }
+        if place.arrangement.sort != nil { Button("Don’t sort", kit: "arrow.up.arrow.down") { place.arrangement.sort = nil } }
         if !field.isName, let database = place.database {
             let fields = place.arrangement.fields(of: database).filter { !$0.isName }, index = fields.firstIndex { $0.id == field.id } ?? 0
             Divider()
-            if index > 0 { Button("Move left", systemImage: "arrow.left") { place.change("Move Field") { $0.moveField(field.id, before: fields[index - 1].id) } } }
-            if index + 1 < fields.count { Button("Move right", systemImage: "arrow.right") { place.change("Move Field") { $0.moveField(field.id, before: index + 2 < fields.count ? fields[index + 2].id : nil) } } }
-            Button("Hide here", systemImage: "eye.slash") { place.arrangement.hidden.insert(field.id) }
+            if index > 0 { Button("Move left", kit: "arrow.left") { place.change("Move Field") { $0.moveField(field.id, before: fields[index - 1].id) } } }
+            if index + 1 < fields.count { Button("Move right", kit: "arrow.right") { place.change("Move Field") { $0.moveField(field.id, before: index + 2 < fields.count ? fields[index + 2].id : nil) } } }
+            Button("Hide here", kit: "eye.slash") { place.arrangement.hidden.insert(field.id) }
             Divider()
-            Button("Delete field", systemImage: "trash", role: .destructive) { place.change("Delete Field") { $0.deleteField(field.id) } }
+            Button("Delete field", kit: "trash", role: .destructive) { place.change("Delete Field") { $0.deleteField(field.id) } }
         }
     }
 }
@@ -181,7 +194,7 @@ struct AddFieldMenu: View {
     var body: some View {
         Section("Add a field") {
             ForEach(Field.Kind.allCases, id: \.self) { kind in
-                Button(kind.title, systemImage: kind.symbol) {
+                Button(kind.title, kit: kind.symbol) {
                     var id = ""
                     place.change("Add Field") { id = $0.addField(kind.title, kind) }
                     place.sheet = .field(id)
@@ -190,7 +203,7 @@ struct AddFieldMenu: View {
         }
         if let database = place.database, database.shown.contains(where: { place.arrangement.hidden.contains($0.id) }) {
             Section("Hidden here") {
-                ForEach(database.shown.filter { place.arrangement.hidden.contains($0.id) }) { field in Button(field.name, systemImage: "eye") { place.arrangement.hidden.remove(field.id) } }
+                ForEach(database.shown.filter { place.arrangement.hidden.contains($0.id) }) { field in Button(field.name, kit: "eye") { place.arrangement.hidden.remove(field.id) } }
             }
         }
     }

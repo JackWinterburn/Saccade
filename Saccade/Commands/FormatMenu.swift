@@ -46,7 +46,7 @@ enum FormatMenu {
         let menus = groups.map { group in
             UIMenu(options: .displayInline, children: group.map { entry -> UICommand in
                 defer { index += 1 }
-                let title = entry.title.inTitleCase, image = entry.command.image, action = #selector(AppDelegate.runFormat(_:))
+                let title = entry.title.inTitleCase, image = entry.command.icon(in: .app), action = #selector(AppDelegate.runFormat(_:))
                 guard let shortcut = entry.shortcut else { return UICommand(title: title, image: image, action: action, propertyList: index) }
                 let command = UIKeyCommand(title: title, image: image, action: action, input: shortcut.input, modifierFlags: shortcut.modifiers, propertyList: index)
                 command.wantsPriorityOverSystemBehavior = true

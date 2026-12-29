@@ -15,18 +15,18 @@ struct LibraryView: View {
     @State private var root = Place.all
     @State private var path: [UUID] = []
     @State private var hasAppeared = false
+    @State private var tabsHeight: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         NavigationSplitView(columnVisibility: columns, preferredCompactColumn: $browser.column) {
             Sidebar(library: library, browser: browser, actions: actions, open: open)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 >= 200 { browser.sidebarWidth = $0 } }
+                .modifier(TabBarRoom(height: tabRoom))
                 .background(BarStyle())
-                #if targetEnvironment(macCatalyst)
-                // A Mac draws no line there, and what's beside it can be the same colour.
-                .overlay(alignment: .trailing) { SidebarEdge() }
-                #endif
-                .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 360)
+                // Both sides are paper, so only this says where one ends.
+                .overlay(alignment: .trailing) { if sizeClass == .regular { SidebarEdge() } }
+                .navigationSplitViewColumnWidth(min: 240, ideal: 250, max: 360)
                 .environment(\.sidebarIsBeside, sizeClass == .regular)
                 .accessibilityHidden(isCovered && sizeClass != .regular)
         } detail: {
@@ -34,20 +34,35 @@ struct LibraryView: View {
                 Group {
                     if case .database(let id) = root { DatabaseScreen(id: id, library: library, browser: browser) } else { PlaceView(place: root, library: library, browser: browser, actions: actions) }
                 }
+                    .modifier(TabBarRoom(height: tabRoom))
                     .id(root)
                     .background(BarStyle(isHidden: isCovered))
                     .navigationDestination(for: UUID.self) { id in
                         PlaceView(place: .folder(id), library: library, browser: browser, actions: actions)
+                            .modifier(TabBarRoom(height: tabRoom))
                     }
             }
+            .environment(\.sidebarIsBeside, sizeClass == .regular)
             .environment(\.libraryIsCovered, isCovered)
             // Out of sight, so nothing in it is drawn or tabbed to.
             .opacity(isCovered ? 0 : 1)
             .disabled(isCovered)
             // More of the sidebar, for when its edge and the note's part for a moment as they move.
-            .background { if isCovered { Color(.secondarySystemBackground).ignoresSafeArea() } }
+            .background { if isCovered { Theme.paper.ignoresSafeArea() } }
         }
         .navigationSplitViewStyle(.balanced)
+        // Over the split view, so it's there for both of its screens on iPhone. A note is drawn over it.
+        .overlay(alignment: .bottom) {
+            if sizeClass == .compact {
+                LibraryTabs(browser: browser, actions: actions)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabsHeight = $0 }
+                    .opacity(isCovered ? 0 : 1)
+                    .disabled(isCovered)
+                    .accessibilityHidden(open != nil)
+                    // Stays at the foot, under the keyboard.
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+            }
+        }
         .sheet(item: $browser.sheet) { sheet in
             switch sheet {
             case .folder(let folder, let parent): FolderEditor(library: library, folder: folder, parent: parent)
@@ -55,13 +70,13 @@ struct LibraryView: View {
             case .moveFolder(let folder): MoveSheet(library: library, moving: .folder(folder))
             }
         }
-        .alert("Rename", isPresented: Binding { browser.renaming != nil } set: { if !$0 { browser.renaming = nil } }, presenting: browser.renaming) { note in
+        .kitDialog("Rename", isPresented: Binding { browser.renaming != nil } set: { if !$0 { browser.renaming = nil } }, presenting: browser.renaming) { note in
             TextField("Title", text: $newTitle)
             Button("Rename") { if let open = actions.app.open, open.note.id == note.id { open.rename(newTitle) } else { library.rename(note.id, to: newTitle) } }
             Button("Cancel", role: .cancel) {}
         }
         .onChange(of: browser.renaming) { _, note in if let note { newTitle = note.title } }
-        .alert("Delete “\(browser.deleting?.name ?? "")”?", isPresented: Binding { browser.deleting != nil } set: { if !$0 { browser.deleting = nil } }, presenting: browser.deleting) { folder in
+        .kitDialog("Delete “\(browser.deleting?.name ?? "")”?", isPresented: Binding { browser.deleting != nil } set: { if !$0 { browser.deleting = nil } }, presenting: browser.deleting) { folder in
             Button("Delete folder and notes", role: .destructive) { delete(folder, keepingNotes: false) }
             Button("Delete folder, keep notes") { delete(folder, keepingNotes: true) }
             Button("Cancel", role: .cancel) {}
@@ -77,6 +92,9 @@ struct LibraryView: View {
             if let last = path.last { browser.place = .folder(last) } else if case .folder = browser.place { browser.place = .all }
         }
     }
+
+    /// What the tab bar covers at the foot of each screen.
+    private var tabRoom: CGFloat { sizeClass == .compact ? tabsHeight : 0 }
 
     private var columns: Binding<NavigationSplitViewVisibility> {
         Binding { browser.showsSidebar ? .all : .detailOnly } set: { if sizeClass == .regular { actions.app.showSidebar($0 != .detailOnly) } }
@@ -117,9 +135,65 @@ extension EnvironmentValues {
     @Entry var libraryIsCovered = false
 }
 
+/// Keeps the foot of a screen clear of the tab bar.
+private struct TabBarRoom: ViewModifier {
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: height).accessibilityHidden(true) }
+    }
+}
+
+/// The ways around on iPhone, where the sidebar is a screen of its own.
+private struct LibraryTabs: View {
+    let browser: LibraryBrowser
+    let actions: LibraryActions
+
+    var body: some View {
+        let isBrowsing = browser.column == .sidebar
+        HStack(spacing: 0) {
+            tab("Notes", "doc.text", isOn: !isBrowsing) {
+                browser.place = .all
+                browser.column = .detail
+            }
+            tab("Browse", "folder", isOn: isBrowsing) { browser.column = .sidebar }
+            tab("Search", "magnifyingglass") {
+                browser.place = .all
+                browser.column = .detail
+                browser.request = .search
+            }
+            tab("Settings", "slider.horizontal.3") { AppState.shared.showSettings() }
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.card.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Theme.hairline.frame(height: 1).accessibilityHidden(true) }
+    }
+
+    private func tab(_ title: String, _ icon: String, isOn: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                KitIcon(icon, size: 23)
+                Text(title).font(.kit(.detail, weight: isOn ? .semibold : nil))
+            }
+            .foregroundStyle(isOn ? Theme.ink : Theme.inkThree)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .contentShape(.rect)
+        }
+        .buttonStyle(KitBareStyle(radius: 12))
+        // Bars stop growing before they run off the screen, and holding a button shows it large instead.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityShowsLargeContentViewer {
+            KitIcon(icon, size: 22)
+            Text(title)
+        }
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 /// What SwiftUI can't say about the navigation bar this is under.
 private struct BarStyle: UIViewControllerRepresentable {
-    /// Whether to hide the bar, and it and the screens below it from VoiceOver. Hiding a navigation stack in SwiftUI does neither.
+    /// Whether to hide it and the screens below it from VoiceOver. Hiding a navigation stack in SwiftUI doesn't.
     var isHidden = false
 
     final class Controller: UIViewController {
@@ -146,8 +220,6 @@ private struct BarStyle: UIViewControllerRepresentable {
         private func apply() {
             guard let navigationController else { return }
             navigationController.view.accessibilityElementsHidden = isHidden
-            // It's drawn over everything else on this side.
-            navigationController.navigationBar.alpha = isHidden ? 0 : 1
             #if targetEnvironment(macCatalyst)
             // Keeps the bar in the window. Otherwise it becomes the window's own toolbar, and everything below jumps whenever
             // one comes or goes.

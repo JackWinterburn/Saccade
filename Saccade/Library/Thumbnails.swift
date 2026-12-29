@@ -46,7 +46,7 @@ actor Thumbnails {
         let top = BlockDocument(Array(document.blocks.prefix(40)), settings: document.settings)
         return await MainActor.run {
             let page = CGSize(width: 480, height: 632), margin: CGFloat = 44
-            return BlockRenderer(top, width: page.width - margin * 2, embeds: [Drawings.kind: DrawingEmbed(drawings: nil), .database: PrintedDatabase(library: AppState.shared.library)]) { disk.blockURL(note.id, $0) }.picture(size: page, margin: margin, scale: 520 / page.width).cgImage
+            return BlockRenderer(top, width: page.width - margin * 2, theme: .printed, embeds: [Drawings.kind: DrawingEmbed(drawings: nil), .database: PrintedDatabase(library: AppState.shared.library)]) { disk.blockURL(note.id, $0) }.picture(size: page, margin: margin, scale: 520 / page.width).cgImage
         }
     }
 

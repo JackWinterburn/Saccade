@@ -116,7 +116,7 @@ final class PageView: UIView {
             if !mark.note.isEmpty, let last = mark.rects.last {
                 let tab = CAShapeLayer()
                 tab.path = CGPath(roundedRect: CGRect(x: last.maxX + 2, y: last.minY - 1, width: 7, height: 7), cornerWidth: 2, cornerHeight: 2, transform: nil)
-                tab.fillColor = Theme.uiAccent.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).cgColor
+                tab.fillColor = Theme.uiMark.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).cgColor
                 markLayer.addSublayer(tab)
             }
         }

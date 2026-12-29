@@ -17,7 +17,8 @@ struct DatabaseContents: View {
                 case .calendar: ItemCalendar(place: place, database: database, items: items)
                 }
             }
-            .font(.subheadline)
+            .font(.kit(.body))
+            .foregroundStyle(Theme.ink)
         }
     }
 }
@@ -31,7 +32,7 @@ struct DatabaseSheets: ViewModifier {
             switch sheet {
             case .item(let id): ItemSheet(place: place, id: id)
             case .fields: FieldsSheet(place: place)
-            case .field(let id): NavigationStack { FieldForm(place: place, id: id).toolbar { DoneButton() } }.presentationDetents([.medium, .large])
+            case .field(let id): FieldForm(place: place, id: id).presentationDetents([.medium, .large])
             case .note(let item, let id):
                 NotePicker(library: place.library, title: "Link to note") { _ in true } onPick: { note in
                     if let field = place.database?[id] { place.set(.string(note.id.uuidString), field, of: item) }
@@ -46,11 +47,6 @@ struct DatabaseSheets: ViewModifier {
     }
 }
 
-struct DoneButton: ToolbarContent {
-    @Environment(\.dismiss) private var dismiss
-    var body: some ToolbarContent { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-}
-
 // MARK: - Ways of showing it
 
 struct LayoutPicker: View {
@@ -58,50 +54,63 @@ struct LayoutPicker: View {
 
     var body: some View {
         let layout = place.arrangement.layout
-        // On its own screen there's always room for all four.
+        // Among a document's words on a phone there's only room for the icon.
         if place.isNarrow, place.isInline {
-            Menu { Picker("Show as", selection: selection) { ForEach(Arrangement.Layout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol) } } } label: {
-                Image(systemName: layout.symbol).frame(width: 36, height: 36).contentShape(.rect)
-            }
-            .accessibilityLabel("Show as")
-            .accessibilityValue(layout.title)
+            KitMenu { choices } label: { KitIconFace(icon: layout.symbol) }
+                .buttonStyle(KitBareStyle(radius: 12))
+                .accessibilityLabel("Show as")
+                .accessibilityValue(layout.title)
         } else {
-            HStack(spacing: 2) {
-                ForEach(Arrangement.Layout.allCases, id: \.self) { other in
-                    let isOn = other == layout
-                    Button { place.arrangement.layout = other } label: {
-                        Image(systemName: other.symbol)
-                            .foregroundStyle(isOn ? Theme.accent : Theme.quiet)
-                            .frame(width: 34, height: 28)
-                            .background(isOn ? Theme.accent.opacity(0.14) : .clear, in: .rect(cornerRadius: 7))
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(other.title)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
-                    .help(other.title)
+            KitMenu { choices } label: {
+                HStack(spacing: 8) {
+                    Text("View: \(layout.title)")
+                    KitIcon("chevron.down", size: 16)
                 }
             }
+            .buttonStyle(.kit())
+            .accessibilityLabel("Show as")
+            .accessibilityValue(layout.title)
         }
+    }
+
+    private var choices: some View {
+        KitMenuChoice("Show as", selection: selection, options: Arrangement.Layout.allCases, name: { $0.title }, icon: { $0.symbol })
     }
 
     private var selection: Binding<Arrangement.Layout> { Binding { place.arrangement.layout } set: { place.arrangement.layout = $0 } }
 }
 
-/// Opens the filters and the order.
+/// Opens the filters, the order or both, and says when they're on.
 struct FilterButton: View {
+    enum Part { case filters, order, both }
+
     let place: DatabasePlace
+    var part = Part.both
     @State private var isOpen = false
 
     var body: some View {
-        let isOn = place.database.map { !place.arrangement.activeFilters(in: $0).isEmpty || place.arrangement.sort != nil } ?? false
-        Button { isOpen = true } label: {
-            Image(systemName: isOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease").foregroundStyle(isOn ? Theme.accent : Theme.ink).frame(width: 36, height: 36).contentShape(.rect)
+        button.popover(isPresented: $isOpen) {
+            FilterForm(place: place, part: part)
+                .frame(minWidth: 360, idealHeight: 440)
+                .presentationDetents([.medium, .large])
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Filter and sort")
-        .help("Filter and sort")
-        .popover(isPresented: $isOpen) { FilterForm(place: place).frame(minWidth: 360, minHeight: 330).presentationDetents([.medium, .large]) }
+    }
+
+    private var count: Int { place.database.map { place.arrangement.activeFilters(in: $0).count } ?? 0 }
+    private var orderTitle: String {
+        guard let field = place.database?[place.arrangement.sort?.field] else { return "Sort" }
+        return "Sort: \(field.name)"
+    }
+
+    @ViewBuilder private var button: some View {
+        switch part {
+        case .filters:
+            Button(count == 0 ? "Filter" : "Filter: \(count)") { isOpen = true }.buttonStyle(.kit())
+        case .order:
+            Button(orderTitle) { isOpen = true }.buttonStyle(.kit())
+        case .both:
+            KitIconButton("Filter and sort", "line.3.horizontal.decrease", isOn: count > 0 || place.arrangement.sort != nil) { isOpen = true }
+        }
     }
 }
 
@@ -114,27 +123,37 @@ private struct FilterRow: View {
         let filters = place.arrangement.activeFilters(in: database)
         if !filters.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     ForEach(filters, id: \.self) { filter in
-                        Button { place.arrangement.filters.removeAll { $0 == filter } } label: {
-                            HStack(spacing: 5) {
-                                Text(filter.words(in: database)).lineLimit(1)
-                                Image(systemName: "xmark").font(.caption2.weight(.semibold))
-                            }
-                            .font(.footnote)
-                            .padding(.horizontal, 10)
-                            .frame(height: 26)
-                            .background(Theme.accent.opacity(0.12), in: .capsule)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.accent)
-                        .accessibilityHint("Removes the filter")
+                        Button { place.arrangement.filters.removeAll { $0 == filter } } label: { RemovableChip(title: filter.words(in: database)) }
+                            .buttonStyle(KitBareStyle(radius: 10))
+                            .accessibilityHint("Removes the filter")
                     }
                 }
             }
             .contentMargins(.horizontal, place.isInline ? 0 : 20, for: .scrollContent)
-            .frame(height: 34)
+            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Something that a press takes away: a filter, or what the add line has understood.
+private struct RemovableChip: View {
+    var icon: String?
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let icon { KitIcon(icon, size: 15) }
+            Text(title).kitText(.label)
+            KitIcon("xmark", size: 13).foregroundStyle(Theme.inkThree)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(minHeight: 32)
+        .background(Theme.well, in: .rect(cornerRadius: 10))
+        .frame(minHeight: 44)
+        .contentShape(.rect)
     }
 }
 
@@ -154,44 +173,71 @@ extension ItemFilter {
 /// The filters and the order, as a form.
 private struct FilterForm: View {
     @Bindable var place: DatabasePlace
+    let part: FilterButton.Part
+    @Environment(\.dismiss) private var dismiss
+
+    private var title: LocalizedStringKey {
+        switch part {
+        case .filters: "Filter"
+        case .order: "Sort"
+        case .both: "Filter and sort"
+        }
+    }
 
     var body: some View {
-        let database = place.database, fields = database?.shown ?? []
-        Form {
-            Section("Only show items where") {
-                ForEach(Array(place.arrangement.filters.enumerated()), id: \.offset) { index, filter in
-                    if let database, let field = database[filter.field] { row(index, filter, field) }
-                }
-                Menu {
-                    ForEach(fields) { field in
-                        Button(field.name, systemImage: field.kind?.symbol ?? "questionmark") { place.arrangement.filters.append(ItemFilter(field.id, ItemFilter.tests(for: field.kind)[0])) }
-                    }
-                } label: { Label("Add a filter", systemImage: "plus") }
-            }
-            Section("Order") {
-                Picker("Sort by", selection: Binding { database?[place.arrangement.sort?.field]?.id } set: { place.arrangement.sort = $0.map { .init(field: $0, isDescending: place.arrangement.sort?.isDescending ?? false) } }) {
-                    Text("As arranged").tag(String?.none)
-                    ForEach(fields) { Text($0.name).tag(Optional($0.id)) }
-                }
-                if place.arrangement.sort != nil {
-                    Toggle("Reversed", isOn: Binding { place.arrangement.sort?.isDescending ?? false } set: { place.arrangement.sort?.isDescending = $0 })
-                }
+        KitSheet(title, done: ("Done", true, { dismiss() })) {
+            KitForm {
+                if part != .order { filters }
+                if part != .filters { order }
             }
         }
-        .formStyle(.grouped)
+    }
+
+    private var filters: some View {
+        let database = place.database, fields = database?.shown ?? []
+        return KitSection("Only show items where") {
+            ForEach(Array(place.arrangement.filters.enumerated()), id: \.offset) { index, filter in
+                if let database, let field = database[filter.field] { row(index, filter, field) }
+            }
+            KitMenu {
+                ForEach(fields) { field in
+                    Button(field.name, kit: field.kind?.symbol ?? "questionmark") { place.arrangement.filters.append(ItemFilter(field.id, ItemFilter.tests(for: field.kind)[0])) }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    KitIcon("plus")
+                    Text("Add a filter")
+                }
+                .kitText(.body)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(KitBareStyle(radius: 10))
+        }
+    }
+
+    private var order: some View {
+        let fields = place.database?.shown ?? []
+        let options: [String?] = [nil] + fields.map { Optional($0.id) }
+        let sorted = Binding<String?> { place.database?[place.arrangement.sort?.field]?.id } set: { new in
+            place.arrangement.sort = new.map { .init(field: $0, isDescending: place.arrangement.sort?.isDescending ?? false) }
+        }
+        return KitSection("Order") {
+            KitChoice("Sort by", selection: sorted, options: options, name: { id in fields.first { $0.id == id }?.name ?? "As arranged" })
+            if place.arrangement.sort != nil {
+                Toggle("Reversed", isOn: Binding { place.arrangement.sort?.isDescending ?? false } set: { place.arrangement.sort?.isDescending = $0 }).toggleStyle(.kit)
+            }
+        }
     }
 
     private func row(_ index: Int, _ filter: ItemFilter, _ field: Field) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(field.name)
-                Picker("Test", selection: binding(index, filter).test) { ForEach(ItemFilter.tests(for: field.kind), id: \.self) { Text($0.title) } }.labelsHidden()
+            HStack(spacing: 8) {
+                Text(field.name).kitText(.section)
                 Spacer(minLength: 0)
-                Button("Remove filter", systemImage: "minus.circle.fill") { if place.arrangement.filters.indices.contains(index) { place.arrangement.filters.remove(at: index) } }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.quiet)
+                KitIconButton("Remove filter", "minus.circle") { if place.arrangement.filters.indices.contains(index) { place.arrangement.filters.remove(at: index) } }
             }
+            KitChoice("Test", selection: binding(index, filter).test, options: ItemFilter.tests(for: field.kind), name: { $0.title })
             if filter.test.takesValue { value(binding(index, filter), field) }
         }
     }
@@ -199,21 +245,34 @@ private struct FilterForm: View {
     @ViewBuilder private func value(_ filter: Binding<ItemFilter>, _ field: Field) -> some View {
         switch field.kind {
         case .choice, .choices:
-            let ids = filter.wrappedValue.value?.array?.compactMap(\.string) ?? []
-            FlowRow(spacing: 6) {
-                ForEach(field.choices) { choice in
-                    let isOn = ids.contains(choice.id)
-                    Button { filter.wrappedValue.value = .array((isOn ? ids.filter { $0 != choice.id } : ids + [choice.id]).map(JSONValue.string)) } label: {
-                        ChoiceChip(choice: choice).opacity(isOn ? 1 : 0.55).overlay { if isOn { Capsule().strokeBorder(choice.color.tint, lineWidth: 1.5) } }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
-                }
-            }
+            chips(filter, field)
         case .number:
-            TextField("Number", text: Binding { filter.wrappedValue.value?.number?.formatted(.number.grouping(.never)) ?? "" } set: { filter.wrappedValue.value = field.value(from: $0) }).keyboardType(.numbersAndPunctuation)
+            TextField("Number", text: Binding { filter.wrappedValue.value?.number?.formatted(.number.grouping(.never)) ?? "" } set: { filter.wrappedValue.value = field.value(from: $0) })
+                .keyboardType(.numbersAndPunctuation)
+                .kitFieldLook()
         default:
-            TextField("Words", text: Binding { filter.wrappedValue.value?.string ?? "" } set: { filter.wrappedValue.value = $0.isEmpty ? nil : .string($0) }).autocorrectionDisabled()
+            TextField("Words", text: Binding { filter.wrappedValue.value?.string ?? "" } set: { filter.wrappedValue.value = $0.isEmpty ? nil : .string($0) })
+                .autocorrectionDisabled()
+                .kitFieldLook()
+        }
+    }
+
+    private func chips(_ filter: Binding<ItemFilter>, _ field: Field) -> some View {
+        let ids = filter.wrappedValue.value?.array?.compactMap(\.string) ?? []
+        return FlowRow(spacing: 12) {
+            ForEach(field.choices) { choice in
+                let isOn = ids.contains(choice.id)
+                Button { filter.wrappedValue.value = .array((isOn ? ids.filter { $0 != choice.id } : ids + [choice.id]).map(JSONValue.string)) } label: {
+                    HStack(spacing: 6) {
+                        KitCheck(isOn: isOn)
+                        ChoiceChip(choice: choice)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(KitBareStyle(radius: 10))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
         }
     }
 
@@ -268,47 +327,59 @@ struct AddLine: View {
     var onEnd: () -> Void = {}
     @State private var line = ""
     @State private var ignored: Set<String> = []
+    @State private var isFocused = false
 
     var body: some View {
         let said = QuickAdd(line, for: database, ignoring: ignored)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: "plus").foregroundStyle(Theme.accent).accessibilityHidden(true)
-                LineField(text: $line, prompt: prompt, label: "Add an item", focusesAtOnce: focusesAtOnce) { lines in
-                    add(lines.map { QuickAdd($0, for: database, ignoring: ignored) })
-                } onEnd: { onEnd() }
-                if !line.isEmpty { Button("Add") { add([said]) }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.accent).transition(.opacity) }
+                HStack(spacing: 8) {
+                    KitIcon("plus").foregroundStyle(Theme.inkThree)
+                    LineField(text: $line, prompt: prompt, label: "Add an item", focusesAtOnce: focusesAtOnce) { lines in
+                        add(lines.map { QuickAdd($0, for: database, ignoring: ignored) })
+                    } onEnd: { onEnd() } onFocus: { isFocused = $0 }
+                }
+                .kitFieldLook(isFocused: isFocused)
+                if !line.isEmpty { Button("Add") { add([said]) }.buttonStyle(.kit(.quiet)).transition(.opacity) }
             }
-            .frame(minHeight: 40)
             if !said.parts.isEmpty {
-                FlowRow(spacing: 6) {
+                FlowRow(spacing: 8) {
                     ForEach(said.parts) { part in
-                        Button { ignored.insert(part.words) } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: database[part.field]?.kind?.symbol ?? "tag")
-                                Text(part.title)
-                                Image(systemName: "xmark").font(.caption2.weight(.semibold)).foregroundStyle(Theme.quiet)
-                            }
-                            .font(.footnote)
-                            .padding(.horizontal, 9)
-                            .frame(height: 26)
-                            .background(Color(.tertiarySystemFill), in: .capsule)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(database[part.field]?.name ?? ""), \(part.title)")
-                        .accessibilityHint("Keeps it in the name instead")
+                        Button { ignored.insert(part.words) } label: { RemovableChip(icon: database[part.field]?.kind?.symbol ?? "tag", title: part.title) }
+                            .buttonStyle(KitBareStyle(radius: 10))
+                            .accessibilityLabel("\(database[part.field]?.name ?? ""), \(part.title)")
+                            .accessibilityHint("Keeps it in the name instead")
                     }
                 }
-                .padding(.leading, 24)
-                .padding(.bottom, 8)
             }
         }
+        .padding(.vertical, 4)
         .onChange(of: said.parts.count) { place.resized() }
     }
 
     private func add(_ said: [QuickAdd]) {
         place.add(said.filter { !$0.name.isEmpty || !$0.parts.isEmpty }, with: extra)
         (line, ignored) = ("", [])
+    }
+}
+
+/// The add line on its own, over a button or a day.
+struct AddPopover: View {
+    let place: DatabasePlace
+    let database: Database
+    var title: String?
+    var extra: [String: JSONValue] = [:]
+    let onEnd: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let title { Text(title).kitText(.label, color: Theme.inkThree) }
+            AddLine(place: place, database: database, prompt: "New item", extra: extra, focusesAtOnce: true, onEnd: onEnd)
+        }
+        .padding(14)
+        .frame(width: 320)
+        .presentationCompactAdaptation(.popover)
+        .presentationBackground(Theme.card)
     }
 }
 
@@ -330,8 +401,8 @@ struct AddBar: ViewModifier {
                     AddLine(place: place, database: database)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 4)
-                        .background(.bar)
-                        .overlay(alignment: .top) { Theme.hairline.opacity(0.6).frame(height: 0.5) }
+                        .background(Theme.paper)
+                        .overlay(alignment: .top) { Theme.hairline.frame(height: 1) }
                 }
         }
     }
@@ -342,21 +413,38 @@ struct ItemMenu: View {
     let place: DatabasePlace
     let item: DatabaseItem
     let database: Database
+    /// What moving it to another column is called, if not the field's name.
+    var moveTitle: String?
+    /// In one of the kit's menus, and not the one that holding opens.
+    var isKit = false
 
     var body: some View {
-        Button("Open", systemImage: "rectangle.expand.vertical") { place.sheet = .item(item.id) }
-        Button("Open as a page", systemImage: "doc.text") { place.openPage(item.id) }
-        if let field = place.arrangement.columnField(in: database) {
-            Menu(field.name, systemImage: Field.Kind.choice.symbol) {
-                Picker(field.name, selection: Binding { field.choice(id: item[field.id]?.string)?.id } set: { place.set($0.map(JSONValue.string), field, of: item.id) }) {
+        Button("Open", kit: "rectangle.expand.vertical") { place.sheet = .item(item.id) }
+        Button("Open as a page", kit: "doc.text") { place.openPage(item.id) }
+        if let field = place.arrangement.columnField(in: database) { move(field) }
+        Button("Duplicate", kit: "plus.square.on.square") { place.duplicate(item) }
+        Divider()
+        Button("Delete", kit: "trash", role: .destructive) { place.delete([item.id]) }
+    }
+
+    @ViewBuilder private func move(_ field: Field) -> some View {
+        let title = moveTitle ?? field.name
+        let chosen = Binding<String?> { field.choice(id: item[field.id]?.string)?.id } set: { place.set($0.map(JSONValue.string), field, of: item.id) }
+        if isKit {
+            let options: [String?] = field.choices.map { Optional($0.id) } + [nil]
+            KitSubmenu("\(title)", icon: Field.Kind.choice.symbol) {
+                ForEach(options, id: \.self) { option in
+                    Toggle(isOn: Binding { chosen.wrappedValue == option } set: { _ in chosen.wrappedValue = option }) { Text(field.choice(id: option)?.name ?? "None") }
+                }
+            }
+        } else {
+            Menu {
+                Picker(title, selection: chosen) {
                     ForEach(field.choices) { Text($0.name).tag(Optional($0.id)) }
                     Text("None").tag(String?.none)
                 }
-            }
+            } label: { Label(title, kit: Field.Kind.choice.symbol) }
         }
-        Button("Duplicate", systemImage: "plus.square.on.square") { place.duplicate(item) }
-        Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) { place.delete([item.id]) }
     }
 }
 
@@ -372,13 +460,11 @@ struct ShowAll: View {
 
     var body: some View {
         if place.isInline, count > DatabasePlace.few {
-            HStack(spacing: 16) {
+            FlowRow(spacing: 8) {
                 Button(place.showsAll ? "Show fewer" : "Show \(count <= DatabasePlace.many ? "all \(count)" : "more")") { place.showsAll.toggle() }
                 if count > DatabasePlace.many, place.showsAll { Button("Open all \(count)") { AppState.shared.actions.go(to: .database(place.id)) } }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.accent)
-            .frame(height: 38)
+            .buttonStyle(.kit(.quiet))
         }
     }
 }
@@ -389,7 +475,7 @@ struct NothingHere: View {
 
     var body: some View {
         let isFiltered = !place.arrangement.activeFilters(in: database).isEmpty && place.databases.items(in: place.id).values.contains { !$0.isDeleted }
-        Text(isFiltered ? "Nothing matches the filter" : "Nothing here yet").foregroundStyle(Theme.quiet).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        Text(isFiltered ? "Nothing matches the filter" : "Nothing here yet").kitText(.body, color: Theme.inkThree).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
 
@@ -409,7 +495,7 @@ extension View {
 
 private struct DragPreview: View {
     let item: DatabaseItem
-    var body: some View { Text(item.title).font(.subheadline.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 8).background(Theme.surface, in: .rect(cornerRadius: 8)) }
+    var body: some View { Text(item.title).kitText(.button).padding(.horizontal, 12).padding(.vertical, 8).kitCard(radius: 10) }
 }
 
 /// Takes items dropped on it, and says where they'd go.
@@ -422,7 +508,15 @@ struct ItemDrop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
-                if isOver { if fills { RoundedRectangle(cornerRadius: 10).fill(Theme.accent.opacity(0.12)).allowsHitTesting(false) } else { Theme.accent.frame(height: 2).allowsHitTesting(false) } }
+                if isOver {
+                    if fills {
+                        Theme.ink.opacity(0.08).clipShape(.rect(cornerRadius: 10))
+                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.ink, lineWidth: 2) }
+                            .allowsHitTesting(false)
+                    } else {
+                        Theme.ink.frame(height: 2).allowsHitTesting(false)
+                    }
+                }
             }
             .dropDestination(for: DraggedItem.self) { items, _ in
                 let ours = items.filter { $0.database == place.id }

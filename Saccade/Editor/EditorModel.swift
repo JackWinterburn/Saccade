@@ -39,6 +39,8 @@ final class EditorModel {
     private(set) var isExporting = false
     /// Says what a finger gesture just did, because there's no button press to show it.
     private(set) var notice: Notice?
+    /// A stroke is being drawn, or has only just ended, so the tool bar stays out of the way.
+    private(set) var barsAreFaded = false
 
     /// How the reading button reads. None means reading normally, which is where everyone starts.
     private(set) var readingMode: ReadingMode?
@@ -56,7 +58,7 @@ final class EditorModel {
     enum Panel { case pages, paper }
 
     struct Notice: Equatable {
-        var text: LocalizedStringKey
+        var text: String
         var symbol: String
         let id = UUID()
     }
@@ -76,6 +78,7 @@ final class EditorModel {
     @ObservationIgnored private var markerRect: CGRect?
     @ObservationIgnored private var paperWasDark: Bool?
     @ObservationIgnored private var rememberedPage: UUID?
+    @ObservationIgnored private var unfading: Task<Void, Never>?
 
     static var isMac: Bool { ProcessInfo.processInfo.isMacCatalystApp }
 
@@ -407,12 +410,31 @@ final class EditorModel {
         activeMark = nil
     }
 
+    // MARK: Drawing
+
+    func strokeBegan() {
+        unfading?.cancel()
+        unfading = nil
+        barsAreFaded = true
+    }
+
+    /// The bars come back a moment later, so they don't flicker between letters. Safe to call more than once.
+    func strokeEnded() {
+        guard barsAreFaded, unfading == nil else { return }
+        unfading = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            barsAreFaded = false
+            unfading = nil
+        }
+    }
+
     // MARK: Undo
 
     func undo(showing: Bool = false) { replay(showing, "Undo", "arrow.uturn.backward", \.canUndo, doc.undoManager.undo) }
     func redo(showing: Bool = false) { replay(showing, "Redo", "arrow.uturn.forward", \.canRedo, doc.undoManager.redo) }
 
-    private func replay(_ showing: Bool, _ name: LocalizedStringKey, _ symbol: String, _ check: KeyPath<UndoManager, Bool>, _ action: () -> Void) {
+    private func replay(_ showing: Bool, _ name: String, _ symbol: String, _ check: KeyPath<UndoManager, Bool>, _ action: () -> Void) {
         canvas?.finishInk()
         // Puts down a photo or text box first, so its frame can't be left behind by the change.
         canvas?.endEditing()

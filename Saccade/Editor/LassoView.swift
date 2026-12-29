@@ -23,12 +23,12 @@ final class LassoView: UIView {
         layer.zPosition = 35
         for line in [loop, outline] {
             line.fillColor = nil
-            line.strokeColor = Theme.uiAccent.cgColor
+            line.strokeColor = Theme.uiMark.cgColor
             line.lineJoin = .round
             line.lineCap = .round
             layer.addSublayer(line)
         }
-        loop.fillColor = Theme.uiAccent.withAlphaComponent(0.06).cgColor
+        loop.fillColor = Theme.uiMark.withAlphaComponent(0.06).cgColor
         lifted.layer.zPosition = -1
         // It has see-through parts, and the page beneath has to be drawn through them.
         lifted.isOpaque = false
@@ -148,12 +148,12 @@ final class TurnHandle: UIView {
         backgroundColor = .white
         layer.cornerRadius = 15
         layer.borderWidth = 1.5
-        layer.borderColor = Theme.uiAccent.cgColor
+        layer.borderColor = Theme.uiMark.cgColor
         layer.shadowOpacity = 0.2
         layer.shadowRadius = 3
         layer.shadowOffset = CGSize(width: 0, height: 1)
-        let arrow = UIImageView(image: UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
-        arrow.tintColor = Theme.uiAccent
+        let arrow = UIImageView(image: UIImage.kit("arrow.clockwise", size: 16))
+        arrow.tintColor = Theme.uiMark
         arrow.center = CGPoint(x: 15, y: 15)
         addSubview(arrow)
         isAccessibilityElement = true

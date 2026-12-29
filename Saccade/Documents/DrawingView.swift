@@ -60,7 +60,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         underlay.layer.anchorPoint = .zero
         underlay.isUserInteractionEnabled = false
         addSubview(underlay)
-        layer.cornerRadius = 8
+        layer.cornerRadius = 12
         layer.borderWidth = 1
         canvas.delegate = self
         canvas.backgroundColor = .clear
@@ -79,8 +79,8 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         }
         addSubview(canvas)
         message.text = "Waiting for this drawing"
-        message.font = .preferredFont(forTextStyle: .footnote)
-        message.textColor = .secondaryLabel
+        message.font = .kit(.detail)
+        message.textColor = Theme.uiInkTwo
         message.textAlignment = .center
         addSubview(message)
         canvas.addSubview(laser)
@@ -89,7 +89,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         grip.isAccessibilityElement = true
         grip.accessibilityLabel = "Resize drawing"
         let bar = UIView(frame: CGRect(x: 32, y: 10, width: 36, height: 5))
-        bar.backgroundColor = .tertiaryLabel
+        bar.backgroundColor = Theme.uiEdge
         bar.layer.cornerRadius = 2.5
         grip.addSubview(bar)
         grip.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(resized)))
@@ -299,7 +299,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
     }
 
     func activeChanged() {
-        let line = isActive ? Theme.uiAccent : UIColor.separator
+        let line = isActive ? Theme.uiMark : Theme.uiHairline
         layer.borderColor = line.resolvedColor(with: traitCollection).cgColor
         grip.isHidden = !isActive
         if !isActive {

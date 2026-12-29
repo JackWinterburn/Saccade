@@ -88,17 +88,17 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
         canvas.insertSubview(underlay, at: 0)
         topFill.isHidden = isBoard
         underlay.addSubview(topFill)
-        selectionLayer.fillColor = Theme.uiAccent.withAlphaComponent(0.28).cgColor
+        selectionLayer.fillColor = Theme.uiMark.withAlphaComponent(0.28).cgColor
         selectionLayer.zPosition = 10
         selectionLayer.actions = ["path": NSNull()]
         underlay.layer.addSublayer(selectionLayer)
 
-        marker.backgroundColor = Theme.uiFixation.withAlphaComponent(0.16)
+        marker.backgroundColor = Theme.uiRed.withAlphaComponent(0.16)
         marker.layer.cornerRadius = 2
         marker.layer.zPosition = 11
         marker.isHidden = true
         let rule = UIView()
-        rule.backgroundColor = Theme.uiFixation
+        rule.backgroundColor = Theme.uiRed
         rule.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
         rule.frame = CGRect(x: 0, y: -1.6, width: 0, height: 1.6)
         marker.addSubview(rule)
@@ -653,6 +653,7 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         usingTool = true
+        model.strokeBegan()
         inkBeforeErasing = tools.eraserIsBorrowed ? Self.signature(canvas.drawing.strokes) : nil
     }
 
@@ -667,6 +668,7 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         usingTool = false
+        model.strokeEnded()
         inkChanged()
         returnEraserIfDone()
         if inkReloadPending { inkReplaced() }
@@ -796,6 +798,8 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
     private func touchMoved(_ touch: UITouch?, trail: [UITouch]) {
         // A finger that only scrolls draws nothing.
         let touch = touch.flatMap { $0.type != .direct || tools.fingerDraws ? $0 : nil }
+        // PencilKit doesn't promise to say that a stroke it gave up on has ended, so the lift says so too.
+        if touch == nil { model.strokeEnded() }
         let points = trail.map { $0.preciseLocation(in: canvas) / canvas.zoomScale }
         placeEraser(at: touch?.preciseLocation(in: view))
         if let touch, tools.tool == .eraser, !tools.erasesWholeStrokes {

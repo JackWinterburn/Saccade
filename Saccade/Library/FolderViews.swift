@@ -12,7 +12,14 @@ private struct LibraryDrop: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background { if targeted { RoundedRectangle(cornerRadius: 10).fill(Theme.accent.opacity(0.2)) } }
+            // Over the top, as what takes a drop has a fill of its own.
+            .overlay {
+                if targeted {
+                    RoundedRectangle(cornerRadius: 12).fill(Theme.selected.opacity(0.5))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.ink, lineWidth: 2))
+                        .allowsHitTesting(false)
+                }
+            }
             .dropDestination(for: LibraryItem.self) { items, _ in library.drop(items, into: folder) } isTargeted: { targeted = $0 }
     }
 }
@@ -24,17 +31,21 @@ struct FolderMenu: View {
     let browser: LibraryBrowser
 
     var body: some View {
-        Button("Name and colour", systemImage: "pencil") { browser.sheet = .folder(folder, parent: folder.parent) }
-        Button("New folder inside", systemImage: "folder.badge.plus") { browser.sheet = .folder(nil, parent: folder.id) }
-        Button("Move to…", systemImage: "folder") { browser.sheet = .moveFolder(folder) }
+        Button("Name and colour", kit: "pencil") { browser.sheet = .folder(folder, parent: folder.parent) }
+        Button("New folder inside", kit: "folder.badge.plus") { browser.sheet = .folder(nil, parent: folder.id) }
+        Button("Move to…", kit: "folder") { browser.sheet = .moveFolder(folder) }
         Divider()
-        Button("Delete folder", systemImage: "trash", role: .destructive) { browser.delete(folder, from: library) }
+        Button("Delete folder", kit: "trash", role: .destructive) { browser.delete(folder, from: library) }
     }
 }
 
 struct FolderTile: View {
     let folder: Folder
     let library: Library
+    /// With the … button over it, the count makes way.
+    var hidesCount = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var detail: String {
         let notes = library.notes(in: .folder(folder.id)).count, folders = library.tree.children(of: folder.id).count
@@ -44,19 +55,28 @@ struct FolderTile: View {
     }
 
     var body: some View {
+        // Where it's narrow the count goes under the name.
+        let isStacked = sizeClass == .compact || textSize.isAccessibilitySize
         HStack(spacing: 12) {
-            Image(systemName: "folder.fill").font(.title2).foregroundStyle(folder.color.color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(folder.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(detail).font(.caption).foregroundStyle(Theme.quiet).lineLimit(1).minimumScaleFactor(0.75)
+            KitIcon("folder.fill", size: 22).foregroundStyle(folder.color.color)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(folder.name).kitText(.body).multilineTextAlignment(.leading).lineLimit(2)
+                if isStacked { count }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !isStacked { count.opacity(hidesCount ? 0 : 1) }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 60)
-        .background(Theme.surface, in: .rect(cornerRadius: 12))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .kitCard(radius: 12)
         .contentShape(.rect(cornerRadius: 12))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(folder.name), \(detail)")
+    }
+
+    private var count: some View {
+        Text("\(library.notes(in: .folder(folder.id)).count)").kitText(.description, color: Theme.inkThree).monospacedDigit()
     }
 }
 
@@ -83,46 +103,29 @@ struct FolderEditor: View {
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var footer: LocalizedStringKey? {
+        guard folder == nil, let parent = library.tree[parent] else { return nil }
+        return "Inside “\(parent.name)”."
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 14) {
-                        Image(systemName: "folder.fill").font(.largeTitle).foregroundStyle(color.color).accessibilityHidden(true)
-                        TextField("Folder name", text: $name)
-                            .font(.title3)
+        KitSheet(folder == nil ? "New folder" : "Edit folder", cancel: { dismiss() },
+                 done: (title: folder == nil ? "Create" : "Save", isEnabled: !trimmed.isEmpty, action: { save() })) {
+            KitForm {
+                KitSection(footer: footer) {
+                    HStack(alignment: .bottom, spacing: 14) {
+                        KitIcon("folder.fill", size: 32).foregroundStyle(color.color).padding(.bottom, 6)
+                        KitField("Folder name", text: $name)
                             .focused($focused)
                             .submitLabel(.done)
-                            .onSubmit(save)
+                            .onSubmit { save() }
                     }
-                    .padding(.vertical, 6)
-                } footer: {
-                    if folder == nil, let parent = library.tree[parent] { Text("Inside “\(parent.name)”.") }
                 }
-                Section("Colour") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 6) {
-                        ForEach(FolderColor.allCases, id: \.self) { option in
-                            Button { color = option } label: {
-                                Circle().fill(option.color)
-                                    .frame(width: 30, height: 30)
-                                    .padding(4)
-                                    .overlay(Circle().strokeBorder(option == color ? Theme.ink : .clear, lineWidth: 2))
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(.circle)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(option.rawValue.capitalized)
-                            .accessibilityAddTraits(option == color ? .isSelected : [])
-                        }
-                    }
-                    .padding(.vertical, 4)
+                KitSection("Colour") {
+                    KitColorDots(selection: Binding<FolderColor?> { color } set: { if let new = $0 { color = new } },
+                                 options: FolderColor.allCases, color: { $0.color }, name: { $0.rawValue.capitalized })
+                        .frame(maxWidth: .infinity)
                 }
-            }
-            .navigationTitle(folder == nil ? "New folder" : "Edit folder")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button(folder == nil ? "Create" : "Save", action: save).disabled(trimmed.isEmpty) }
             }
         }
         .onAppear { focused = folder == nil }
@@ -172,38 +175,57 @@ struct MoveSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                switch moving {
-                case .notes: target(nil, "Unsorted", symbol: "tray", color: Theme.accent, depth: 0)
-                case .folder: target(nil, "Top level", symbol: "square.grid.2x2", color: Theme.accent, depth: 0)
+        KitSheet(title, cancel: { dismiss() }) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    switch moving {
+                    case .notes: target(nil, "Unsorted", symbol: "tray", color: Theme.ink, depth: 0)
+                    case .folder: target(nil, "Top level", symbol: "square.grid.2x2", color: Theme.ink, depth: 0)
+                    }
+                    ForEach(library.tree.rows()) { row in
+                        target(row.id, row.folder.name, symbol: "folder.fill", color: row.folder.color.color, depth: row.depth)
+                    }
+                    Button { creating = true } label: {
+                        HStack(spacing: 12) {
+                            KitIcon("folder.badge.plus")
+                            Text("New folder").kitText(.body)
+                        }
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(KitBareStyle(radius: 10))
                 }
-                ForEach(library.tree.rows()) { row in
-                    target(row.id, row.folder.name, symbol: "folder.fill", color: row.folder.color.color, depth: row.depth)
-                }
-                Button("New folder", systemImage: "folder.badge.plus") { creating = true }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .sheet(isPresented: $creating) {
-                FolderEditor(library: library, folder: nil, parent: nil) { move(to: $0.id) }
-            }
+        }
+        .sheet(isPresented: $creating) {
+            FolderEditor(library: library, folder: nil, parent: nil) { move(to: $0.id) }
         }
     }
 
     private func target(_ id: UUID?, _ name: String, symbol: String, color: Color, depth: Int) -> some View {
         let isHere = current == .some(id), allowed = isAllowed(id)
-        return Button { move(to: id) } label: {
-            HStack {
-                Label { Text(name).foregroundStyle(Theme.ink) } icon: { Image(systemName: symbol).foregroundStyle(color) }
-                Spacer()
-                if isHere { Image(systemName: "checkmark").foregroundStyle(Theme.accent).accessibilityLabel("It’s here now") }
+        return VStack(spacing: 0) {
+            Button { move(to: id) } label: {
+                HStack(spacing: 12) {
+                    KitIcon(symbol).foregroundStyle(color)
+                    Text(name).kitText(.body).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    if isHere {
+                        KitIcon("checkmark").foregroundStyle(Theme.ink).accessibilityElement().accessibilityLabel("It’s here now")
+                    }
+                }
+                .padding(.leading, CGFloat(depth) * 22)
+                .padding(.vertical, 6)
+                .frame(minHeight: 52)
+                .contentShape(.rect)
+                .opacity(allowed ? 1 : 0.45)
             }
-            .padding(.leading, CGFloat(depth) * 22)
-            .opacity(allowed ? 1 : 0.35)
+            .buttonStyle(KitBareStyle(radius: 10))
+            .disabled(isHere || !allowed)
+            Theme.hairline.frame(height: 1).accessibilityHidden(true)
         }
-        .disabled(isHere || !allowed)
     }
 
     private func move(to target: UUID?) {

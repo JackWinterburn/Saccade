@@ -10,6 +10,7 @@ import UIKit
 
     @Test func newDocumentsStartWithTheChosenStyle() async throws {
         let library = library()
+        library.pageStyle = PageStyle()
         let before = try await library.createDocument()
         #expect(try await library.disk.document(before.id) == nil, "nothing to write down")
         (library.pageStyle.font, library.pageStyle.isSmall, library.pageStyle.isWide) = (.serif, true, true)
@@ -25,7 +26,9 @@ import UIKit
 
     @Test func theChoiceForNewDocumentsIsRemembered() {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
-        #expect(library(defaults).pageStyle == PageStyle())
+        #expect(library(defaults).pageStyle.font == .serif, "until one is chosen")
+        library(defaults).pageStyle = PageStyle()
+        #expect(library(defaults).pageStyle == PageStyle(), "the standard one can be chosen too")
         let first = library(defaults)
         (first.pageStyle.font, first.pageStyle.isWide) = (.mono, true)
         let again = library(defaults).pageStyle

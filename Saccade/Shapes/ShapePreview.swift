@@ -14,8 +14,8 @@ final class ShapePreview: UIView {
         layer.anchorPoint = .zero
         layer.zPosition = 20
         dots.fillColor = UIColor.white.cgColor
-        dots.strokeColor = Theme.uiAccent.cgColor
-        joints.fillColor = Theme.uiAccent.cgColor
+        dots.strokeColor = Theme.uiMark.cgColor
+        joints.fillColor = Theme.uiMark.cgColor
         joints.strokeColor = UIColor.white.cgColor
         for mark in [dots, joints] {
             mark.zPosition = 1

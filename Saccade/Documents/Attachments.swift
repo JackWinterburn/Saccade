@@ -38,16 +38,14 @@ extension TextNote {
         case .any: FilePicker.pickFiles([.data]) { take($0, false) }
         case .pdf: FilePicker.pickFiles([.pdf]) { take($0, false) }
         case .recording:
-            let alert = UIAlertController(title: "Add audio or video", message: nil, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Video from Photos", style: .default) { _ in
+            let photos = BlockPrompt.Button("Video from Photos", role: .main) { [weak self] _ in
                 FilePicker.pickVideos { [weak self] in self?.adding = "video" } then: { [weak self] urls in
                     self?.adding = nil
                     if urls.isEmpty { self?.errorMessage = "That video couldn’t be loaded. If it’s stored in iCloud, check your connection and try again." } else { take(urls, true) }
                 }
-            })
-            alert.addAction(UIAlertAction(title: "Choose a file", style: .default) { _ in FilePicker.pickFiles([.audiovisualContent]) { take($0, false) } })
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            FilePicker.present(alert)
+            }
+            let file = BlockPrompt.Button("Choose a file") { _ in FilePicker.pickFiles([.audiovisualContent]) { take($0, false) } }
+            prompts.ask(BlockPrompt("Add audio or video", buttons: [photos, file, BlockPrompt.Button("Cancel", role: .cancel)]))
         }
     }
 
@@ -85,16 +83,6 @@ extension TextNote {
             }
         }
         editor.insertFiles(added, after: place)
-    }
-
-    static func askAboutLarge(_ name: String, _ bytes: Int) async -> Bool {
-        await withCheckedContinuation { done in
-            let alert = UIAlertController(title: "Add a large file?", message: "“\(name)” is \(bytes.formatted(.byteCount(style: .file))). It’s copied into this document, and takes up that much room on every device the document is on.", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done.resume(returning: false) })
-            alert.addAction(UIAlertAction(title: "Add", style: .default) { _ in done.resume(returning: true) })
-            // With nothing to show it on, there's nobody to ask.
-            if !FilePicker.present(alert) { done.resume(returning: false) }
-        }
     }
 
     /// A file too large for the clipboard, for blocks pasted from another document. Only ever one from this library.

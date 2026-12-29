@@ -9,10 +9,11 @@ struct PageStyleMenu: View {
 
     var body: some View {
         @Bindable var editor = editor
-        Menu("Page style", systemImage: "textformat") {
-            Picker("Font", selection: $editor.pageStyle.font) { ForEach(DocumentFont.allCases, id: \.self) { Text($0.title) } }.pickerStyle(.inline)
-            Toggle(AppAction.smallText.title, isOn: $editor.pageStyle.isSmall)
-            if offersWidth { Toggle(AppAction.fullWidth.title, isOn: $editor.pageStyle.isWide) }
+        let style = $editor.pageStyle
+        KitSubmenu("Page style", icon: "textformat") {
+            KitMenuChoice("Font", selection: style.font, options: DocumentFont.allCases, name: { $0.title })
+            Toggle(AppAction.smallText.title, isOn: style.isSmall)
+            if offersWidth { Toggle(AppAction.fullWidth.title, isOn: style.isWide) }
         }
     }
 }

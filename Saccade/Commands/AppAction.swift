@@ -269,7 +269,8 @@ struct ActionButton: View {
 
     var body: some View {
         let app = AppState.shared
-        Button(title ?? action.title(in: app), systemImage: action.symbol(in: app), role: action == .delete ? .destructive : nil) { action.run(in: app) }
+        Button(title ?? action.title(in: app), kit: action.symbol(in: app), role: action == .delete ? .destructive : nil) { action.run(in: app) }
             .disabled(!action.isAvailable(in: app))
+            .kitShortcut(Shortcut.hasKeyboard ? action.shortcut?.label : nil)
     }
 }

@@ -13,32 +13,35 @@ struct DatabasePicker: View {
     private var found: [Database] { library.databases.active.filter { typed.isEmpty || $0.title.localizedCaseInsensitiveContains(typed) } }
 
     var body: some View {
-        NavigationStack {
-            List {
-                TextField("Search, or name a new database", text: $query)
-                    .autocorrectionDisabled()
-                    .focused($isSearching)
-                    .submitLabel(.done)
-                    .onSubmit { if let first = found.first, !typed.isEmpty { pick(first.id) } else { create() } }
-                Section {
-                    Button(action: create) { Label(typed.isEmpty ? "New database" : "New database “\(typed)”", systemImage: "plus") }
+        KitSheet("Add a database", cancel: { dismiss() }) {
+            KitForm {
+                search
+                KitSection(footer: "One that’s already there keeps the same items here as everywhere else.") {
+                    KitRow(newTitle, icon: "plus") { create() }
                     ForEach(found) { database in
-                        Button { pick(database.id) } label: {
-                            HStack {
-                                Label { Text(database.title).foregroundStyle(Theme.ink) } icon: { Image(systemName: Place.database(database.id).symbol) }
-                                Spacer()
-                                Text("\(library.databases.items(in: database.id).values.count { !$0.isDeleted })").monospacedDigit().foregroundStyle(Theme.quiet)
-                            }
-                        }
+                        KitRow(database.title, detail: count(database), icon: Place.database(database.id).symbol) { pick(database.id) }
                     }
-                } footer: { Text("One that’s already there keeps the same items here as everywhere else.") }
+                }
             }
-            .navigationTitle("Add a database")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .onAppear { isSearching = true }
         .presentationDetents([.medium, .large])
+    }
+
+    private var search: some View {
+        TextField("Search, or name a new database", text: $query)
+            .autocorrectionDisabled()
+            .focused($isSearching)
+            .submitLabel(.done)
+            .onSubmit { if let first = found.first, !typed.isEmpty { pick(first.id) } else { create() } }
+            .kitFieldLook(isFocused: isSearching)
+    }
+
+    private var newTitle: String { typed.isEmpty ? "New database" : "New database “\(typed)”" }
+
+    private func count(_ database: Database) -> String {
+        let count = library.databases.items(in: database.id).values.count { !$0.isDeleted }
+        return count == 1 ? "1 item" : "\(count) items"
     }
 
     private func pick(_ id: UUID) { onPick(id); dismiss() }

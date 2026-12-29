@@ -10,7 +10,7 @@ extension EnvironmentValues {
     @Entry var noteSlide: CGFloat = 0
 }
 
-/// The way back to the library, and the note's title. Used by every kind of note.
+/// The way back to the library, and the note's title, which is pressed to rename it. Used by every kind of note.
 struct TitleBar: View {
     let title: String
     let rename: (String) -> Void
@@ -18,39 +18,91 @@ struct TitleBar: View {
     let onDone: () -> Void
     let onBack: () -> Void
     @State private var typed = ""
+    @State private var isRenaming = false
     @FocusState private var isFocused: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.notesSidebar) private var sidebar
 
     var body: some View {
         HStack(spacing: 2) {
-            BarButton("Library", "chevron.left") {
+            KitIconButton("Library", "chevron.left") {
                 rename(typed)
                 isFocused = false
                 onBack()
             }
             // Once it's there, it has a button of its own.
-            if let sidebar, !sidebar.wrappedValue { BarButton("Show sidebar", "sidebar.left") { sidebar.wrappedValue = true }.padding(.trailing, 6) }
-            TextField("Title", text: $typed)
-                .textFieldStyle(.plain)
-                .font(.subheadline.weight(.semibold))
-                .focused($isFocused)
-                .submitLabel(.done)
-                .onSubmit { isFocused = false }
-                .onChange(of: isFocused) { _, focused in
-                    guard !focused else { return }
-                    rename(typed)
-                    typed = title
-                    onDone()
-                }
-                .frame(maxWidth: 260)
-                .fixedSize(horizontal: sizeClass == .regular, vertical: false)
-                .padding(.trailing, 14)
+            if let sidebar, !sidebar.wrappedValue { KitIconButton("Show sidebar", "sidebar.left") { sidebar.wrappedValue = true }.padding(.trailing, 6) }
+            if isRenaming { field } else { name }
         }
         .padding(4)
         .floatingBar()
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .onChange(of: isFocused) { _, focused in
+            guard !focused, isRenaming else { return }
+            isRenaming = false
+            rename(typed)
+            typed = title
+            onDone()
+        }
         // It can also change on another device.
         .onChange(of: title, initial: true) { if !isFocused { typed = title } }
+    }
+
+    private var name: some View {
+        Button {
+            typed = title
+            isRenaming = true
+        } label: {
+            Text(title)
+                .kitText(.section)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: 260, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(KitBareStyle(radius: 12))
+        .fixedSize(horizontal: sizeClass == .regular, vertical: false)
+        .accessibilityHint("Renames the note")
+    }
+
+    private var field: some View {
+        TextField("Title", text: $typed)
+            .focused($isFocused)
+            .submitLabel(.done)
+            .onSubmit { isFocused = false }
+            .kitFieldLook(isFocused: isFocused)
+            .frame(maxWidth: 260)
+            .fixedSize(horizontal: sizeClass == .regular, vertical: false)
+            .onAppear { isFocused = true }
+    }
+}
+
+/// The line between groups of things in a bar.
+struct BarDivider: View {
+    var body: some View { Theme.hairline.frame(width: 1, height: 24).padding(.horizontal, 4).accessibilityHidden(true) }
+}
+
+/// Puts down what's in hand.
+struct BarDone: View {
+    let action: () -> Void
+
+    var body: some View { Button("Done", action: action).buttonStyle(.kit(.main)) }
+}
+
+/// A button in a bar that says what it does in words.
+struct BarWord: View {
+    let title: LocalizedStringKey
+    let icon: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                KitIcon(icon)
+                Text(title)
+            }
+        }
+        .buttonStyle(.kit(.quiet))
     }
 }
 
@@ -60,11 +112,13 @@ struct PhotoMenu: View {
     @Binding var source: PhotoSource?
 
     var body: some View {
-        Menu {
-            Button("Photo library", systemImage: "photo.on.rectangle") { source = .library }
-            Button("Choose a file", systemImage: "folder") { source = .file }
-        } label: { BarIcon(symbol: "photo.badge.plus") }
+        KitMenu {
+            Button("Photo library", kit: "photo.on.rectangle") { source = .library }
+            Button("Choose a file", kit: "folder") { source = .file }
+        } label: { KitIconFace(icon: "photo.badge.plus") }
+            .buttonStyle(KitBareStyle(radius: 12))
             .accessibilityLabel("Add a photo")
+            .help("Add a photo")
     }
 }
 

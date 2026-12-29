@@ -6,7 +6,7 @@ struct NoteIcon: View {
     let library: Library
 
     var body: some View {
-        if let icon = library.icon(of: note) { Text(icon).accessibilityHidden(true) } else { Image(systemName: note.kind.symbol) }
+        if let icon = library.icon(of: note) { Text(icon).accessibilityHidden(true) } else { KitIcon(note.kind.symbol) }
     }
 }
 
