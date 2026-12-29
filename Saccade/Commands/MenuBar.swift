@@ -33,7 +33,7 @@ enum MenuBar {
         builder.insertChild(group([.zoomIn, .zoomOut, .resetZoom]), atEndOfMenu: .view)
         let go = UIMenu(title: "Go", children: [group([.closeNote]), group([.allNotes, .favourites, .unsorted, .trash]), group([.search, .selectNotes])])
         let note = UIMenu(title: "Note", children: [
-            group([.addPage, .pages, .paper, .darkPaper]), group([.outline, .drawing, .link]), group([.icon, .cover]), group([.photoLibrary, .photoFile]),
+            group([.addPage, .pages, .paper, .darkPaper]), group([.outline, .drawing, .link, .bookmark, .file]), group([.icon, .cover]), group([.photoLibrary, .photoFile]),
             UIMenu(title: "Page Style", children: [group([.standardFont, .serifFont, .monoFont]), group([.smallText, .fullWidth])]),
             UIMenu(title: "Tools", children: AppAction.all(in: .tools).map { command($0) }),
             UIMenu(title: "Reading Mode", children: AppAction.all(in: .modes).map { command($0) }),

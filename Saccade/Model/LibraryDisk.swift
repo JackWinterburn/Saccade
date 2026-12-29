@@ -13,7 +13,7 @@ import PencilKit
 ///     <note id>/place.json           the page last on screen, for PDFs
 ///     <note id>/pages/<page id>.json photos, text boxes, highlights
 ///     <note id>/ink/<page id>.ink    PencilKit drawing, on a page or in a document
-///     <note id>/photos/<file>
+///     <note id>/photos/<file>        photos, and any other file in a document
 ///     folders/<folder id>.json       name, colour and parent of one folder
 ///
 /// Notes don't move on disk when they change folder; `note.json` says which one they're in. Each page and each folder is its own file, so edits to different ones on different devices never collide. All access is
@@ -27,7 +27,7 @@ actor LibraryDisk {
     private var known: [UUID: (stamp: Stamp, stored: Stored)] = [:]
 
     /// Whether only this app ever touches the folder. Then nothing has to be waited for before reading, as it does with iCloud.
-    private let isPrivate: Bool
+    let isPrivate: Bool
 
     init(root: URL, isPrivate: Bool = false) {
         self.root = root
@@ -220,13 +220,15 @@ actor LibraryDisk {
         try write(data, to: photoURL(id, name))
     }
 
-    /// Copies a document's picture or drawing into another note, and gives the name it has there. Nil if there's no such file.
-    func copyFile(_ source: String, from id: UUID, to other: UUID) throws -> String? {
+    /// Copies one of a document's files into another note, and gives the name it has there. Nil if there's no such file.
+    nonisolated func copyFile(_ source: String, from id: UUID, to other: UUID) async throws -> String? {
         let url = blockURL(id, source), name = "\(UUID().uuidString).\(url.pathExtension)"
-        guard isThere(url) else { return nil }
-        try write(try Drawings.file(source).flatMap { ink($0, note: id) } ?? read(url), to: blockURL(other, name))
+        guard Self.isThere(url) else { return nil }
+        if let page = Drawings.file(source) { try await copyInk(page, from: id, to: blockURL(other, name)) } else { try await copyFile(at: url, as: name, note: other) }
         return name
     }
+
+    private func copyInk(_ page: UUID, from id: UUID, to target: URL) throws { try write(try ink(page, note: id) ?? read(inkURL(id, page)), to: target) }
 
     func importPDF(from source: URL, note id: UUID) throws {
         let data = try Self.read(source, presenter: presenter)
@@ -278,10 +280,7 @@ actor LibraryDisk {
         // Documents know which side has seen what, so they can always be merged.
         if let document = try await other.document(id) { try save(document, for: id) }
         let photos = other.folder(id).appending(path: "photos")
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: photos.path)) ?? []
-        where !FileManager.default.fileExists(atPath: photoURL(id, name).path) {
-            try writePhoto(Self.read(photos.appending(path: name)), name: name, note: id)
-        }
+        for name in Self.fileNames(in: photos) where !Self.isThere(photoURL(id, name)) { try await copyFile(at: photos.appending(path: name), as: name, note: id) }
         // Last, so a copy that stops halfway is picked up again next time.
         var result = theirs
         if !replacing {
@@ -315,16 +314,9 @@ actor LibraryDisk {
 
     private func read(_ url: URL) throws -> Data {
         // Asking for one that isn't there takes as long as reading it, and most notes lack some.
-        guard isThere(url) else { throw CocoaError(.fileReadNoSuchFile) }
+        guard Self.isThere(url) else { throw CocoaError(.fileReadNoSuchFile) }
         // Files are only ever replaced whole, so there's always a complete one to read.
         return isPrivate ? try Data(contentsOf: url, options: .mappedIfSafe) : try Self.read(url, presenter: presenter)
-    }
-
-    /// Here, or in iCloud with only a stand-in here so far.
-    private func isThere(_ url: URL) -> Bool {
-        let files = FileManager.default
-        return files.fileExists(atPath: url.path)
-            || files.fileExists(atPath: url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).icloud").path)
     }
 
     /// Blocks until the file is available locally, downloading it from iCloud when needed.
