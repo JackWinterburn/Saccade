@@ -5,9 +5,6 @@ import SwiftUI
 struct TextNoteView: View {
     @Bindable var note: TextNote
     let onClose: () -> Void
-    @State private var photoSource: PhotoSource?
-    @State private var exporting = false
-    @State private var showsOutline = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -28,9 +25,9 @@ struct TextNoteView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .picksPhotos(from: $photoSource) { await note.addPhoto($0) } onError: { note.errorMessage = $0 }
+        .picksPhotos(from: $note.photoSource) { await note.addPhoto($0) } onError: { note.errorMessage = $0 }
         .onAppear {
-            editor.onAddImage = { photoSource = .library }
+            editor.onAddImage = { note.photoSource = .library }
             if editor.isEmpty { editor.focus() }
         }
         .sheet(isPresented: $note.isLinking) { editor.focus() } content: {
@@ -51,35 +48,28 @@ struct TextNoteView: View {
             HStack(spacing: 0) {
                 BarButton("Undo", "arrow.uturn.backward") { editor.run(.undo) }.disabled(!editor.state.canUndo)
                 if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { editor.run(.redo) }.disabled(!editor.state.canRedo) }
-                PhotoMenu(source: $photoSource)
+                PhotoMenu(source: $note.photoSource)
                 if sizeClass == .regular { BarButton("Add a drawing", "scribble") { note.drawings.insert() } }
-                BarButton("Outline", "list.bullet.indent") { showsOutline = true }
-                    .popover(isPresented: $showsOutline) { DocumentOutline(editor: editor).presentationCompactAdaptation(.popover) }
+                BarButton("Outline", "list.bullet.indent") { note.showsOutline = true }
+                    .popover(isPresented: $note.showsOutline) { DocumentOutline(editor: editor).presentationCompactAdaptation(.popover) }
                 Menu {
                     if sizeClass != .regular {
-                        Button("Redo", systemImage: "arrow.uturn.forward") { editor.run(.redo) }.disabled(!editor.state.canRedo)
-                        Button("Add a drawing", systemImage: "scribble") { note.drawings.insert() }
-                        Divider()
+                        ActionButton(.redo)
+                        ActionButton(.drawing)
                     }
-                    LinkedFrom(library: note.library, note: note.note)
-                    Button("Export as PDF", systemImage: "square.and.arrow.up") { export { try await note.exportPDF() } }
-                    Button("Export as Markdown", systemImage: "arrow.down.doc") { export { try await note.exportMarkdown() } }
+                    NoteSection(library: note.library, note: note.note)
+                    Divider()
+                    Menu("Export", systemImage: "square.and.arrow.up") {
+                        ActionButton(.exportPDF, "PDF")
+                        ActionButton(.exportMarkdown, "Markdown")
+                    }
+                    ActionButton(.palette, "Commands")
                 } label: { BarIcon(symbol: "ellipsis") }
                     .accessibilityLabel("More")
-                    .disabled(exporting)
             }
             .buttonStyle(.plain)
             .padding(4)
             .floatingBar()
-        }
-    }
-
-    private func export(_ make: @escaping () async throws -> URL) {
-        editor.endEditing()
-        exporting = true
-        Task {
-            do { Exporter.present(try await make()) } catch { note.errorMessage = "The document couldn’t be exported. \(error.localizedDescription)" }
-            exporting = false
         }
     }
 }

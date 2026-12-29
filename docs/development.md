@@ -44,6 +44,7 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 | `EditingTests.swift` | Finger taps beside a resting hand, spacing defaults, PDF progress, shape fills, words and thickness |
 | `LassoTests.swift` | What the lasso picks up, turning and resizing ink and shapes, snapping, the selection box, the clipboard |
 | `DocumentTests.swift` | Saving and reopening documents, search, merging two devices, changing sync folder, drawings, links between notes, collecting highlights, importing Markdown, export. The editor's own tests are in Forme. |
+| `CommandTests.swift` | Shortcuts that clash, with each other or the system; which commands are available; what the palette finds and in what order; preferences |
 | `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
 
 The PDFs in `SaccadeTests/Fixtures` were generated for this project.
@@ -66,6 +67,7 @@ The simulator can't cover these. Try them on real devices after changing the can
 - [ ] Following along through a real book or paper, including one with columns
 - [ ] Typing a document quickly on the on-screen keyboard, with autocorrect on, without losing words
 - [ ] Typing a document with an iPad keyboard, and dictating
+- [ ] Shortcuts and the ⌘K palette with an iPad keyboard, in the library, a document, a notebook and while reading
 - [ ] Dragging a block by its dots with a pointer on the Mac, and clicking them for the menu
 - [ ] Drawing in a document with a Pencil, then typing, then scrolling past the drawing with a finger
 - [ ] Writing by hand into a document's text (Scribble) near a drawing or a table

@@ -35,6 +35,32 @@ With a free Apple ID, the iPad and iPhone copies stop opening after 7 days until
 
 Requires iOS or iPadOS 18, or macOS 15.
 
+## Finding and doing things
+
+Press ⌘K, or choose **More (…) > Commands**, and type a few letters. It finds notes, folders and words inside documents, and does nearly everything the buttons and menus do: make, open, rename, move, delete or export a note, change tool, go to a page, or change the theme. Type a name that isn't taken to make a document called that. The arrow keys and Return choose.
+
+| Keys | |
+| --- | --- |
+| ⌘K | Search and commands |
+| ⌘N ⌃⌘N ⇧⌘N ⌥⌘N | New notebook, document, whiteboard, folder |
+| ⌘O | Import a file |
+| ⌘1 to ⌘4 | All notes, Favourites, Unsorted, Recently deleted |
+| ⇧⌘F ⇧⌘L | Search all notes, back to the library |
+| ⇧⌘R ⇧⌘D ⇧⌘M ⇧⌘E | Rename, favourite, move, export as PDF |
+| ⌃⌘S ⌘, ⌘/ | Sidebar, settings, all the shortcuts |
+
+Shortcuts work on a Mac, and with a keyboard on iPad and iPhone. **Settings > Keyboard shortcuts** lists them all. On an iPad, hold ⌘ to see the ones you can use.
+
+## Settings
+
+**Settings** is at the bottom of the sidebar, in the library's **More (…)** menu, and on ⌘,.
+
+- **Appearance:** light or dark for the app, for documents, and for new notebooks and whiteboards, each on its own. Also the size of text in documents.
+- **New notes:** the paper and spacing that new notes start with.
+- **Drawing:** drawing with a finger, neat shapes, the eraser and the laser pointer.
+- **Reading:** the reading mode, its speeds, and how words look.
+- **Keyboard shortcuts**, **Sync** and **About**.
+
 ## Folders
 
 Folders hold notebooks, documents, whiteboards, PDFs and other folders. Make one from **+ > Folder** or the sidebar, and touch and hold it to rename, colour, move or delete it. Anything you haven't filed is under **Unsorted**.
@@ -53,11 +79,11 @@ Drag notes and folders within the sidebar to move them. On an iPad, touch and ho
 - Drop a note on **Unsorted** to take it out of its folder, or a folder on **Folders** or **New folder** to bring it to the top level.
 - Drop a note on **Favourites** to add it, or anything on **Recently deleted** to delete it. A folder with something in it asks first. The note you have open can be moved but not deleted.
 
-The button in the top corner, or ⌃⌘S on a Mac, shows and hides it. It's there from the start in a wide window, and hidden in a narrower one until you ask for it. Under 700 points wide, and on iPhone, there's no room for it beside a note.
+The button in the top corner, or ⌃⌘S, shows and hides it. It's there from the start in a wide window, and hidden in a narrower one until you ask for it. Under 700 points wide, and on iPhone, there's no room for it beside a note.
 
 ## Sync
 
-On each device: **More (…) > Sync between devices > Choose a sync folder**, then pick **iCloud Drive**. The folder picker starts in Saccade's own folder, so go back to the list of locations first.
+On each device: **Settings > Sync > Choose a sync folder**, then pick **iCloud Drive**. The folder picker starts in Saccade's own folder, so go back to the list of locations first.
 
 Notes are kept in a `Saccade` folder there. Each page is its own file, so editing different pages on two devices never conflicts. If two devices change the same page while offline, both sets of changes are kept.
 
@@ -69,11 +95,13 @@ Update Saccade on every device at the same time. A version from before tables an
 
 Pages are always at least as wide as the screen, with a thin line between them. To add a page at the end of a notebook, carry on writing past the last one.
 
-**Dark paper** is in the **More (…)** menu. It turns the pages of a notebook or whiteboard black, and black ink and text white so that you can still read them. Ink that is too dark to see on black is made brighter. New notes use whichever paper you chose last. PDF pages always keep their own colours, but note pages added to a PDF can be dark.
+**More (…) > Paper** changes how the pages of a notebook or whiteboard look.
 
-**More (…) > Paper and line spacing** changes the paper, and how far apart its lines, boxes or dots are: from 4 to 20 mm, measured on an A4 page. It changes every note page in that notebook, and moves the pattern but not your writing.
+**Dark paper** turns them black, and black ink and text white so that you can still read them. Ink that is too dark to see on black is made brighter. PDF pages always keep their own colours, but note pages added to a PDF can be dark.
 
-The same place shows the default for new notes. Ruled, grid and dotted paper each have their own. Press **Make … the default** to use the spacing you have chosen from now on, or **Use default** to go back. You can also choose which paper new notebooks and whiteboards start with. Notes you already have never change by themselves.
+You can also choose ruled, grid, dotted or plain, and how far apart the lines, boxes or dots are: from 4 to 20 mm, measured on an A4 page. It changes every note page in that notebook, and moves the pattern but not your writing.
+
+Press **Use for new notebooks** to start new ones with the same paper, or choose in **Settings > New notes** and **Settings > Appearance**. Notes you already have never change by themselves.
 
 Notes open where you left them on that device. PDFs open where you last were on any device.
 
@@ -81,7 +109,7 @@ The red line under a PDF in the library shows how far through it you are. It goe
 
 ## Documents
 
-Choose **+ > Document**, or press ⌃⌘N on a Mac. Each paragraph, heading or list item is a block.
+Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item is a block.
 
 - **Add a block:** press `/` and choose, or type what you want in Markdown: `# ` for a heading, `- ` for a list, `[] ` for a to-do, `> ` for a quote.
 - **Style words:** use the bar at the bottom, or type `**bold**`, `*italic*` or `` `code` ``.
@@ -106,12 +134,13 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 | Keys | |
 | --- | --- |
 | ⌘B ⌘I ⌘U | Bold, italic, underline |
-| ⇧⌘X ⇧⌘H ⌘E ⌘K | Strikethrough, highlight, code, link |
+| ⇧⌘X ⇧⌘H ⌘E ⇧⌘K | Strikethrough, highlight, code, link |
 | ⌥⌘0 to ⌥⌘9 | Text, headings 1 to 3, to-do, bullets, numbers, quote, code, callout |
 | Tab ⇧Tab | Indent, outdent |
 | ⌥⌘↑ ⌥⌘↓ | Move the block |
 | ⌘D ⌘↩ | Duplicate, mark as done |
 | ⌥⌘T | Fold or unfold the section |
+| ⇧⌘O | Outline |
 | Esc | Select the block |
 
 These work with a keyboard on iPad too, and are in the **Format** menu on a Mac.
@@ -140,7 +169,7 @@ Pausing word by word shows the whole sentence around the current word. Scrolling
 
 Scanned PDFs are read with on-device text recognition.
 
-| Mac key | While reading |
+| Key | While reading |
 | --- | --- |
 | Space | Pause, or carry on. On the page, starts the current mode. |
 | Esc | Stop |
@@ -149,13 +178,13 @@ Scanned PDFs are read with on-device text recognition.
 | H | Highlight this sentence |
 | N | Add a note |
 
-| Mac key | On the page |
+| Key | On the page |
 | --- | --- |
 | V P M E L T K | Select, pen, highlighter, eraser, lasso, text, laser pointer |
-| ⌘+ ⌘- | Zoom |
+| ⌘+ ⌘- ⌘0 | Zoom in, out, back to the start |
+| ⌥⌘↩ | Add a page after this one |
+| ⇧⌘P | Pages and highlights |
 | ⌘Z ⇧⌘Z | Undo, redo |
-
-⌥⌘N makes a new folder in the library.
 
 ## Gestures
 
@@ -172,7 +201,7 @@ Draw a loop round handwriting or drawings to pick them up. A stroke is picked if
 
 Shapes keep their fills and words when turned or resized. Resizing makes lines thicker or thinner with the rest of the ink. Typed text boxes and photos aren't picked up.
 
-| Mac key | With ink selected |
+| Key | With ink selected |
 | --- | --- |
 | ⌫ | Delete |
 | ⌘X ⌘C ⌘V | Cut, copy, paste |
@@ -221,13 +250,15 @@ Photos can be up to 10 MB each. The limit is `PhotoLimit.bytes` in `Saccade/Mode
 
 | Folder | Holds |
 | --- | --- |
-| `Saccade/App` | Start-up, menus, colours |
+| `Saccade/App` | Start-up, what's open, preferences, colours |
+| `Saccade/Commands` | Every command and its shortcut, the menu bar, the ⌘K palette |
+| `Saccade/Settings` | The settings screen |
 | `Saccade/Model` | Notes, storage, sync and merging |
 | `Saccade/Documents` | Typed documents, built on [Forme](https://github.com/JackWinterburn/Forme) |
 | `Saccade/Editor` | Canvas, pages, tools, PDF export |
 | `Saccade/Shapes` | Recognising, snapping and editing shapes |
 | `Saccade/Reader` | Word extraction, pacing, the reading modes |
-| `Saccade/Library` | Library screen, folders, deleted notes, sync settings |
+| `Saccade/Library` | Library screen, folders, deleted notes |
 
 - [Architecture](docs/architecture.md): how the canvas, reader, storage and sync work, and why
 - [Development](docs/development.md): building, testing and what to check by hand

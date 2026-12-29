@@ -34,9 +34,9 @@ struct PlaceView: View {
     let library: Library
     let browser: LibraryBrowser
     let actions: LibraryActions
-    @State private var kind: NoteKind?
     @State private var query = ""
     @FocusState private var searches: Bool
+    @State private var showsSearch = false
     /// The notes ticked so far, while choosing several.
     @State private var chosen: Set<UUID>?
     /// Shrinking away, before the rest close up around the gap.
@@ -44,6 +44,7 @@ struct PlaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private var isSearching: Bool { !query.isEmpty }
+    private var kind: NoteKind? { browser.kind }
 
     private var folder: Folder? { if case .folder(let id) = place { library.tree[id] } else { nil } }
 
@@ -55,9 +56,7 @@ struct PlaceView: View {
 
     /// Searching looks everywhere, because the usual reason to search is not knowing where something is.
     private var notes: [Note] {
-        (isSearching ? library.search(query) : library.notes(in: place))
-            .filter { kind == nil || $0.kind == kind }
-            .sorted { $0.lastEdited > $1.lastEdited }
+        AppState.shared.preferences.sort.sorted((isSearching ? library.search(query) : library.notes(in: place)).filter { kind == nil || $0.kind == kind })
     }
 
     var body: some View {
@@ -70,7 +69,8 @@ struct PlaceView: View {
                 #if targetEnvironment(macCatalyst)
                 shelf.background { Button("Search") { searches = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) } // the system's search field is drawn wrongly in a bar that's part of the window, so the toolbar has our own
                 #else
-                shelf.searchable(text: $query, prompt: "Search all notes")
+                shelf.searchable(text: $query, isPresented: $showsSearch, prompt: "Search all notes")
+                    .background { Button("Search") { showsSearch = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
                 #endif
             }
         }
@@ -78,7 +78,15 @@ struct PlaceView: View {
         .background(Theme.desk)
         .navigationTitle(chosen.map { $0.isEmpty ? "Select notes" : "\($0.count) selected" } ?? place.title(in: library))
         .navigationBarTitleDisplayMode(chosen == nil ? .automatic : .inline)
-        .toolbar { if place != .trash { toolbar } }
+        .toolbar { if place != .trash { toolbar } else { ToolbarItem(placement: .primaryAction) { ActionButton(.settings) } } }
+        .onChange(of: browser.request, initial: true) { _, request in
+            guard let request, place == browser.place else { return }
+            browser.request = nil
+            switch request {
+            case .select: chosen = []
+            case .search: (searches, showsSearch) = (true, true)
+            }
+        }
     }
 
     // MARK: Bars
@@ -99,30 +107,33 @@ struct PlaceView: View {
             }
         } else {
             ToolbarItemGroup(placement: .primaryAction) {
-                Menu("More", systemImage: "ellipsis") {
-                    Button("Select notes", systemImage: "checkmark.circle") { chosen = [] }.disabled(notes.isEmpty)
-                    Picker("Show", systemImage: "line.3.horizontal.decrease", selection: $kind) {
-                        Text("Every kind").tag(NoteKind?.none)
-                        ForEach(NoteKind.allCases, id: \.self) { Text($0.plural).tag(Optional($0)) }
-                    }
-                    .pickerStyle(.menu)
-                    if let folder {
-                        Divider()
-                        FolderMenu(folder: folder, library: library, browser: browser)
-                    }
-                    Divider()
-                    Button("Sync between devices", systemImage: "arrow.triangle.2.circlepath.icloud") { actions.showSync() }
-                }
-                Menu("New", systemImage: "plus") {
-                    NewNoteButtons(actions: actions)
-                    Divider()
-                    Button("Folder", systemImage: "folder.badge.plus") { actions.newFolder() }
-                }
+                Menu("More", systemImage: "ellipsis") { more }
+                Menu("New", systemImage: "plus") { NewButtons() }
             }
             #if targetEnvironment(macCatalyst)
             if !library.active.isEmpty || !library.tree.isEmpty { ToolbarItem(placement: .primaryAction) { SearchField(text: $query, focused: $searches) } }
             #endif
         }
+    }
+
+    /// How the notes are shown, then the folder they're in, then the rest of the app.
+    @ViewBuilder private var more: some View {
+        @Bindable var browser = browser
+        @Bindable var preferences = AppState.shared.preferences
+        ActionButton(.selectNotes)
+        Picker("Show", systemImage: "line.3.horizontal.decrease", selection: $browser.kind) {
+            Text("Every kind").tag(NoteKind?.none)
+            ForEach(NoteKind.allCases, id: \.self) { Text($0.plural).tag(Optional($0)) }
+        }
+        .pickerStyle(.menu)
+        Picker("Sort by", systemImage: "arrow.up.arrow.down", selection: $preferences.sort) { ForEach(NoteSort.allCases, id: \.self) { Text($0.label) } }
+            .pickerStyle(.menu)
+        if let folder {
+            Menu("This folder", systemImage: "folder") { FolderMenu(folder: folder, library: library, browser: browser) }
+        }
+        Divider()
+        ActionButton(.palette, "Commands")
+        ActionButton(.settings)
     }
 
     // MARK: Contents
@@ -132,7 +143,7 @@ struct PlaceView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let kind {
-                    Button { self.kind = nil } label: {
+                    Button { browser.kind = nil } label: {
                         Label("\(kind.plural) only", systemImage: "xmark.circle.fill").font(.subheadline.weight(.medium))
                     }
                     .buttonStyle(.bordered)
@@ -229,7 +240,7 @@ struct PlaceView: View {
                 } description: {
                     Text("Notes you make here stay in this folder.")
                 } actions: {
-                    Menu("New") { NewNoteButtons(actions: actions) }.buttonStyle(.borderedProminent)
+                    Menu("New") { NewButtons() }.buttonStyle(.borderedProminent)
                 }
             }
         }
@@ -247,14 +258,14 @@ extension NoteKind {
     }
 }
 
-struct NewNoteButtons: View {
-    let actions: LibraryActions
-
+struct NewButtons: View {
     var body: some View {
-        Button("Import a file", systemImage: "square.and.arrow.down") { actions.importFile() }
-        Button("Notebook", systemImage: NoteKind.notebook.symbol) { actions.newNotebook() }
-        Button("Document", systemImage: NoteKind.document.symbol) { actions.newDocument() }
-        Button("Whiteboard", systemImage: NoteKind.whiteboard.symbol) { actions.newWhiteboard() }
+        ActionButton(.newNotebook, "Notebook")
+        ActionButton(.newDocument, "Document")
+        ActionButton(.newWhiteboard, "Whiteboard")
+        ActionButton(.newFolder, "Folder")
+        Divider()
+        ActionButton(.importFile)
     }
 }
 

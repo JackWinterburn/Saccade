@@ -24,8 +24,8 @@ struct FolderMenu: View {
     let browser: LibraryBrowser
 
     var body: some View {
-        Button("New folder inside", systemImage: "folder.badge.plus") { browser.sheet = .folder(nil, parent: folder.id) }
         Button("Name and colour", systemImage: "pencil") { browser.sheet = .folder(folder, parent: folder.parent) }
+        Button("New folder inside", systemImage: "folder.badge.plus") { browser.sheet = .folder(nil, parent: folder.id) }
         Button("Move to…", systemImage: "folder") { browser.sheet = .moveFolder(folder) }
         Divider()
         Button("Delete folder", systemImage: "trash", role: .destructive) { browser.delete(folder, from: library) }
@@ -146,6 +146,7 @@ struct MoveSheet: View {
 
     let library: Library
     let moving: Moving
+    var onMove: () -> Void = {}
     @State private var creating = false
     @Environment(\.dismiss) private var dismiss
 
@@ -210,6 +211,7 @@ struct MoveSheet: View {
         case .notes(let ids): library.move(ids, to: target)
         case .folder(let folder): library.moveFolder(folder.id, to: target)
         }
+        onMove()
         dismiss()
     }
 }

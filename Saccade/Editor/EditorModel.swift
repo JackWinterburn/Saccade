@@ -33,6 +33,10 @@ final class EditorModel {
     /// The highlight whose note is being written.
     var noteEditor: MarkReference?
     var errorMessage: String?
+    /// What's open beside the page.
+    var panel: Panel?
+    var photoSource: PhotoSource?
+    private(set) var isExporting = false
     /// Says what a finger gesture just did, because there's no button press to show it.
     private(set) var notice: Notice?
 
@@ -48,6 +52,8 @@ final class EditorModel {
     private(set) var highlightCount = 0
     /// The reader stopped the words without leaving, so the whole sentence is shown.
     private(set) var isPaused = false
+
+    enum Panel { case pages, paper }
 
     struct Notice: Equatable {
         var text: LocalizedStringKey
@@ -78,7 +84,7 @@ final class EditorModel {
         self.library = library
         player = RSVPPlayer(index: doc.text) { [weak doc] in doc?.note.pages ?? [] }
         if doc.note.kind == .pdf { tools.tool = .read } else if [.read, .laser].contains(tools.tool) { tools.tool = .pen }
-        readingMode = UserDefaults.standard.string(forKey: "readingMode").flatMap(ReadingMode.init)
+        readingMode = Self.savedMode
         matchInkToPaper()
         player.onWord = { [weak self] in self?.wordChanged() }
         player.onPage = { [weak self] in self?.pageTurned() }
@@ -419,6 +425,26 @@ final class EditorModel {
         }
     }
 
+    /// Settings may have changed how and how fast to read.
+    func settingsChanged() {
+        readingMode = Self.savedMode
+        canvas?.showMarker(page: marker?.page ?? 0, readingMode == nil ? nil : markerRect)
+        updateMarkerVisibility()
+        player.settingsChanged()
+    }
+
+    private static var savedMode: ReadingMode? { UserDefaults.standard.string(forKey: "readingMode").flatMap(ReadingMode.init) }
+
+    func exportPDF() {
+        canvas?.endEditing()
+        canvas?.commitInk()
+        isExporting = true
+        Task {
+            do { try await Exporter.share(doc) } catch { errorMessage = "The PDF couldn’t be exported. \(error.localizedDescription)" }
+            isExporting = false
+        }
+    }
+
     // MARK: Photos and pages
 
     func addPhoto(_ data: Data) async {
@@ -467,7 +493,6 @@ final class EditorModel {
         doc.editPages { pages in
             for index in pages.indices where pages[index].pdfIndex == nil { pages[index].dark = isDark ? true : nil }
         }
-        if doc.note.kind != .pdf { library.usesDarkPaper = isDark }
         matchInkToPaper()
     }
 

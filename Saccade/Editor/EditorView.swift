@@ -3,10 +3,6 @@ import SwiftUI
 struct EditorView: View {
     @Bindable var model: EditorModel
     let onClose: () -> Void
-    @State private var showsPages = false
-    @State private var photoSource: PhotoSource?
-    @State private var exporting = false
-    @State private var showsPaper = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.notesSidebar) private var sidebar
@@ -41,9 +37,9 @@ struct EditorView: View {
             if model.stage != nil { RSVPStage(model: model) }
         }
         .animation(.snappy(duration: 0.2), value: model.notice)
-        .sheet(isPresented: $showsPages) { PagesSheet(model: model) }
+        .sheet(isPresented: shows(.pages)) { PagesSheet(model: model) }
         .sheet(item: $model.noteEditor, onDismiss: model.noteEditorClosed) { MarkNoteEditor(model: model, reference: $0) }
-        .picksPhotos(from: $photoSource) { await model.addPhoto($0) } onError: { model.errorMessage = $0 }
+        .picksPhotos(from: $model.photoSource) { await model.addPhoto($0) } onError: { model.errorMessage = $0 }
         .dropDestination(for: Data.self) { items, _ in
             guard let data = items.first else { return false }
             Task { await model.addPhoto(data) }
@@ -55,6 +51,8 @@ struct EditorView: View {
         } message: { Text(model.errorMessage ?? "") }
         .persistentSystemOverlays(model.isReading ? .hidden : .automatic)
     }
+
+    private func shows(_ panel: EditorModel.Panel) -> Binding<Bool> { Binding { model.panel == panel } set: { if !$0, model.panel == panel { model.panel = nil } } }
 
     private var besideNotes: Bool { sidebar?.wrappedValue == true }
 
@@ -70,9 +68,9 @@ struct EditorView: View {
             HStack(spacing: 0) {
                 BarButton("Undo", "arrow.uturn.backward") { model.undo() }
                 if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { model.redo() } }
-                PhotoMenu(source: $photoSource)
+                PhotoMenu(source: $model.photoSource)
                 if model.doc.note.kind != .whiteboard {
-                    BarButton("Pages and highlights", "square.grid.2x2") { showsPages = true }
+                    BarButton("Pages and highlights", "square.grid.2x2") { model.panel = .pages }
                 }
                 moreMenu
             }
@@ -84,32 +82,16 @@ struct EditorView: View {
 
     private var moreMenu: some View {
         Menu {
-            if sizeClass != .regular {
-                Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
-                Divider()
-            }
-            if model.doc.note.kind != .whiteboard {
-                Button(model.doc.note.kind == .pdf ? "Add note page after this one" : "Add page after this one", systemImage: "doc.badge.plus") { model.addPage() }
-            }
-            if model.doc.note.pages.contains(where: { $0.pdfIndex == nil }) {
-                Button("Paper and line spacing", systemImage: "squareshape.split.3x3") { showsPaper = true }
-                Toggle("Dark paper", systemImage: "moon", isOn: Binding { model.usesDarkPaper } set: { model.setDarkPaper($0) })
-            }
+            if sizeClass != .regular { ActionButton(.redo) }
+            if model.doc.note.kind != .whiteboard { ActionButton(.addPage) }
+            if model.paperPage != nil { ActionButton(.paper) }
+            NoteSection(library: model.library, note: model.doc.note)
             Divider()
-            LinkedFrom(library: model.library, note: model.doc.note)
-            Button("Export as PDF", systemImage: "square.and.arrow.up") {
-                model.canvas?.endEditing()
-                model.canvas?.commitInk()
-                exporting = true
-                Task {
-                    do { try await Exporter.share(model.doc) } catch { model.errorMessage = "The PDF couldn’t be exported. \(error.localizedDescription)" }
-                    exporting = false
-                }
-            }
-            .disabled(exporting)
+            ActionButton(.exportPDF)
+            ActionButton(.palette, "Commands")
         } label: { BarIcon(symbol: "ellipsis") }
             .accessibilityLabel("More")
-            .popover(isPresented: $showsPaper) { PaperSettings(model: model, library: model.library).presentationCompactAdaptation(.popover) }
+            .popover(isPresented: shows(.paper)) { PaperSettings(model: model, library: model.library).presentationCompactAdaptation(.popover) }
     }
 
     // MARK: Bottom bar

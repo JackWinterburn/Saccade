@@ -13,7 +13,6 @@ struct Sidebar: View {
     let actions: LibraryActions
     /// The note on screen, if there is one.
     let open: Note?
-    @Binding var column: NavigationSplitViewColumn
 
     private enum Row: Identifiable {
         case folder(Folder, depth: Int), note(Note, depth: Int)
@@ -49,7 +48,17 @@ struct Sidebar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(DropMark(drops: browser.drops, target: .top))
             }
-            Section { row(.trash) }
+            Section {
+                row(.trash)
+                Button { AppState.shared.showSettings() } label: {
+                    Label { Text("Settings").foregroundStyle(Theme.ink) } icon: { Image(systemName: "gearshape").foregroundStyle(Theme.accent) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("settings")
+                .listRowBackground(Color.clear)
+            }
         }
         .listStyle(.sidebar)
         .onAppear {
@@ -68,7 +77,7 @@ struct Sidebar: View {
 
     private func row(_ place: Place, unfolds: Bool = false) -> some View {
         HStack(spacing: 4) {
-            PlaceRow(place: place, library: library, isOn: isOn(place)) { go(to: place) } title: {
+            PlaceRow(place: place, library: library, isOn: isOn(place)) { actions.go(to: place) } title: {
                 Label { Text(place.title(in: library)) } icon: { Image(systemName: place.symbol).foregroundStyle(Theme.accent) }
             }
             if unfolds, !library.notes(in: place).isEmpty { chevron(place, place.title(in: library)) }
@@ -95,7 +104,7 @@ struct Sidebar: View {
     private func folderRow(_ folder: Folder, _ depth: Int) -> some View {
         let place = Place.folder(folder.id)
         return HStack(spacing: 4) {
-            PlaceRow(place: place, library: library, isOn: isOn(place)) { go(to: place) } title: {
+            PlaceRow(place: place, library: library, isOn: isOn(place)) { actions.go(to: place) } title: {
                 Label { Text(folder.name).lineLimit(1) } icon: { Image(systemName: "folder.fill").foregroundStyle(folder.color.color) }
             }
             if !library.tree.children(of: folder.id).isEmpty || !library.notes(in: place).isEmpty { chevron(place, folder.name) }
@@ -154,12 +163,6 @@ struct Sidebar: View {
     // MARK: Going places
 
     private func isOn(_ place: Place) -> Bool { open == nil && browser.place == place }
-
-    private func go(to place: Place) {
-        browser.place = place
-        column = .detail
-        if open != nil { actions.close() }
-    }
 
     /// Holding something over a closed folder opens it, to get to what's inside.
     private func unfoldUnderDrag() async {

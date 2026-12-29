@@ -16,49 +16,20 @@ struct SaccadeApp: App {
     }
 }
 
-/// Builds the menu bar. SwiftUI's `commands` don't reach it on Mac Catalyst, so this uses UIKit directly.
+/// The end of the responder chain, where the menu bar's items and their shortcuts arrive.
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
-        guard builder.system == .main else { return }
-        // Added by macOS for apps that open PDFs. Notes save themselves, so none of them apply.
-        for menu in [UIMenu.Identifier.open, .openRecent, .document, .newScene] { builder.remove(menu: menu) }
-        let create = UIMenu(options: .displayInline, children: [
-            UIKeyCommand(title: "New Notebook", action: #selector(newNotebook), input: "n", modifierFlags: .command),
-            UIKeyCommand(title: "New Document", action: #selector(newDocument), input: "n", modifierFlags: [.command, .control]),
-            UIKeyCommand(title: "New Whiteboard", action: #selector(newWhiteboard), input: "n", modifierFlags: [.command, .shift]),
-            UIKeyCommand(title: "New Folder", action: #selector(newFolder), input: "n", modifierFlags: [.command, .alternate]),
-            UIKeyCommand(title: "Import…", action: #selector(importFile), input: "o", modifierFlags: .command),
-        ])
-        let sync = UIMenu(options: .displayInline, children: [UICommand(title: "Sync Between Devices…", action: #selector(showSync))])
-        builder.insertChild(sync, atStartOfMenu: .file)
-        builder.insertChild(create, atStartOfMenu: .file)
-        // Some versions of the system have this already.
-        if builder.menu(for: .sidebar) == nil {
-            let sidebar = UIKeyCommand(title: "Show or Hide Sidebar", action: #selector(toggleSidebar(_:)), input: "s", modifierFlags: [.command, .control])
-            builder.insertChild(UIMenu(identifier: .sidebar, options: .displayInline, children: [sidebar]), atStartOfMenu: .view)
-        }
-        BlockMenu.install(in: builder)
+        if builder.system == .main { MenuBar.build(with: builder) }
     }
 
-    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        let app = AppState.shared
-        switch action {
-        // These belong to the library, so they wait until the open note is closed.
-        case #selector(newFolder), #selector(showSync): return app.open == nil
-        case #selector(toggleSidebar(_:)): return app.fitsSidebar
-        default: return super.canPerformAction(action, withSender: sender)
-        }
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        if command.action == #selector(runFormat(_:)) { FormatMenu.validate(command) } else if command.action == #selector(runAction(_:)) { MenuBar.validate(command) }
     }
 
-    override func toggleSidebar(_ sender: Any?) { AppState.shared.toggleSidebar() }
-
-    @objc private func newNotebook() { AppState.shared.actions.newNotebook() }
-    @objc private func newDocument() { AppState.shared.actions.newDocument() }
-    @objc private func newWhiteboard() { AppState.shared.actions.newWhiteboard() }
-    @objc private func newFolder() { AppState.shared.actions.newFolder() }
-    @objc private func importFile() { AppState.shared.actions.importFile() }
-    @objc private func showSync() { AppState.shared.actions.showSync() }
+    @objc func runFormat(_ sender: UICommand) { FormatMenu.run(sender) }
+    @objc func runAction(_ sender: UICommand) { if let action = MenuBar.action(of: sender) { AppState.shared.perform(action) } }
 }
 
 /// The note on screen.
@@ -116,6 +87,13 @@ enum OpenNote {
         }
     }
 
+    func rename(_ title: String) {
+        switch self {
+        case .pages(let model): model.doc.rename(title)
+        case .text(let text): text.rename(title)
+        }
+    }
+
     /// Goes to the place a link is to.
     func show(_ link: NoteLink) { if case .pages(let model) = self { model.show(link) } }
 
@@ -133,6 +111,7 @@ final class AppState {
     static let shared = AppState()
     let library = Library()
     let browser = LibraryBrowser()
+    let preferences = Preferences()
     var open: OpenNote?
     var isOpening = false {
         didSet {
@@ -148,7 +127,11 @@ final class AppState {
     private(set) var isSlow = false
     @ObservationIgnored private var slowTask: Task<Void, Never>?
     var picksFile = false
-    var showsSync = false
+    private(set) var showsPalette = false
+    var showsSettings = false
+    var settingsTab: SettingsTab?
+    /// The caret was in a document when the palette opened, so that's where its commands should act.
+    private(set) var wasTyping = false
     /// A file that arrived from another app while a note was open.
     var addedTitle: String?
     /// The list of notes would leave the open one no more room than on a phone.
@@ -215,6 +198,68 @@ final class AppState {
 
     var height: CGFloat = 0
 
+    private init() {
+        library.appIsDark = { [weak self] in self?.window?.traitCollection.userInterfaceStyle == .dark }
+    }
+
+    var model: EditorModel? { if case .pages(let model) = open { model } else { nil } }
+    var document: TextNote? { if case .text(let text) = open { text } else { nil } }
+
+    /// The document with the caret in it.
+    var writing: BlockEditor? { document.flatMap { $0.editor.state.isEditing ? $0.editor : nil } }
+
+    /// The library knows about stars and folders before the open note does.
+    var openIsFavourite: Bool { open.map { open in library.notes.first { $0.id == open.note.id }?.favourite ?? open.note.favourite } ?? false }
+
+    // MARK: Commands
+
+    private var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
+
+    /// Whatever is over the window has to be dealt with first.
+    func canPerform(_ action: AppAction) -> Bool { window?.rootViewController?.presentedViewController == nil && action.isAvailable(in: self) }
+
+    /// Does what a shortcut or the menu bar asks.
+    func perform(_ action: AppAction) {
+        guard canPerform(action) else { return }
+        if action != .palette { closePalette() }
+        action.run(in: self)
+    }
+
+    func togglePalette() {
+        guard !showsPalette else { return closePalette() }
+        wasTyping = writing != nil
+        model?.hold()
+        showsPalette = true
+    }
+
+    func closePalette() {
+        guard showsPalette else { return }
+        showsPalette = false
+        returnFocus()
+    }
+
+    func showSettings(_ tab: SettingsTab? = nil) {
+        wasTyping = writing != nil
+        model?.hold()
+        settingsTab = tab
+        showsSettings = true
+    }
+
+    func settingsClosed() {
+        model?.settingsChanged()
+        returnFocus()
+    }
+
+    /// Gives the keyboard back to the note, and carries on reading if that's what was going on.
+    private func returnFocus() {
+        if let model {
+            model.canvas?.becomeFirstResponder()
+            model.release()
+        } else if wasTyping {
+            document?.editor.focus()
+        }
+    }
+
     /// Beside the library or an open note.
     func toggleSidebar() { withAnimation { browser.showsSidebar.toggle() } }
 
@@ -236,7 +281,8 @@ struct LibraryActions {
     func newNotebook() { run { try await app.library.createNotebook(in: app.currentFolder) } }
     func newDocument() { run { try await app.library.createDocument(in: app.currentFolder) } }
     func newWhiteboard() { run { try await app.library.createWhiteboard(in: app.currentFolder) } }
-    func newFolder() { if app.open == nil { app.browser.sheet = .folder(nil, parent: app.currentFolder) } }
+    func newDocument(titled title: String) { run { try await app.library.createDocument(titled: title, in: app.currentFolder) } }
+    func newFolder() { app.browser.sheet = .folder(nil, parent: app.currentFolder) }
     func importFile() { app.picksFile = true }
     func importFile(_ url: URL, into folder: UUID?) { run { try await app.library.importFile(url, in: folder) } }
     /// Files sent from other apps go to Unsorted, because the folder on screen then is only there by chance.
@@ -248,6 +294,43 @@ struct LibraryActions {
         }
     }
     func open(_ note: Note) { run { note } }
+
+    /// Shows a place in the library, closing any note over it.
+    func go(to place: Place) {
+        app.browser.place = place
+        app.browser.column = .detail
+        if app.open != nil { close() }
+    }
+
+    /// The library has a search box. Over a note, the palette does the same.
+    func search() {
+        if app.open != nil { return app.togglePalette() }
+        if app.browser.place == .trash { app.browser.place = .all }
+        app.browser.column = .detail
+        app.browser.request = .search
+    }
+
+    func toggleFavourite(_ id: UUID) {
+        app.library.toggleFavourite(id)
+        refile([id])
+    }
+
+    /// Puts the open note in Recently deleted, once what was written in it is saved.
+    func deleteOpen() {
+        guard let id = app.open?.note.id, !app.isOpening else { return }
+        close()
+        Task {
+            await app.saved()
+            app.library.trash(id)
+        }
+    }
+
+    /// An open note has a copy of its own, which has to hear about being moved or starred.
+    func refile(_ ids: Set<UUID>) {
+        guard let open = app.open, ids.contains(open.note.id), let note = app.library.notes.first(where: { $0.id == open.note.id }) else { return }
+        open.file(like: note)
+        app.browser.unfold(around: note, in: app.library.tree)
+    }
 
     func canDrop(_ item: LibraryItem, on target: DropTarget) -> Bool {
         // The open note can be moved, but not deleted from under someone.
@@ -265,9 +348,7 @@ struct LibraryActions {
         case (_, .place(.folder(let id))): _ = library.drop([item], into: id)
         default: _ = library.drop([item], into: nil)
         }
-        guard case .note(let id) = item, let open = app.open, open.note.id == id, let note = library.notes.first(where: { $0.id == id }) else { return }
-        open.file(like: note)
-        app.browser.unfold(around: note, in: library.tree)
+        if case .note(let id) = item { refile([id]) }
     }
 
     func follow(_ link: NoteLink) {
@@ -280,8 +361,6 @@ struct LibraryActions {
             return note
         }
     }
-
-    func showSync() { if app.open == nil { app.showsSync = true } }
 
     func openGuide() {
         guard let url = Bundle.main.url(forResource: "Reading with Saccade", withExtension: "pdf") else { return }
@@ -319,6 +398,7 @@ private struct RootView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     private var canShowSidebar: Bool { app.fitsSidebar && sizeClass == .regular }
     private var showsSidebar: Bool { canShowSidebar && app.browser.showsSidebar }
@@ -330,7 +410,7 @@ private struct RootView: View {
             ForEach(app.screens) { screen in
                 ZStack {
                     // Fills the edges while the note is still growing towards them.
-                    screen.content.paper.ignoresSafeArea()
+                    screen.content.paper.ignoresSafeArea().environment(\.colorScheme, screen.content.note.kind.isText ? documentScheme : colorScheme)
                     editor(screen.content)
                         // Ignored by layout, or the note would keep clear of the screen's edges until it stopped, then jump out to them.
                         .modifier(Growth(scale: screen.isShown || screen.anchor == nil || reducesMotion ? 1 : 0.94, anchor: screen.anchor ?? .center).ignoredByLayout())
@@ -342,15 +422,22 @@ private struct RootView: View {
             }
             .padding(.leading, showsSidebar ? app.browser.sidebarWidth : 0)
             .environment(\.notesSidebar, canShowSidebar ? Binding { app.browser.showsSidebar } set: { _ in app.toggleSidebar() } : nil)
+            .accessibilityHidden(app.showsPalette)
+            if app.showsPalette { CommandPalette(app: app).transition(.opacity) }
             if app.isSlow { ProgressView().controlSize(.large).padding(28).background(.regularMaterial, in: .rect(cornerRadius: 16)).transition(.opacity) }
         }
         .background(ScrollHandover(isSettled: app.open == nil ? app.screens.isEmpty : app.isCovered))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { (app.browser.width, app.height) = ($0.width, $0.height) }
-        .sheet(isPresented: $app.showsSync) { SyncSheet(library: app.library) }
+        .background(WindowTheme(theme: app.preferences.theme))
+        .animation(.easeOut(duration: 0.12), value: app.showsPalette)
+        // Something chosen from a note's menu in the palette.
+        .onChange(of: app.browser.sheet) { _, sheet in if sheet != nil { app.closePalette() } }
+        .onChange(of: app.browser.renaming) { _, note in if note != nil { app.closePalette() } }
+        .sheet(isPresented: $app.showsSettings, onDismiss: app.settingsClosed) { SettingsView(app: app) }
         .fileImporter(isPresented: $app.picksFile, allowedContentTypes: [.pdf] + MarkdownImport.types) { result in
             if case .success(let url) = result { app.actions.importFile(url, into: app.currentFolder) }
         }
-        .libraryErrors(app.library, shown: !app.showsSync)
+        .libraryErrors(app.library, shown: !app.showsSettings)
         .alert("Added to your library", isPresented: Binding { app.addedTitle != nil } set: { if !$0 { app.addedTitle = nil } }) {
             Button("OK") {}
         } message: { Text("“\(app.addedTitle ?? "")” is in Unsorted, ready when you close this note.") }
@@ -360,10 +447,12 @@ private struct RootView: View {
         }
     }
 
+    private var documentScheme: ColorScheme { app.preferences.documentTheme.isDark(appIsDark: colorScheme == .dark) ? .dark : .light }
+
     @ViewBuilder private func editor(_ open: OpenNote) -> some View {
         switch open {
         case .pages(let model): EditorView(model: model, onClose: app.actions.close)
-        case .text(let note): TextNoteView(note: note, onClose: app.actions.close)
+        case .text(let note): TextNoteView(note: note, onClose: app.actions.close).environment(\.colorScheme, documentScheme)
         }
     }
 }

@@ -92,8 +92,21 @@ struct NotePicker: View {
     }
 }
 
-/// The notes that link to this one, for its More menu.
-struct LinkedFrom: View {
+/// The part of the More menu that's the same for every kind of note.
+struct NoteSection: View {
+    let library: Library
+    let note: Note
+
+    var body: some View {
+        Divider()
+        ActionButton(.favourite)
+        ActionButton(.move)
+        LinkedFrom(library: library, note: note)
+    }
+}
+
+/// The notes that link to this one.
+private struct LinkedFrom: View {
     let library: Library
     let note: Note
 

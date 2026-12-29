@@ -69,6 +69,9 @@ final class Library {
     /// Tells this device's changes to a document from another's.
     @ObservationIgnored let device: String
     var paper: PaperDefaults { didSet { defaults.set(try? JSONEncoder().encode(paper), forKey: "paperDefaults") } }
+    /// The colour of paper that new notebooks and whiteboards start with. Those there already keep their own.
+    var paperTheme: NoteTheme { didSet { defaults.set(paperTheme.rawValue, forKey: "paperTheme") } }
+    @ObservationIgnored var appIsDark: () -> Bool = { false }
     private static let bookmarkKey = "libraryFolderBookmark"
     private static let includedKey = "includedVersions"
 
@@ -78,6 +81,8 @@ final class Library {
         device = defaults.string(forKey: "deviceID") ?? String(UUID().uuidString.prefix(8))
         defaults.set(device, forKey: "deviceID")
         paper = defaults.data(forKey: "paperDefaults").flatMap { try? JSONDecoder().decode(PaperDefaults.self, from: $0) } ?? PaperDefaults()
+        // Before there was a setting, it was whichever had been used last.
+        paperTheme = defaults.string(forKey: "paperTheme").flatMap(NoteTheme.init) ?? (defaults.bool(forKey: "darkPaper") ? .dark : .light)
         if let (folder, scope) = Self.resolveBookmark(in: defaults) {
             disk = LibraryDisk(root: folder)
             scopedURL = scope
@@ -85,7 +90,7 @@ final class Library {
         } else {
             disk = LibraryDisk(root: localRoot, isPrivate: true)
             if defaults.data(forKey: Self.bookmarkKey) != nil {
-                errorMessage = "Saccade can’t reach your sync folder, so it’s showing the notes stored on this device. Choose the folder again in Sync."
+                errorMessage = "Saccade can’t reach your sync folder, so it’s showing the notes stored on this device. Choose the folder again in Settings, under Sync."
             }
         }
     }
@@ -235,11 +240,8 @@ final class Library {
 
     // MARK: Creating
 
-    /// New notes start on whichever paper was chosen last.
-    var usesDarkPaper: Bool {
-        get { defaults.bool(forKey: "darkPaper") }
-        set { defaults.set(newValue, forKey: "darkPaper") }
-    }
+    /// Whether new notes start on black paper.
+    var usesDarkPaper: Bool { paperTheme.isDark(appIsDark: appIsDark()) }
 
     func createNotebook(paper: Paper? = nil, in folder: UUID? = nil) async throws -> Note {
         let kind = paper ?? self.paper.notebook

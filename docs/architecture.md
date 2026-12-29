@@ -4,7 +4,9 @@ Saccade is one SwiftUI and UIKit app. It runs natively on iPad and iPhone, and o
 
 ```mermaid
 flowchart TD
-    App["App<br/>AppState, menus, root view"] --> LibraryUI["Library<br/>folders, covers, deleted notes, sync sheet"]
+    App["App<br/>AppState, preferences, root view"] --> LibraryUI["Library<br/>folders, covers, deleted notes"]
+    Commands["Commands<br/>AppAction, menu bar, palette"] --> App
+    App --> Settings["Settings"]
     App --> EditorView["Editor<br/>EditorView, tool palette, pages sheet"]
     App --> TextNoteView["Documents<br/>TextNoteView"]
     TextNoteView --> TextNote["TextNote<br/>the open document"]
@@ -152,6 +154,19 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - **Folders.** The later change to a folder wins. A deleted folder leaves a marker behind, so a device that was offline can't bring it back. If two devices each move one folder into the other, both show at the top level. A note's folder is merged separately from its contents (`filedAt`), so writing on one device doesn't undo filing on another.
 - **Changing folder.** `LibraryDisk.absorb` carries notes across when you start or stop syncing. It records which versions have already been folded in, so a side with nothing new gives way to the other, and only real divergence is merged.
 - **Limits.** "Delete for good" removes a note from the current folder only. A copy left from before you started syncing comes back if you stop.
+
+## Commands and shortcuts
+
+`AppAction` lists everything the app can be told to do, with its name, symbol, shortcut, whether it's available now, and what it does. The menu bar, the ⌘K palette, the in-app menus and the list in Settings are all made from it, so a new command is added once.
+
+- **Keys with ⌘ or ⌃** are in the main menu (`MenuBar`), which iPadOS shows when ⌘ is held. **Plain keys** such as `P` come from `CanvasController.keyCommands` instead. In the menu they would fire while typing.
+- **A clash loses a whole menu.** If a menu contains a key that another one has, iPadOS leaves all of it out without a word. “Use Selection for Find” has ⌘E there, which did this to Forme's Format menu. `FormatMenu` takes that item out, and puts links on ⇧⌘K because ⌘K is the palette. It has Forme's other keys as they are, so change both together.
+- **Availability.** Nothing is available while a sheet or popover is up, because a command would act behind it.
+- **The keyboard.** The palette takes it from the note. `AppState.returnFocus` gives it back, before the command runs.
+
+## Themes
+
+`Preferences` holds the app's theme and the documents' theme. The app's is set on the window, so that sheets and menus follow it. The documents' is set on the document's own view. Notebooks and whiteboards store their paper in each page, so `Library.paperTheme` is only what new ones start with.
 
 ## Known limits
 

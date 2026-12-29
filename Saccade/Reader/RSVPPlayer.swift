@@ -46,6 +46,12 @@ final class RSVPPlayer {
         skipsFurniture = UserDefaults.standard.bool(forKey: "skipsFurniture")
     }
 
+    /// Takes in what was chosen in Settings while this note was open.
+    func settingsChanged() {
+        wpm = UserDefaults.standard.integer(forKey: paceKey)
+        skipsFurniture = UserDefaults.standard.bool(forKey: "skipsFurniture")
+    }
+
     /// Goes to a word, or the next readable one after it. Returns false at the end of the document.
     @discardableResult
     func go(to target: ReadingPosition) async -> Bool {

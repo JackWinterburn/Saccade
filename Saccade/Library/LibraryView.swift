@@ -10,7 +10,6 @@ struct LibraryView: View {
     let open: Note?
     /// The note has finished appearing, and nothing here but the sidebar can be seen.
     let isCovered: Bool
-    @State private var column = NavigationSplitViewColumn.detail
     @State private var newTitle = ""
     /// The first notes screen, and the folders opened on top of it. They follow `browser.place`, and Back changes it.
     @State private var root = Place.all
@@ -19,8 +18,8 @@ struct LibraryView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        NavigationSplitView(columnVisibility: columns, preferredCompactColumn: $column) {
-            Sidebar(library: library, browser: browser, actions: actions, open: open, column: $column)
+        NavigationSplitView(columnVisibility: columns, preferredCompactColumn: $browser.column) {
+            Sidebar(library: library, browser: browser, actions: actions, open: open)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 >= 200 { browser.sidebarWidth = $0 } }
                 .background(BarStyle())
                 .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 360)
@@ -44,13 +43,13 @@ struct LibraryView: View {
         .sheet(item: $browser.sheet) { sheet in
             switch sheet {
             case .folder(let folder, let parent): FolderEditor(library: library, folder: folder, parent: parent)
-            case .moveNotes(let ids): MoveSheet(library: library, moving: .notes(ids))
+            case .moveNotes(let ids): MoveSheet(library: library, moving: .notes(ids)) { actions.refile(ids) }
             case .moveFolder(let folder): MoveSheet(library: library, moving: .folder(folder))
             }
         }
         .alert("Rename", isPresented: Binding { browser.renaming != nil } set: { if !$0 { browser.renaming = nil } }, presenting: browser.renaming) { note in
             TextField("Title", text: $newTitle)
-            Button("Rename") { library.rename(note.id, to: newTitle) }
+            Button("Rename") { if let open = actions.app.open, open.note.id == note.id { open.rename(newTitle) } else { library.rename(note.id, to: newTitle) } }
             Button("Cancel", role: .cancel) {}
         }
         .onChange(of: browser.renaming) { _, note in if let note { newTitle = note.title } }

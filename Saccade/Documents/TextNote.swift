@@ -14,6 +14,9 @@ final class TextNote {
     @ObservationIgnored let library: Library
     /// Choosing a note to link to.
     var isLinking = false
+    var showsOutline = false
+    var photoSource: PhotoSource?
+    private(set) var isExporting = false
     @ObservationIgnored private var textDirty = false
     @ObservationIgnored private var noteDirty = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -29,6 +32,7 @@ final class TextNote {
         disk = library.disk
         var theme = BlockTheme()
         theme.accent = Theme.uiAccent
+        theme.size = AppState.shared.preferences.documentSize.rawValue
         let disk = disk, id = note.id, drawings = Drawings(disk, note: id)
         self.drawings = drawings
         editor = BlockEditor(document, device: library.device, theme: theme, embeds: [Drawings.kind: DrawingEmbed(drawings: drawings)])
@@ -165,6 +169,15 @@ final class TextNote {
     }
 
     // MARK: Exporting
+
+    func share(_ make: @escaping (TextNote) async throws -> URL) {
+        editor.endEditing()
+        isExporting = true
+        Task {
+            do { Exporter.present(try await make(self)) } catch { errorMessage = "The document couldn’t be exported. \(error.localizedDescription)" }
+            isExporting = false
+        }
+    }
 
     /// The document with its title on top, unless it already starts with it.
     var printed: BlockDocument {

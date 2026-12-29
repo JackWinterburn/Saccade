@@ -8,10 +8,20 @@ import UniformTypeIdentifiers
 @MainActor @Observable
 final class LibraryBrowser {
     var place: Place {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(place), forKey: "place") }
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(place), forKey: "place")
+            if place != oldValue { kind = nil }
+        }
     }
     var sheet: LibrarySheet?
     var renaming: Note?
+    /// Show only this kind of note.
+    var kind: NoteKind?
+    /// Something asked of whichever notes screen is in view, by a shortcut or the palette.
+    var request: Request?
+    enum Request { case search, select }
+    /// On iPhone, whether the places or the notes are on screen.
+    var column = NavigationSplitViewColumn.detail
     var deleting: Folder?
     /// What the sidebar shows the insides of.
     var unfolded: Set<Place> = []

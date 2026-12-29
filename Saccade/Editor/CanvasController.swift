@@ -128,6 +128,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         observeTools()
     }
 
+    var hasInkSelection: Bool { lasso.hasSelection }
+
     /// Something on the page is selected, so touches belong to it and not to the tool.
     private var hasSelection: Bool { editor != nil || shapes.editor != nil }
 
@@ -447,7 +449,10 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         refresh()
     }
 
-    private func zoomBy(_ factor: CGFloat) {
+    /// The whole width of a page. A whiteboard has no useful width, so it goes to its actual size.
+    func resetZoom() { canvas.setZoomScale(isBoard ? 1 : canvas.minimumZoomScale, animated: true) }
+
+    func zoom(by factor: CGFloat) {
         let target = min(max(canvas.zoomScale * factor, canvas.minimumZoomScale), canvas.maximumZoomScale)
         canvas.setZoomScale(target, animated: true)
     }
@@ -1126,47 +1131,21 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             key("z", "Undo", #selector(undoEdit), .command), key("z", "Redo", #selector(redoEdit), [.command, .shift]),
             key(UIKeyCommand.inputEscape, "Back to the page", #selector(escape)),
         ]
-        if let mode = model.readingMode, model.canRead {
-            commands.append(key(" ", model.isReading ? "Pause or carry on" : mode.name, #selector(toggleReading)))
-        }
-        if model.isReading {
-            commands += [
-                key(UIKeyCommand.inputLeftArrow, "Previous sentence", #selector(previousSentence)),
-                key(UIKeyCommand.inputRightArrow, "Next sentence", #selector(nextSentence)),
-                key(UIKeyCommand.inputUpArrow, "Faster", #selector(faster)),
-                key(UIKeyCommand.inputDownArrow, "Slower", #selector(slower)),
-                key("h", "Highlight this sentence", #selector(highlightSentence)),
-                key("n", "Add a note", #selector(noteSentence)),
-            ]
-        } else {
-            commands += [
-                key("=", "Zoom in", #selector(zoomIn), .command), key("-", "Zoom out", #selector(zoomOut), .command),
-                key("v", "Read and select", #selector(pickTool)), key("p", "Pen", #selector(pickTool)),
-                key("m", "Highlighter", #selector(pickTool)), key("e", "Eraser", #selector(pickTool)),
-                key("l", "Lasso", #selector(pickTool)), key("t", "Text", #selector(pickTool)),
-                key("k", "Laser pointer", #selector(pickTool)),
-            ]
+        // The keys without ⌘, which would be typed if there were anywhere to type. `MenuBar` has the rest.
+        let app = AppState.shared, groups: [AppAction.Group] = [.reading, .tools]
+        for action in groups.flatMap(AppAction.all) where action != .stopReading && action.isAvailable(in: app) {
+            guard let shortcut = action.shortcut, shortcut.isPlain else { continue }
+            commands.append(UIKeyCommand(title: action.title(in: app), action: #selector(runAction), input: shortcut.input, modifierFlags: shortcut.modifiers, propertyList: action.rawValue))
+            commands.last?.wantsPriorityOverSystemBehavior = true
         }
         return commands
     }
 
+    @objc private func runAction(_ sender: UICommand) { if let action = MenuBar.action(of: sender) { AppState.shared.perform(action) } }
     @objc private func undoEdit() { model.undo() }
     @objc private func redoEdit() { model.redo() }
     @objc private func escape() {
         if model.isReading { model.stopReading() } else if hasSelection { endEditing() } else if lasso.hasSelection { lasso.deselect() } else { clearSelection(); model.activeMark = nil }
-    }
-    @objc private func toggleReading() { model.toggleReading() }
-    @objc private func previousSentence() { model.player.step(-1) }
-    @objc private func nextSentence() { model.player.step(1) }
-    @objc private func faster() { model.player.wpm += 25 }
-    @objc private func slower() { model.player.wpm -= 25 }
-    @objc private func highlightSentence() { model.highlightCurrentSentence() }
-    @objc private func noteSentence() { model.noteCurrentSentence() }
-    @objc private func zoomIn() { zoomBy(1.25) }
-    @objc private func zoomOut() { zoomBy(0.8) }
-    @objc private func pickTool(_ command: UIKeyCommand) {
-        let keys: [String: Tool] = ["v": .read, "p": .pen, "m": .highlighter, "e": .eraser, "l": .lasso, "t": .text, "k": .laser]
-        if let tool = keys[command.input ?? ""] { tools.tool = tool }
     }
 }
 

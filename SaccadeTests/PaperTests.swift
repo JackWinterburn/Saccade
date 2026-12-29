@@ -109,7 +109,7 @@ import UIKit
 
     @Test(arguments: [true, false]) func exportsLookLikeThePage(isDark: Bool) async throws {
         let library = library()
-        library.usesDarkPaper = isDark
+        library.paperTheme = isDark ? .dark : .light
         var note = try await library.createNotebook(paper: .plain)
         #expect(note.pages[0].isDark == isDark, "new notes use the paper chosen last")
         note.title = "Export \(isDark)"
