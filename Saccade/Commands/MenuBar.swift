@@ -28,6 +28,15 @@ enum MenuBar {
         builder.insertChild(UIMenu(identifier: .sidebar, options: .displayInline, children: [command(.sidebar)]), atStartOfMenu: .view)
         builder.insertChild(group([.palette]), atStartOfMenu: .view)
 
+        // A Mac doesn't give this app one. The items go to whatever has the keyboard, or else to `AppDelegate`.
+        if builder.menu(for: .find) == nil {
+            builder.insertChild(UIMenu(title: "Find", identifier: .find, children: [
+                UIKeyCommand(title: "Find…", action: #selector(UIResponderStandardEditActions.find(_:)), input: "f", modifierFlags: .command),
+                UIKeyCommand(title: "Find and Replace…", action: #selector(UIResponderStandardEditActions.findAndReplace(_:)), input: "f", modifierFlags: [.command, .alternate]),
+                UIKeyCommand(title: "Find Next", action: #selector(UIResponderStandardEditActions.findNext(_:)), input: "g", modifierFlags: .command),
+                UIKeyCommand(title: "Find Previous", action: #selector(UIResponderStandardEditActions.findPrevious(_:)), input: "g", modifierFlags: [.command, .shift]),
+            ]), atEndOfMenu: .edit)
+        }
         FormatMenu.install(in: builder)
         // After that, as the system's own zoom items go away with its Format menu.
         builder.insertChild(group([.zoomIn, .zoomOut, .resetZoom]), atEndOfMenu: .view)

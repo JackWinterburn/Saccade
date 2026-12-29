@@ -28,6 +28,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         if command.action == #selector(runFormat(_:)) { FormatMenu.validate(command) } else if command.action == #selector(runAction(_:)) { MenuBar.validate(command) }
     }
 
+    /// What ⌘F looks through when nothing with the keyboard has its own: the document on screen, or the library.
+    private var search: AppAction? { [.find, .search].first { ($0 == .find || AppState.shared.open == nil) && AppState.shared.canPerform($0) } }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(find(_:)) ? search != nil : super.canPerformAction(action, withSender: sender)
+    }
+
+    override func find(_ sender: Any?) { if let search { AppState.shared.perform(search) } }
+
     @objc func runFormat(_ sender: UICommand) { FormatMenu.run(sender) }
     @objc func runAction(_ sender: UICommand) { if let action = MenuBar.action(of: sender) { AppState.shared.perform(action) } }
 }
