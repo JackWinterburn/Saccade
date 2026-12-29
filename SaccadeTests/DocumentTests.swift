@@ -1,6 +1,7 @@
 import Forme
 import PDFKit
 import PencilKit
+import SwiftUI
 import Testing
 import UIKit
 @testable import Saccade
@@ -31,6 +32,55 @@ import UIKit
         let blocks = try await TextNote.open(found, in: again).editor.document.blocks
         #expect(blocks.prefix(3).map(\.kind) == [.heading1, .todo, .image] && blocks[1].isDone && blocks[1].text.runs.last == .init("flights", [.bold]))
         #expect(FileManager.default.fileExists(atPath: again.disk.photoURL(found.id, try #require(blocks[2].source)).path))
+    }
+
+    @Test func aPhotoCanBeReplacedAndItsCaptionFound() async throws {
+        let library = library(), note = try await library.createDocument()
+        let text = try await TextNote.open(note, in: library)
+        await text.addPhoto(photo())
+        let image = try #require(text.editor.document.blocks.first { $0.kind == .image })
+        text.editor.change(image.id) { $0.caption = "The heron"; $0.imageScale = 0.5 }
+        // Nothing was asked for yet.
+        await text.replacePhoto(photo())
+        #expect(text.editor.block(image.id)?.source == image.source)
+        text.editor.onReplaceImage?(image.id)
+        #expect(text.replacementSource == .library && text.photoSource == nil)
+        await text.replacePhoto(photo())
+        let after = try #require(text.editor.block(image.id))
+        #expect(after.source != image.source && after.caption == "The heron" && after.imageScale == 0.5 && text.errorMessage == nil)
+        await text.flush()
+        #expect(library.search("heron").map(\.id) == [note.id])
+    }
+
+    /// The document has the keyboard when a photo is opened, and would keep Esc for itself.
+    @Test(arguments: [false, true]) func escClosesAPhotoSeenFullScreen(onceOpen: Bool) async throws {
+        let library = library(), text = try await TextNote.open(library.createDocument(), in: library)
+        await text.addPhoto(photo())
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), root = UIHostingController(rootView: BlockEditorView(text.editor))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        func wait(_ test: () -> Bool) async throws { for _ in 0..<150 where !test() { try await Task.sleep(for: .milliseconds(20)) } }
+        func open() -> UIAccessibilityCustomAction? { all(root.view).compactMap { ($0 as? UIImageView)?.accessibilityCustomActions?.first { $0.name == "Full screen" } }.first }
+        try await wait { open() != nil }
+        text.editor.focus()
+        #expect(text.editor.state.isEditing)
+        let action = try #require(open())
+        _ = action.actionHandler?(action)
+        let viewer = try #require(root.presentedViewController)
+        try await wait { viewer.isFirstResponder }
+        // It has the keyboard before it has finished opening, so a quick Esc comes in the middle of that.
+        if onceOpen { try await wait { !viewer.isBeingPresented } }
+        #expect(viewer.isFirstResponder && !text.editor.state.isEditing && viewer.isBeingPresented != onceOpen)
+        let escape = try #require(viewer.keyCommands?.first { $0.input == UIKeyCommand.inputEscape })
+        // To whatever has the keyboard, as a real key goes.
+        #expect(UIApplication.shared.sendAction(escape.action!, to: nil, from: escape, for: nil))
+        try await wait { root.presentedViewController == nil }
+        #expect(root.presentedViewController == nil && !text.editor.keepsFocusAway)
+        try await wait { text.editor.state.isEditing }
+        #expect(text.editor.state.isEditing, "the caret comes back")
     }
 
     @Test func searchLooksInsideDocuments() async throws {
