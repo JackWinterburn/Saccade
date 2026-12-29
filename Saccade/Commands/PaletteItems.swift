@@ -7,12 +7,16 @@ struct PaletteItem: Identifiable {
     let id: String
     let title: String
     let symbol: String
+    /// In place of the symbol, for a document with one of its own.
+    var emoji: String?
     var tint = Theme.quiet
     var detail: String?
     var shortcut: Shortcut?
     var isOn = false
     /// Other words that find it.
     var words = ""
+    /// Left out until something is typed, as there are many like it.
+    var waits = false
     /// Only for notes, which can also be renamed, moved and so on from here.
     var note: Note?
     let run: @MainActor () -> Void
@@ -42,7 +46,8 @@ struct PaletteItems {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
             let recent = notes.filter { $0.id != app.open?.note.id }.prefix(5).map { item($0) }
-            return ([PaletteSection(title: "Recent notes", items: recent)] + commands).filter { !$0.items.isEmpty }
+            let ready = commands.map { PaletteSection(title: $0.title, items: $0.items.filter { !$0.waits }) }
+            return ([PaletteSection(title: "Recent notes", items: recent)] + ready).filter { !$0.items.isEmpty }
         }
         var found = [ranked("Notes", notes.prefix(5000).map { item($0) }, query, limit: 12), ranked("Folders", places, query, limit: 6), ranked("Commands", commands.flatMap(\.items), query, limit: 12)]
         found.sort { $0.best > $1.best }
@@ -68,7 +73,7 @@ struct PaletteItems {
     // MARK: Notes and folders
 
     private func item(_ note: Note, detail: String? = nil) -> PaletteItem {
-        PaletteItem(id: note.id.uuidString, title: note.title, symbol: note.kind.symbol, detail: detail ?? app.library.tree[note.folder]?.name, isOn: note.id == app.open?.note.id, note: note) { [app] in
+        PaletteItem(id: note.id.uuidString, title: note.title, symbol: note.kind.symbol, emoji: app.library.icon(of: note), detail: detail ?? app.library.tree[note.folder]?.name, isOn: note.id == app.open?.note.id, note: note) { [app] in
             app.actions.open(note)
         }
     }
@@ -102,7 +107,8 @@ struct PaletteItems {
         var sections = [PaletteSection(title: "Selection", items: selection(app)), PaletteSection(title: "This folder", items: folder(app))]
         let groups: [AppAction.Group] = app.open == nil ? [.create, .go, .app] : [.reading, .document, .page, .tools, .modes, .note, .create, .go, .app]
         for group in groups {
-            var items = AppAction.all(in: group).filter { $0 != .palette && $0.isAvailable(in: app) }.map { action in
+            // Over a note, searching is what the palette is doing.
+            var items = AppAction.all(in: group).filter { $0 != .palette && ($0 != .search || app.open == nil) && $0.isAvailable(in: app) }.map { action in
                 PaletteItem(id: action.rawValue, title: action.title(in: app), symbol: action.symbol(in: app), shortcut: action.shortcut, isOn: action.isOn(in: app), words: action.info.words) { action.run(in: app) }
             }
             if group == .document { items += text(app) }
@@ -167,14 +173,23 @@ struct PaletteItems {
         }
         let styles: [FormeModel.TextStyle] = [.bold, .italic, .underline, .strikethrough, .highlight, .code]
         var items = styles.map { item(.style($0), words: "format style", isOn: editor.state.styles.contains($0)) }
+        items.append(item(.lastColor, words: "color format"))
+        items += (ColorChoice.all(background: false) + ColorChoice.all(background: true)).map { choice in
+            let isOn = choice.color != nil && (choice.isBackground ? editor.state.background : editor.state.color) == choice.color
+            let title = choice.isBackground || choice.color == nil ? choice.title : "\(choice.title) text"
+            return PaletteItem(id: "text.color.\(title)", title: title, symbol: "paintpalette", tint: choice.color.map { Color(editor.theme.color($0)) } ?? Theme.quiet, isOn: isOn, words: "colour color format", waits: true) { editor.run(.color(choice)) }
+        }
         items.append(item(.link, "Add a web link", words: "url address"))
         items += BlockCommand.kinds.map { kind in
             let name = kind == .paragraph ? "plain text" : BlockCommand.turnInto(kind).title.lowercased()
             return item(.turnInto(kind), "Turn into \(name)", words: "block format", isOn: editor.state.kind == kind)
         }
-        items += [item(.turnInto(.table), "Add a table", words: "insert grid"), item(.turnInto(.divider), "Add a divider", words: "insert line rule")]
+        items += [item(.turnInto(.table), "Add a table", words: "insert grid"), item(.turnInto(.divider), "Add a divider", words: "insert line rule"),
+                  item(.turnInto(.contents), "Add a table of contents", words: "insert toc outline index headings"),
+                  item(.turnInto(.equation), "Add an equation", words: "insert maths math latex formula"), item(.inlineEquation, "Add an inline equation", words: "insert maths math latex formula"),
+                  item(.turnInto(.template), "Add a template button", words: "insert repeat copy")]
         items += [item(.moveUp, "Move block up"), item(.moveDown, "Move block down"), item(.duplicate, "Duplicate block"),
-                  item(.fold, words: "collapse heading"), item(.delete, "Delete block")]
+                  item(.fold, words: "collapse heading toggle"), item(.delete, "Delete block")]
         return items
     }
 

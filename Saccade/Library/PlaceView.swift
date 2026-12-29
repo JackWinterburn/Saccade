@@ -348,6 +348,7 @@ private struct NoteCard: View {
                 .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
+                    if let icon = library.icon(of: note) { Text(icon).font(.subheadline).accessibilityHidden(true) }
                     Text(note.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2)
                     if note.favourite { Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.accent).accessibilityLabel("Favourite") }
                 }
@@ -381,7 +382,7 @@ private struct TrashList: View {
                 List(library.trashed) { note in
                     HStack(spacing: 18) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(note.title)
+                            Text([library.icon(of: note), note.title].compactMap(\.self).joined(separator: " ")).accessibilityLabel(note.title)
                             Text("Goes back to \(library.tree[note.folder]?.name ?? "Unsorted")").font(.caption).foregroundStyle(Theme.quiet)
                         }
                         Spacer()

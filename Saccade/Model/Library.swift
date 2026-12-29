@@ -4,7 +4,7 @@ import Observation
 import PDFKit
 
 enum LibraryError: LocalizedError {
-    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, trashedNote(String), folderUnavailable, ownFolder, unreadableDocument
+    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, missingFile, notAFile, noRoom(Int), trashedNote(String), folderUnavailable, ownFolder, unreadableDocument
 
     var errorDescription: String? {
         switch self {
@@ -15,6 +15,9 @@ enum LibraryError: LocalizedError {
         case .notText: "That file isn’t text Saccade can read."
         case .textTooLarge(let bytes): "That file is \(bytes.formatted(.byteCount(style: .file))). Text files need to be under \(MarkdownImport.bytes.formatted(.byteCount(style: .file)))."
         case .missingNote: "That note isn’t in this library. It may have been deleted, or still be on its way from another device."
+        case .missingFile: "A picture, drawing or file in it isn’t on this device yet. Try again once it has arrived."
+        case .notAFile: "Folders can’t be added. Compress it first, and add the file that makes."
+        case .noRoom(let bytes): "It’s \(bytes.formatted(.byteCount(style: .file))), and there isn’t enough room on this device for a copy."
         case .trashedNote(let title): "“\(title)” is in Recently deleted. Put it back to open it."
         case .notAPhoto: "That file isn’t a photo Saccade can read."
         case .folderUnavailable: "Saccade can’t open that folder. Choose it again, or pick a different one."
@@ -38,11 +41,16 @@ final class Library {
     private(set) var places: [UUID: LastSeen] = [:]
     /// What each document says, for searching.
     private(set) var words: [UUID: String] = [:]
+    /// The emoji of each document that has been read, or that it has none.
+    private var icons: [UUID: String?] = [:]
     /// The notes each document links to.
     private var links: [UUID: Set<UUID>] = [:]
     /// What was last on screen on this device, read from the defaults once.
     @ObservationIgnored private var seenHere: [UUID: LastSeen?] = [:]
     @ObservationIgnored private var wordsAsOf: [UUID: Date] = [:]
+    /// The synced blocks in documents that have been read, and which each has.
+    @ObservationIgnored private(set) var synced: SyncedBlocks
+    @ObservationIgnored private var syncedIn: [UUID: Set<UUID>] = [:]
     /// Includes deleted folders; `tree` has only the ones to show.
     private var folders: [UUID: Folder] = [:] {
         didSet {
@@ -71,6 +79,8 @@ final class Library {
     var paper: PaperDefaults { didSet { defaults.set(try? JSONEncoder().encode(paper), forKey: "paperDefaults") } }
     /// The colour of paper that new notebooks and whiteboards start with. Those there already keep their own.
     var paperTheme: NoteTheme { didSet { defaults.set(paperTheme.rawValue, forKey: "paperTheme") } }
+    /// The font and so on that new documents start with. It's written into each one, so changing this later leaves them be.
+    var pageStyle: PageStyle { didSet { defaults.set(try? JSONEncoder().encode(pageStyle.values), forKey: "pageStyle") } }
     @ObservationIgnored var appIsDark: () -> Bool = { false }
     private static let bookmarkKey = "libraryFolderBookmark"
     private static let includedKey = "includedVersions"
@@ -80,7 +90,9 @@ final class Library {
         self.defaults = defaults
         device = defaults.string(forKey: "deviceID") ?? String(UUID().uuidString.prefix(8))
         defaults.set(device, forKey: "deviceID")
+        synced = SyncedBlocks(device: device)
         paper = defaults.data(forKey: "paperDefaults").flatMap { try? JSONDecoder().decode(PaperDefaults.self, from: $0) } ?? PaperDefaults()
+        pageStyle = PageStyle(defaults.data(forKey: "pageStyle").flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: $0) } ?? [:])
         // Before there was a setting, it was whichever had been used last.
         paperTheme = defaults.string(forKey: "paperTheme").flatMap(NoteTheme.init) ?? (defaults.bool(forKey: "darkPaper") ? .dark : .light)
         if let (folder, scope) = Self.resolveBookmark(in: defaults) {
@@ -178,6 +190,7 @@ final class Library {
         if notes.contains(where: { gone.contains($0.id) }) { notes.removeAll { gone.contains($0.id) } }
         // Before the words, which only searching needs.
         loaded = true
+        await readSynced(Set(synced.documents.keys))
         await readWords(from: disk)
     }
 
@@ -209,15 +222,68 @@ final class Library {
             // One that has yet to arrive is tried again next time.
             guard let document = try? await disk.document(note.id) else { continue }
             guard disk === self.disk, !Task.isCancelled else { return }
+            await readSynced(document.syncedIDs.filter { synced.document($0) == nil })
+            guard disk === self.disk, !Task.isCancelled else { return }
             index(document, for: note)
         }
     }
 
+    // MARK: Synced blocks
+
+    /// Reads synced blocks that are new or have changed. Every document that shows one is then up to date.
+    func readSynced(_ ids: Set<UUID>) async {
+        guard !ids.isEmpty else { return }
+        let disk = disk, synced = synced
+        var changed: Set<UUID> = []
+        for (id, file) in await disk.synced(ids) {
+            let before = synced.document(id)
+            if let file { synced.merge(id, file) } else { synced.isMissing(id) }
+            if synced.document(id)?.blocks != before?.blocks { changed.insert(id) }
+        }
+        if disk === self.disk { await indexAgain(changed) }
+    }
+
+    /// Writes down those that have changed. The caller has the store and the disk that go together, as the library may have moved.
+    func save(_ synced: SyncedBlocks, to disk: LibraryDisk) async throws {
+        let ids = synced.unsaved
+        for id in ids {
+            guard let document = synced.document(id) else { continue }
+            synced.saved(id, try await disk.save(document, synced: id))
+        }
+        if synced === self.synced { await indexAgain(ids) }
+    }
+
+    /// Documents that aren't open have their words from their own files, where a synced block's are only as new as the last save.
+    private func indexAgain(_ ids: Set<UUID>) async {
+        guard !ids.isEmpty else { return }
+        let disk = disk
+        for note in notes where syncedIn[note.id]?.isDisjoint(with: ids) == false {
+            guard let document = try? await disk.document(note.id), disk === self.disk else { continue }
+            index(document, for: note)
+        }
+    }
+
+    /// The other notes a synced block is in, by name.
+    func showing(synced id: UUID, besides note: UUID) -> [Note] {
+        active.filter { $0.id != note && syncedIn[$0.id]?.contains(id) == true }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     /// Notes what a document says and links to.
     func index(_ document: BlockDocument, for note: Note) {
+        var document = document
+        document.show { synced.document($0) }
+        syncedIn[note.id] = document.syncedIDs
         words[note.id] = document.plainText
         links[note.id] = Set(document.noteLinks.map(\.note))
         wordsAsOf[note.id] = note.modifiedAt
+        // Setting it, even to the same, redraws every list of notes.
+        if icons[note.id] != .some(document.settings.icon) { icons[note.id] = .some(document.settings.icon) }
+    }
+
+    /// A document's own emoji. What it says itself goes before what its note says, which an older version of the app forgets.
+    func icon(of note: Note) -> String? {
+        if let known = icons[note.id] { return known }
+        return note.kind.isText ? note.icon : nil
     }
 
     /// The notes with a link to this one, by name.
@@ -250,14 +316,15 @@ final class Library {
     }
 
     func createDocument(in folder: UUID? = nil) async throws -> Note {
-        try await add(Note(title: Note.untitledDocument, kind: .document, folder: folder, pages: []))
+        try await createDocument(titled: Note.untitledDocument, in: folder)
     }
 
     func createDocument(titled title: String, _ blocks: [Block] = [], in folder: UUID?) async throws -> Note {
         let note = Note(title: title, kind: .document, folder: folder, pages: [])
-        if !blocks.isEmpty {
-            var document = BlockDocument()
-            document.update(to: blocks, by: device)
+        var document = BlockDocument()
+        document.set(pageStyle, by: device)
+        if !blocks.isEmpty { document.update(to: blocks, by: device) }
+        if !blocks.isEmpty || !document.settings.isEmpty {
             // First, so there's never a note without what's in it.
             try await disk.save(document, for: note.id)
             index(document, for: note)
@@ -494,7 +561,8 @@ final class Library {
         folders = [:]
         readings = [:]
         places = [:]
-        (words, links, wordsAsOf) = ([:], [:], [:])
+        (words, links, wordsAsOf, syncedIn, icons) = ([:], [:], [:], [:], [:])
+        synced = SyncedBlocks(device: device)
         loaded = false
         startWatching()
     }

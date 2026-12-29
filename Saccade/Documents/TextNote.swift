@@ -12,31 +12,60 @@ final class TextNote {
     @ObservationIgnored let drawings: Drawings
     @ObservationIgnored let disk: LibraryDisk
     @ObservationIgnored let library: Library
+    @ObservationIgnored private let synced: SyncedBlocks
+    /// The names that files got when their blocks went into a synced block, in case undo brings the old ones back.
+    @ObservationIgnored private var shared: [String: String] = [:]
     /// Choosing a note to link to.
     var isLinking = false
+    /// The blocks to move, while choosing a document to move them to.
+    var moving: [UUID]?
     var showsOutline = false
     var photoSource: PhotoSource?
+    /// Choosing a photo to go in another's place. Apart from the one above, so that giving up on it leaves nothing behind for the next photo added.
+    var replacementSource: PhotoSource?
+    @ObservationIgnored private var replaced: UUID?
+    /// What's being copied into the document, if it's taking a while.
+    var adding: String?
+    /// Looks pages up for bookmarks.
+    @ObservationIgnored var fetcher: any LinkFetching = WebLinkFetcher()
+    /// Asks whether a very large file should be added.
+    @ObservationIgnored var confirmsLarge: (_ name: String, _ bytes: Int) async -> Bool = TextNote.askAboutLarge
+    /// Choosing a picture for the cover.
+    var coverSource: PhotoSource?
+    /// The template button being changed, and choosing a photo to go in it.
+    var template: TemplateDraft?
+    var templatePhotoSource: PhotoSource?
     private(set) var isExporting = false
     @ObservationIgnored private var textDirty = false
     @ObservationIgnored private var noteDirty = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     static func open(_ note: Note, in library: Library) async throws -> TextNote {
-        let disk = library.disk
-        return TextNote(note, try await disk.document(note.id) ?? BlockDocument(), library)
+        let disk = library.disk, document = try await disk.document(note.id) ?? BlockDocument()
+        await library.readSynced(document.syncedIDs)
+        return TextNote(note, document, library)
     }
 
     private init(_ note: Note, _ document: BlockDocument, _ library: Library) {
         self.note = note
         self.library = library
         disk = library.disk
+        synced = library.synced
         var theme = BlockTheme()
         theme.accent = Theme.uiAccent
         theme.size = AppState.shared.preferences.documentSize.rawValue
         let disk = disk, id = note.id, drawings = Drawings(disk, note: id)
         self.drawings = drawings
-        editor = BlockEditor(document, device: library.device, theme: theme, embeds: [Drawings.kind: DrawingEmbed(drawings: drawings)])
+        editor = BlockEditor(document, device: library.device, theme: theme, embeds: [Drawings.kind: DrawingEmbed(drawings: drawings)], synced: synced)
+        // One that was pasted, and isn't in any document that has been read.
+        synced.onNeeds = { [weak library] id in Task { await library?.readSynced([id]) } }
+        editor.syncedActions = { [weak library] synced in
+            library?.showing(synced: synced, besides: id).map { note in
+                UIAction(title: note.title, image: UIImage(systemName: "doc.text")) { _ in AppState.shared.actions.follow(NoteLink(note: note.id)) }
+            } ?? []
+        }
         drawings.editor = editor
+        editor.floatsContents = AppState.shared.preferences.floatingContents
         drawings.onChange = { [weak self] in self?.touch(text: false) }
         editor.image = { disk.blockURL(id, $0) }
         editor.linkSchemes.insert(NoteLink.scheme)
@@ -50,14 +79,30 @@ final class TextNote {
             let folded = editor?.folded.map(\.uuidString) ?? []
             if folded.isEmpty { UserDefaults.standard.removeObject(forKey: foldedKey) } else { UserDefaults.standard.set(folded, forKey: foldedKey) }
         }
+        // Nor is which tab is open.
+        let tabsKey = "tabs.\(id.uuidString)"
+        for (tabs, open) in UserDefaults.standard.dictionary(forKey: tabsKey) as? [String: String] ?? [:] { if let tabs = UUID(uuidString: tabs) { editor.openTabs[tabs] = open } }
+        editor.onOpenTab = { [weak editor, weak drawings] in
+            drawings?.activate(nil)
+            guard let editor else { return }
+            let open = editor.openTabs.filter { editor.block($0.key) != nil }.map { ($0.key.uuidString, $0.value) }
+            if open.isEmpty { UserDefaults.standard.removeObject(forKey: tabsKey) } else { UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: open), forKey: tabsKey) }
+        }
         let link = BlockInsert("Link to note", symbol: "link", aliases: ["page", "reference", "backlink"], typed: "[[") { [weak self] _ in self?.isLinking = true }
         editor.inserts = [link, BlockInsert("Drawing", symbol: "scribble", aliases: ["handwriting", "ink", "sketch", "pencil", "whiteboard"]) { [weak drawings] _ in drawings?.insert() }]
+        editor.blockActions = blockActions
         editor.onChange = { [weak self] in
             self?.touch(text: true)
             self?.drawings.documentChanged()
         }
+        editor.onReplaceImage = { [weak self] id in
+            self?.replaced = id
+            self?.replacementSource = .library
+        }
         editor.onImageData = { [weak self] data in Task { await self?.addPhoto(data) } }
         editor.onImageFile = { [weak self] source, data in Task { await self?.keep(data, as: source) } }
+        setUpMedia()
+        offerHeader()
     }
 
     /// Takes in changes from other devices, until it's closed.
@@ -98,11 +143,26 @@ final class TextNote {
         }
     }
 
-    /// A photo or drawing that came with blocks pasted from another document.
+    /// The old photo's file stays, in case this is undone.
+    func replacePhoto(_ data: Data) async {
+        guard let id = replaced else { return }
+        do {
+            let photo = try await disk.addPhoto(data, note: note.id)
+            editor.replaceImage(id, with: photo.name, size: photo.size)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// A photo, drawing or other file that came with blocks pasted from another document.
     private func keep(_ data: Data, as name: String) async {
         if let file = Drawings.file(name) { return drawings.keep(data, as: file) }
-        guard name == (name as NSString).lastPathComponent, !name.hasPrefix("."), data.count <= PhotoLimit.bytes, PhotoInfo(data) != nil else { return }
-        do { try await disk.writePhoto(data, name: name, note: note.id) } catch { errorMessage = error.localizedDescription }
+        guard name == (name as NSString).lastPathComponent, !name.hasPrefix("."), data.count <= PhotoLimit.bytes, PhotoInfo(data) != nil || Self.isStoredName(name),
+              !LibraryDisk.isThere(disk.blockURL(note.id, name)) else { return }
+        do {
+            try await disk.writePhoto(data, name: name, note: note.id)
+            editor.media.filesChanged()
+        } catch { errorMessage = error.localizedDescription }
     }
 
     // MARK: Saving
@@ -120,11 +180,19 @@ final class TextNote {
 
     func flush() async {
         saveTask?.cancel()
+        guard noteDirty else {
+            // One whose file had gone, or that an older version of the app changed. The document has the words too, so it can wait.
+            if !synced.unsaved.isEmpty { try? await library.save(synced, to: disk) }
+            return
+        }
+        await shareFiles()
+        // Saved already, while the files were being copied.
         guard noteDirty else { return }
         let savesText = textDirty, document = editor.document
         (textDirty, noteDirty) = (false, false)
         note.modifiedAt = Date()
         note.editedAt = note.modifiedAt
+        note.icon = document.settings.icon
         do {
             try await drawings.save()
         } catch {
@@ -132,6 +200,9 @@ final class TextNote {
             errorMessage = "Your latest changes aren’t saved yet. \(error.localizedDescription)"
             return
         }
+        var failure: Error?
+        // First, but the document has a copy of what's in them, so it's worth saving either way.
+        do { try await library.save(synced, to: disk) } catch { failure = error }
         if savesText {
             do {
                 // Before the note, whose new date tells other devices to look here.
@@ -144,10 +215,39 @@ final class TextNote {
         }
         library.index(document, for: note)
         await library.save(note).value
+        if let failure {
+            (textDirty, noteDirty) = (true, true)
+            errorMessage = "Your latest changes to a synced block aren’t saved yet. \(failure.localizedDescription)"
+        }
+    }
+
+    /// Files in synced blocks are kept with those, for the other documents that show them. One that hasn't arrived here is left
+    /// as it is, as waiting for it would hold up saving the words, and tried again next time.
+    func shareFiles() async {
+        let inside = editor.document.blocks.filter { !$0.files.isEmpty && editor.syncedID(holding: $0.id) != nil }
+        guard !inside.isEmpty else { return }
+        do { try await drawings.save() } catch { return }
+        for block in inside {
+            for file in Set(block.files) where shared[file] == nil {
+                switch disk.state(of: file, note: note.id) {
+                case .ready:
+                    guard let name = try? await disk.share(file, from: note.id) else { continue }
+                    (shared[file], shared[name]) = (name, name)
+                    drawings.renamed(file, to: name)
+                case .away: disk.download(file, note: note.id)
+                default: continue
+                }
+            }
+            // Only ink gets another name. A template button can have some too.
+            let names = shared.filter { $0.key != $0.value }
+            guard let now = editor.block(block.id), now.files.contains(where: { names[$0] != nil }) else { continue }
+            editor.change(block.id, undoable: false) { $0.props = $0.props.mapValues { $0.renaming(names) } }
+        }
     }
 
     func close() async {
         library.onExternalChange = nil
+        editor.media.stop()
         editor.endEditing()
         await flush()
     }
@@ -163,7 +263,10 @@ final class TextNote {
 
     /// Merging needs no care about what's unsaved here: each block says which changes it has seen.
     func reloadFromDisk() async {
-        if let document = try? await disk.document(note.id) { editor.merge(document) }
+        let document = try? await disk.document(note.id)
+        await library.readSynced(editor.document.syncedIDs.union(document?.syncedIDs ?? []))
+        if let document { editor.merge(document) }
+        editor.media.filesChanged()
         await drawings.reload()
         if !noteDirty, let latest = await disk.note(note.id), latest.modifiedAt > note.modifiedAt { note = latest }
     }
@@ -181,9 +284,11 @@ final class TextNote {
 
     /// The document with its title on top, unless it already starts with it.
     var printed: BlockDocument {
-        let blocks = editor.document.blocks
-        guard note.title != Note.untitledDocument, blocks.first?.text.plain.trimmingCharacters(in: .whitespaces) != note.title else { return BlockDocument(blocks) }
-        return BlockDocument([Block(.heading1, RichText(note.title))] + blocks)
+        let document = editor.document, blocks = document.blocks
+        guard note.title != Note.untitledDocument, blocks.first?.text.plain.trimmingCharacters(in: .whitespaces) != note.title else { return BlockDocument(blocks, settings: document.settings) }
+        var title = Block(.heading1, RichText(note.title))
+        title.isTitle = true
+        return BlockDocument([title] + blocks, settings: document.settings)
     }
 
     func exportPDF() async throws -> URL {
@@ -194,23 +299,28 @@ final class TextNote {
         return url
     }
 
-    /// One file, or a zipped folder when there are photos to go with it.
+    /// One file, or a zipped folder when there are photos or other files to go with it.
     func exportMarkdown() async throws -> URL {
         try await drawings.save()
         // Nothing else reads ink, so drawings go as pictures.
         var pictures: [String: Data] = [:]
-        let blocks = printed.blocks.map { block in
-            guard block.kind == Drawings.kind, let file = Drawings.file(block.source), let data = try? Data(contentsOf: disk.inkURL(note.id, file)),
+        let (whole, places) = exported(printed.blocks)
+        let blocks = whole.map { block in
+            guard block.kind == Drawings.kind, let source = block.source, let file = Drawings.file(source), let data = try? Data(contentsOf: disk.blockURL(note.id, source)),
                   let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink) else { return block }
             let name = "\(file.uuidString).png"
             pictures[name] = picture
-            return Block.image(name, width: DrawingEmbed.width, height: DrawingEmbed.height(block))
+            var image = Block.image(name, width: DrawingEmbed.width, height: DrawingEmbed.height(block))
+            // In the same column.
+            image.place = block.place
+            return image
         }
-        let sources = Set(blocks.compactMap(\.source))
+        let sources = Set(blocks.filter { $0.kind == .image }.compactMap(\.source))
         let photos = sources.map(editor.image).compactMap(\.self).filter { FileManager.default.fileExists(atPath: $0.path) }
-        let text = Markdown.write(blocks) { "photos/\(($0 as NSString).lastPathComponent)" }
+        let attached = places.map { (from: disk.blockURL(note.id, $0.key), to: $0.value) }
+        let text = Markdown.write(blocks) { places[$0] ?? "photos/\(($0 as NSString).lastPathComponent)" }
         let file = Exporter.file(note.title, "md")
-        guard !photos.isEmpty || !pictures.isEmpty else {
+        guard !photos.isEmpty || !pictures.isEmpty || !attached.isEmpty else {
             try Data(text.utf8).write(to: file)
             return file
         }
@@ -219,9 +329,11 @@ final class TextNote {
             let holder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             let folder = holder.appending(path: file.deletingPathExtension().lastPathComponent, directoryHint: .isDirectory)
             defer { try? files.removeItem(at: holder) }
-            try files.createDirectory(at: folder.appending(path: "photos"), withIntermediateDirectories: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !photos.isEmpty || !pictures.isEmpty { try files.createDirectory(at: folder.appending(path: "photos"), withIntermediateDirectories: true) }
             try Data(text.utf8).write(to: folder.appending(path: file.lastPathComponent))
             for photo in photos { try LibraryDisk.read(photo).write(to: folder.appending(path: "photos/\(photo.lastPathComponent)")) }
+            for (from, to) in attached { try LibraryDisk.copy(from, to: folder.appending(path: to)) }
             for (name, picture) in pictures { try picture.write(to: folder.appending(path: "photos/\(name)")) }
             let zip = file.deletingPathExtension().appendingPathExtension("zip")
             var result: Result<Void, Error> = .failure(CocoaError(.fileWriteUnknown)), failure: NSError?

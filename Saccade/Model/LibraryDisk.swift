@@ -13,8 +13,11 @@ import PencilKit
 ///     <note id>/place.json           the page last on screen, for PDFs
 ///     <note id>/pages/<page id>.json photos, text boxes, highlights
 ///     <note id>/ink/<page id>.ink    PencilKit drawing, on a page or in a document
-///     <note id>/photos/<file>
+///     <note id>/photos/<file>        photos, and any other file in a document
 ///     folders/<folder id>.json       name, colour and parent of one folder
+///     synced/<id>.json               a synced block, which any number of documents show
+///     synced/ink/<id>.ink            a drawing in one
+///     synced/photos/<file>           a picture or any other file in one
 ///
 /// Notes don't move on disk when they change folder; `note.json` says which one they're in. Each page and each folder is its own file, so edits to different ones on different devices never collide. All access is
 /// coordinated, which is what makes the folder safe inside iCloud Drive.
@@ -25,9 +28,10 @@ actor LibraryDisk {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private var known: [UUID: (stamp: Stamp, stored: Stored)] = [:]
+    private var syncedAsOf: [UUID: Stamp] = [:]
 
     /// Whether only this app ever touches the folder. Then nothing has to be waited for before reading, as it does with iCloud.
-    private let isPrivate: Bool
+    let isPrivate: Bool
 
     init(root: URL, isPrivate: Bool = false) {
         self.root = root
@@ -41,7 +45,8 @@ actor LibraryDisk {
     nonisolated func inkURL(_ id: UUID, _ page: UUID) -> URL { folder(id).appending(path: "ink/\(PageFile(page: page, kind: .ink).name)") }
     /// The file for a picture or a drawing in a document. Only ever one of the note's own, whatever a pasted block says.
     nonisolated func blockURL(_ id: UUID, _ source: String) -> URL {
-        Drawings.file(source).map { inkURL(id, $0) } ?? photoURL(id, (source as NSString).lastPathComponent)
+        let shared = sharedURL(source)
+        return Self.isThere(shared) ? shared : Drawings.file(source).map { inkURL(id, $0) } ?? photoURL(id, (source as NSString).lastPathComponent)
     }
 
     // MARK: Notes
@@ -126,6 +131,7 @@ actor LibraryDisk {
     }
 
     func delete(_ id: UUID) throws {
+        try keepShared(from: id)
         var failure: Error?
         var coordinationError: NSError?
         NSFileCoordinator(filePresenter: presenter)
@@ -171,7 +177,7 @@ actor LibraryDisk {
 
     /// One drawing, or nil if it hasn't arrived.
     func ink(_ page: UUID, note id: UUID) -> Data? {
-        let url = inkURL(id, page)
+        let url = blockURL(id, PageFile(page: page, kind: .ink).name)
         resolveConflicts(at: url) { Merge.pageFile($0, $1, kind: .ink) }
         return try? read(url)
     }
@@ -186,7 +192,10 @@ actor LibraryDisk {
 
     /// Nil if there's nothing yet, which can be because it's still on its way from another device.
     func document(_ id: UUID) throws -> BlockDocument? {
-        let url = documentURL(id)
+        try blocks(at: documentURL(id))
+    }
+
+    private func blocks(at url: URL) throws -> BlockDocument? {
         resolveConflicts(at: url, merge: Merge.documentFile)
         guard let data = try? read(url) else {
             // Something is there, so it mustn't be mistaken for an empty document and written over.
@@ -205,6 +214,113 @@ actor LibraryDisk {
         return merged
     }
 
+    /// Ink in a document, or in one of the synced blocks it shows.
+    func writeInk(_ data: Data, _ file: UUID, note id: UUID) throws { try write(data, to: blockURL(id, PageFile(page: file, kind: .ink).name)) }
+
+    // MARK: Synced blocks
+
+    nonisolated private var syncedURL: URL { root.appending(path: "synced", directoryHint: .isDirectory) }
+    nonisolated private func syncedURL(_ id: UUID) -> URL { syncedURL.appending(path: "\(id.uuidString).json") }
+    /// Where a synced block's picture or drawing is. No single note has it, so none can take it along when it's deleted.
+    nonisolated private func sharedURL(_ source: String) -> URL {
+        syncedURL.appending(path: Drawings.file(source).map { "ink/\(PageFile(page: $0, kind: .ink).name)" } ?? "photos/\((source as NSString).lastPathComponent)")
+    }
+
+    nonisolated func isShared(_ source: String) -> Bool { Self.isThere(sharedURL(source)) }
+
+    /// Synced blocks, leaving out those that haven't changed since they were last asked for. Nil for one that isn't there, which
+    /// can be because it's still on its way.
+    func synced(_ ids: Set<UUID>) -> [UUID: BlockDocument?] {
+        var result: [UUID: BlockDocument?] = [:]
+        for id in ids {
+            let url = syncedURL(id), values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .ubiquitousItemHasUnresolvedConflictsKey])
+            let stamp = Stamp(dates: [values?.contentModificationDate], sizes: [values?.fileSize])
+            if values != nil, values?.ubiquitousItemHasUnresolvedConflicts != true, syncedAsOf[id] == stamp { continue }
+            // One that can't be read is left alone, and saving over it is refused.
+            guard let document = try? self.synced(id) else { continue }
+            syncedAsOf[id] = document == nil ? nil : stamp
+            result[id] = .some(document)
+        }
+        return result
+    }
+
+    private func synced(_ id: UUID) throws -> BlockDocument? { try blocks(at: syncedURL(id)) }
+
+    /// As with a document, takes in what another device has put there, and returns the two together.
+    func save(_ document: BlockDocument, synced id: UUID) throws -> BlockDocument {
+        let merged = try synced(id).map { BlockDocument.merge(document, $0) } ?? document
+        try write(Self.encoder.encode(merged), to: syncedURL(id))
+        return merged
+    }
+
+    /// Puts a file where a synced block's belong, and gives the name it has there. The note keeps its own, as undo may bring back
+    /// a block that shows it. Nil if there's no such file.
+    nonisolated func share(_ source: String, from id: UUID) async throws -> String? {
+        if isShared(source) { return source }
+        let url = blockURL(id, source)
+        guard Self.isThere(url) else { return nil }
+        guard Drawings.file(source) != nil else {
+            try await share(at: url, as: source)
+            return source
+        }
+        return try await shareInk(source, from: id)
+    }
+
+    /// It can be a film, so it's copied by the system, away from the queue.
+    nonisolated private func share(at url: URL, as name: String) async throws {
+        let target = sharedURL(name), presenter = presenter
+        try await Task.detached { try Self.copy(url, to: target, presenter: presenter) }.value
+    }
+
+    /// Ink goes on changing, so the two mustn't be taken for one.
+    private func shareInk(_ source: String, from id: UUID) throws -> String {
+        let name = PageFile(page: UUID(), kind: .ink).name
+        try write(try Drawings.file(source).flatMap { ink($0, note: id) } ?? read(blockURL(id, source)), to: sharedURL(name))
+        return name
+    }
+
+    /// The names of everything kept for synced blocks, in one of the folders.
+    nonisolated private func sharedNames(_ folder: String) -> [String] { Self.fileNames(in: syncedURL.appending(path: folder)) }
+
+    private var syncedIDs: [UUID] { sharedNames("").compactMap { $0.hasSuffix(".json") ? UUID(uuidString: ($0 as NSString).deletingPathExtension) : nil } }
+
+    /// Before a note is deleted. A synced block can still need a file that only this note has, if it hadn't come from iCloud when
+    /// it was to be shared.
+    private func keepShared(from id: UUID) throws {
+        var needed = Set(syncedIDs.flatMap { ((try? synced($0)) ?? nil)?.blocks.flatMap(\.files) ?? [] })
+        if let document = (try? document(id)) ?? nil { for (_, copy) in document.copies { needed.formUnion(copy.blocks.flatMap(\.files)) } }
+        for name in needed where !isShared(name) {
+            let own = blockURL(id, name), target = sharedURL(name)
+            for (from, to) in [(own, target), (Self.standIn(own), Self.standIn(target))] where FileManager.default.fileExists(atPath: from.path) {
+                try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                // Moved and not copied, or it would have to come from iCloud first.
+                try FileManager.default.moveItem(at: from, to: to)
+            }
+        }
+    }
+
+    /// Brings in another library's synced blocks. They're merged, so it does no harm to do it again.
+    private func absorbSynced(from other: LibraryDisk) async throws -> Int {
+        for name in other.sharedNames("photos") where !isShared(name) { try await share(at: other.sharedURL(name), as: name) }
+        for name in other.sharedNames("ink") where Drawings.file(name) != nil {
+            let theirs = try Self.read(other.sharedURL(name))
+            if let ours = try? read(sharedURL(name)) {
+                if ours != theirs, let merged = Merge.pageFile(ours, theirs, kind: .ink) { try write(merged, to: sharedURL(name)) }
+            } else {
+                try write(theirs, to: sharedURL(name))
+            }
+        }
+        var unreadable = 0
+        for id in await other.syncedIDs {
+            guard let theirs = try? await other.synced(id) else {
+                unreadable += 1
+                continue
+            }
+            _ = try save(theirs, synced: id)
+        }
+        return unreadable
+    }
+
     // MARK: Photos
 
     /// Keeps a photo with the note, under a new name.
@@ -220,6 +336,16 @@ actor LibraryDisk {
         try write(data, to: photoURL(id, name))
     }
 
+    /// Copies one of a document's files into another note, and gives the name it has there. Nil if there's no such file.
+    nonisolated func copyFile(_ source: String, from id: UUID, to other: UUID) async throws -> String? {
+        let url = blockURL(id, source), name = "\(UUID().uuidString).\(url.pathExtension)"
+        guard Self.isThere(url) else { return nil }
+        if let page = Drawings.file(source) { try await copyInk(page, from: id, to: blockURL(other, name)) } else { try await copyFile(at: url, as: name, note: other) }
+        return name
+    }
+
+    private func copyInk(_ page: UUID, from id: UUID, to target: URL) throws { try write(try ink(page, note: id) ?? read(inkURL(id, page)), to: target) }
+
     func importPDF(from source: URL, note id: UUID) throws {
         let data = try Self.read(source, presenter: presenter)
         try write(data, to: pdfURL(id))
@@ -232,7 +358,8 @@ actor LibraryDisk {
     /// When both sides have moved on, they are merged.
     func absorb(_ other: LibraryDisk, included: IncludedVersions) async throws -> (included: IncludedVersions, unreadable: Int) {
         var included = included
-        var unreadable = 0
+        // Before the documents that show them.
+        var unreadable = try await absorbSynced(from: other)
         let ours = Dictionary(folders().map { ($0.id, $0.modifiedAt) }) { first, _ in first }
         for folder in await other.folders() where folder.modifiedAt > ours[folder.id] ?? .distantPast { try save(folder) }
         for id in await other.noteIDs() {
@@ -270,10 +397,7 @@ actor LibraryDisk {
         // Documents know which side has seen what, so they can always be merged.
         if let document = try await other.document(id) { try save(document, for: id) }
         let photos = other.folder(id).appending(path: "photos")
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: photos.path)) ?? []
-        where !FileManager.default.fileExists(atPath: photoURL(id, name).path) {
-            try writePhoto(Self.read(photos.appending(path: name)), name: name, note: id)
-        }
+        for name in Self.fileNames(in: photos) where !Self.isThere(photoURL(id, name)) { try await copyFile(at: photos.appending(path: name), as: name, note: id) }
         // Last, so a copy that stops halfway is picked up again next time.
         var result = theirs
         if !replacing {
@@ -307,16 +431,9 @@ actor LibraryDisk {
 
     private func read(_ url: URL) throws -> Data {
         // Asking for one that isn't there takes as long as reading it, and most notes lack some.
-        guard isThere(url) else { throw CocoaError(.fileReadNoSuchFile) }
+        guard Self.isThere(url) else { throw CocoaError(.fileReadNoSuchFile) }
         // Files are only ever replaced whole, so there's always a complete one to read.
         return isPrivate ? try Data(contentsOf: url, options: .mappedIfSafe) : try Self.read(url, presenter: presenter)
-    }
-
-    /// Here, or in iCloud with only a stand-in here so far.
-    private func isThere(_ url: URL) -> Bool {
-        let files = FileManager.default
-        return files.fileExists(atPath: url.path)
-            || files.fileExists(atPath: url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).icloud").path)
     }
 
     /// Blocks until the file is available locally, downloading it from iCloud when needed.

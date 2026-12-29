@@ -13,6 +13,7 @@ Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native
 - **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners, and can be filled with colour and written in.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards, on white or black paper. Pages fill the screen from edge to edge.
 - **Type documents.** Headings, lists, to-dos, code and photos, in blocks you can drag around. Made for a keyboard, with room for handwriting too.
+- **Make them yours.** Give a document an emoji and a cover, and add buttons that put in blocks you use often.
 - **Connect them.** Link one note to another, and collect a PDF's highlights in a document that leads back to each page.
 - **Point things out.** A laser pointer draws glowing lines that fade by themselves.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
@@ -56,7 +57,7 @@ Shortcuts work on a Mac, and with a keyboard on iPad and iPhone. **Settings > Ke
 **Settings** is at the bottom of the sidebar, in the library's **More (…)** menu, and on ⌘,.
 
 - **Appearance:** light or dark for the app, for documents, and for new notebooks and whiteboards, each on its own. Also the size of text in documents.
-- **New notes:** the paper and spacing that new notes start with.
+- **New notes:** the font and width that new documents start with, and the paper and spacing of other new notes.
 - **Drawing:** drawing with a finger, neat shapes, the eraser and the laser pointer.
 - **Reading:** the reading mode, its speeds, and how words look.
 - **Keyboard shortcuts**, **Sync** and **About**.
@@ -89,7 +90,7 @@ Notes are kept in a `Saccade` folder there. Each page is its own file, so editin
 
 Documents are combined block by block. If both devices changed the same paragraph, you get both versions, one after the other, to choose between.
 
-Update Saccade on every device at the same time. A version from before tables and drawings existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
+Update Saccade on every device at the same time. A version from before tables, drawings or toggles existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
 
 ## Pages and paper
 
@@ -111,19 +112,39 @@ The red line under a PDF in the library shows how far through it you are. It goe
 
 Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item is a block.
 
-- **Add a block:** press `/` and choose, or type what you want in Markdown: `# ` for a heading, `- ` for a list, `[] ` for a to-do, `> ` for a quote.
+- **Add a block:** press `/` and choose, or type what you want in Markdown: `# ` for a heading, `- ` for a list, `[] ` for a to-do, `> ` for a quote, `>> ` for a toggle list.
 - **Style words:** use the bar at the bottom, or type `**bold**`, `*italic*` or `` `code` ``.
+- **Colour words or blocks:** the palette button in the same bar colours the words you've selected, or what's behind them. For a whole block, type `/red` or `/blue background`, or use its menu.
 - **Move a block:** drag the dots beside it. Anything indented beneath it comes too.
-- **Change or delete a block:** tap or click the dots.
-- **Export:** **More (…)**, as a PDF or Markdown. With photos or drawings, Markdown comes as a zip.
+- **Change or delete a block:** tap or click the dots. You can also copy a link to the block there, or move it to another document with everything indented beneath it.
+- **Change a callout:** tap its icon to choose another, or an emoji, and a colour.
+- **Export:** **More (…)**, as a PDF or Markdown. With photos, drawings or files, Markdown comes as a zip.
 
 Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
 
 **Drawings.** Press the squiggle button at the top, or type `/drawing`. An Apple Pencil draws in the box straight away. With a finger or mouse, tap the box first, so that you can still scroll past it. It grows as you near the bottom, and the grip there changes its height. Press **Done** to go back to typing. Drawings use the pen, highlighter and eraser only.
 
-**Tables.** Type `/table`. Tab and Return move on, and add a row at the end. The table button in the bar at the bottom adds and deletes rows and columns.
+**Tables.** Type `/table`. Tab and Return move on, and add a row at the end. The table button in the bar at the bottom adds, moves and deletes rows and columns, colours cells, merges them, and adds header rows and columns. Drag a column's edge to change its width, and double-click it to go back. To select several cells, drag across them with a mouse, use Shift with a click or an arrow, or choose **Select cells** and drag the corner.
 
-**Folding.** The arrow beside a heading hides everything under it. The **Outline** button at the top lists the headings, to go to one or to fold them all. What you fold stays folded on that device only.
+**Equations.** Type `$$` on an empty line, or `/equation`, then write LaTeX such as `\frac{a}{b}` and press Return. For one among the words, type `$x^2$`, or select the words and press ⌥⌘E. Tap an equation to change it. Prices such as $5 stay as they are.
+
+**Photos.** Tap or click a photo, then drag either side to resize it, or press **…** to align it, add a caption, describe it for VoiceOver, replace it or see it full screen. Esc closes the full-screen view.
+
+**Web bookmarks.** Type `/bookmark` and give an address, or paste one on an empty line and press **Show as bookmark**. The page is looked up then, and again only if you choose **Refresh**. What it said is kept in the document, so it shows offline and on your other devices. The website sees an ordinary request from your connection, with nothing about you or the document.
+
+**Files.** Type `/file`, `/pdf`, `/audio` or `/video`, or drag files in. Tap one to open it, and press **…** to share it or save a copy, or to show a PDF's pages or a player in the document. Files are copied into the document and sync with it, however large. Saccade asks first about any over 250 MB, because of the room they take on every device.
+
+**Page style.** **More (…) > Page style** has the font, small text and full width, for this document only. The number of words is at the bottom of the same menu, or of the words selected.
+
+**Tabs.** Type `/tabs`. Each tab holds blocks of its own, with one tab on show at a time. Press **+** to add one, and press the open tab, or hold any of them, to rename, move or delete it. Drop a block on a tab to put it there. ⌃Tab goes to the next one. Which tab is open is remembered on that device only, and exports have all of them, one after another.
+
+**Synced blocks.** The same blocks in several places, in one document or many: change one and they all change. Type `/synced`, or choose **Turn into synced block** beside a block. Then copy it from its menu and paste it wherever else it should be. The menu also lists the other documents it's in. **Unsync here** makes ordinary blocks of one place and leaves the rest.
+
+**Code.** Type three backticks, and the language if you like, then Return. The buttons in the corner change the language and copy the code.
+
+**Dates and emoji.** Type `@` and a date, such as `@friday` or `@3 March`, and choose it from the list. Tap a date to change it. For an emoji, type `:` and the start of its name.
+
+**Folding.** The arrow beside a heading hides everything under it, and the triangle beside a toggle hides what's indented beneath it. The **Outline** button at the top lists the headings, to go to one or to fold everything. What you fold stays folded on that device only.
 
 **Links between notes.** Type `[[` and choose a note, or make a new one. The note it leads to has **Linked from** in its **More (…)** menu, to go back. Links keep working when a note is renamed or moved.
 
@@ -135,11 +156,13 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 | --- | --- |
 | ⌘B ⌘I ⌘U | Bold, italic, underline |
 | ⇧⌘X ⇧⌘H ⌘E ⇧⌘K | Strikethrough, highlight, code, link |
+| ⇧⌘C | Last colour used |
+| ⌥⌘E | Equation in the line |
 | ⌥⌘0 to ⌥⌘9 | Text, headings 1 to 3, to-do, bullets, numbers, quote, code, callout |
 | Tab ⇧Tab | Indent, outdent |
 | ⌥⌘↑ ⌥⌘↓ | Move the block |
 | ⌘D ⌘↩ | Duplicate, mark as done |
-| ⌥⌘T | Fold or unfold the section |
+| ⌥⌘T | Fold or unfold the section or toggle |
 | ⇧⌘O | Outline |
 | Esc | Select the block |
 

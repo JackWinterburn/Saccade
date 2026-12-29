@@ -18,11 +18,14 @@ import UIKit
     }
 
     @Test func shortcutsKeepClearOfTheSystemAndOfDocuments() {
-        #expect(FormatMenu.entries.first { $0.command == .link }?.shortcut.label == "⇧⌘K", "⌘K is the palette, so links have moved")
-        #expect(FormatMenu.entries.first { $0.command == .turnInto(.code) }?.shortcut.label == "⌥⌘8" && FormatMenu.entries.first { $0.command == .turnInto(.callout) }?.shortcut.label == "⌥⌘9")
-        #expect(Set(FormatMenu.entries.map(\.shortcut)).count == FormatMenu.entries.count)
+        #expect(FormatMenu.entries.first { $0.command == .link }?.shortcut?.label == "⇧⌘K", "⌘K is the palette, so links have moved")
+        #expect(FormatMenu.entries.first { $0.command == .turnInto(.code) }?.shortcut?.label == "⌥⌘8" && FormatMenu.entries.first { $0.command == .turnInto(.callout) }?.shortcut?.label == "⌥⌘9")
+        #expect(BlockCommand.kinds.filter { kind in FormatMenu.entries.first { $0.command == .turnInto(kind) }?.shortcut == nil } == [.heading4, .toggle], "⌥⌘4 is a to-do")
+        #expect(FormatMenu.entries.first { $0.command == .inlineEquation }?.shortcut?.label == "⌥⌘E")
+        let keys = FormatMenu.entries.compactMap(\.shortcut)
+        #expect(Set(keys).count == keys.count)
         let system = ["q", "w", "h", "m", "a", "c", "v", "x", "f", "`"].map { Shortcut($0, .command) }
-        let taken = Set(FormatMenu.entries.map(\.shortcut) + system)
+        let taken = Set(keys + system)
         let ours = Set(AppAction.allCases.compactMap(\.shortcut).filter { !$0.isPlain })
         #expect(ours.isDisjoint(with: taken), "\(ours.intersection(taken).map(\.label))")
     }
@@ -92,6 +95,22 @@ import UIKit
         let model = EditorModel(doc: try await NoteDocument.open(library.createNotebook(), in: library), library: library)
         model.setDarkPaper(true)
         #expect(model.usesDarkPaper && !library.usesDarkPaper)
+    }
+
+    /// It used to close and open again, which left it up with the keyboard back in the note.
+    @Test func searchingFromThePaletteOverANoteKeepsTheKeyboardThere() async throws {
+        let app = AppState.shared, library = library(), before = app.open
+        app.open = .text(try await TextNote.open(library.createDocument(), in: library))
+        defer { app.closePalette(); app.open = before }
+        func items(_ query: String) -> [String] { PaletteItems(app: app).sections(for: query).flatMap(\.items).map(\.id) }
+        #expect(items("find").contains("find") && !items("find").contains("search") && !items("search").contains("search"))
+        app.actions.search()
+        #expect(app.showsPalette)
+        app.actions.search()
+        #expect(app.showsPalette, "it's what does the searching")
+        app.closePalette()
+        app.open = nil
+        #expect(items("find").contains("search") && !items("find").contains("find"))
     }
 
     @Test func preferencesAreRemembered() {

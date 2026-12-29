@@ -74,7 +74,7 @@ A shape is an ordinary PencilKit stroke, so the lasso, eraser, export and older 
 
 A typed document has no pages, canvas or ink, so it has its own screen (`TextNoteView`) and its own open-note class (`TextNote`) beside `EditorView` and `NoteDocument`. `OpenNote` decides which one opens. Folders, search, covers, deleting and sync treat it like any other note.
 
-Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` saves a second after the last change, keeps photos in the note's folder, and hands over the copy on disk when another device changes it.
+Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` saves a second after the last change, keeps photos and other files in the note's folder, and hands over the copy on disk when another device changes it.
 
 `LibraryDisk.save` merges with what is on disk before writing, so a change that arrives between two saves isn't lost. A document that can't be read, or that a newer version of the app wrote, is never overwritten.
 
@@ -82,8 +82,19 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 
 - **Drawings.** `DrawingEmbed` is a Forme block of Saccade's own. The block holds a height and the name of an ink file, which sits with the ink of ordinary pages, so sync merges its strokes in the same way. Every drawing is 720 points wide on paper and scaled to fit, so it looks the same on a phone. `Drawings` holds the ink of the open document. If a block is duplicated, both share a file until one is drawn on, which then gets a copy.
 - **Drawing past the bottom.** The canvas is taller than its box, so the box can grow while the pen is still down. PencilKit blanks its ink when its canvas changes size, so that waits for a pause in writing, and a picture of the ink covers it. PencilKit also says the pen has lifted shortly *before* it adds the stroke. Nothing may set `canvas.drawing` in between, or the stroke vanishes from the screen.
-- **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
-- **Folded sections** are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
+- **Replacing a photo** uses a picker of its own. With the usual one, giving up would leave the next photo added going in the old one's place.
+- **Synced blocks.** Each is a document of its own in `synced`, with its pictures, drawings and other files beside it, as no one note owns them. The note a file was added in keeps its copy too. `Library.synced` has those in documents that have been read. `TextNote.flush` copies new files there with `LibraryDisk.copy`, saves the synced blocks, and then the document, which has a copy of the words. A file that's still in iCloud isn't waited for. If its note is deleted first, `LibraryDisk.delete` moves it there. The files are never deleted, because nothing says whether another device still shows one. Notes that aren't open are indexed with what their synced blocks say now, but their covers aren't redrawn until they're next changed.
+- **Files.** They're kept with the photos, under names of their own, and treated the same: copied when blocks move, carried along by `absorb`, and deleted only with the note, because undo may want them back. `StoredFiles` copies them from disk to disk and never reads them in, and moves each into place only once it's whole. There's no limit but the room on the device; `FileLimit.asks` is the size to ask about first.
+- **Files that aren't here.** `LibraryDisk.state` tells one that's in iCloud and not downloaded from one that hasn't been heard of yet. In a library that doesn't sync, that one is missing.
+- **Bookmarks.** `LinkFetching` is the only thing that uses the network, and only when a bookmark is made or refreshed. `WebLinkFetcher` sends a plain request over HTTPS with no cookies, language or app name, and stops after 12 seconds, 2 MB of page or 8 MB of picture. Apple's LinkPresentation has no description, site name or size limit, and runs the page's scripts. The Mac app has the `network.client` entitlement for this alone.
+- **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one, or `#<block id>` for a block in a document. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
+- **Moving blocks.** `TextNote.move` writes the blocks to the other document first, with copies of their files under new names, and only then takes them away here. Undoing brings them back here and leaves the others there.
+- **Folded sections** and toggles are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
+- **Contents.** Forme lists the headings in the text and beside it. `Preferences.floatingContents` is the default for the list beside it, and the switch in the outline is a document's own setting. `TextNote.printed` marks the title it adds with `isTitle`, so that the contents leave it out.
+- **Equations** are all Forme's. A block's LaTeX is its text, and in a line it's in the words between dollar signs, so `Library.words` finds both.
+- **Page style.** The font, small text and full width belong to each document, in Forme's `PageStyle`. `Library.pageStyle` is what new ones start with. `createDocument` writes it into them, so changing it later leaves older documents alone.
+- **Icon and cover.** Both are settings of the document, kept by Forme. A cover's picture is a file with the note's photos, and stays when the cover is changed, so that can be undone. `TextNote.flush` copies the icon into `Note.icon`, so lists show it before any document is read. `Library.icon(of:)` prefers what the document itself said when it was indexed, because older versions of the app drop it from the note.
+- **Template buttons.** `TextNote.template` is the draft being changed, with an editor of its own. Photos added there go with the note's others. Drawings in a template are shown but not drawn on, as `Drawings` belongs to one editor.
 - **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
 
 ## The sidebar and opening a note
@@ -125,6 +136,7 @@ A library is a folder, with one folder per note and one file per library folder:
 
 ```
 <library>/folders/<folder id>.json   name, colour, parent
+<library>/synced/<id>.json          a synced block, with its files in synced/ink and synced/photos
 <library>/<note id>/
     note.json             title, kind, page list, paper, folder
     source.pdf            the imported PDF, never modified
@@ -133,7 +145,7 @@ A library is a folder, with one folder per note and one file per library folder:
     document.json         the blocks of a typed document
     pages/<page id>.json  photos, text boxes, highlights, shapes
     ink/<page id>.ink     PencilKit drawing, on a page or in a document
-    photos/<file>
+    photos/<file>         photos, and other files in a document
 ```
 
 Notes and folders each point at the folder they are in, so moving a folder changes one small file however much it holds. `FolderTree` builds the tree from those pointers. Unsorted isn't a folder: it is every note whose folder is missing or not set.
@@ -177,5 +189,7 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - A table is merged as one block. If it's changed on two devices while offline, both copies are kept.
 - Password-protected PDFs have to be unlocked before importing.
 - Photos are limited to 10 MB each (`PhotoLimit.bytes`).
+- A page that needs a script or a sign-in to say what it is makes a bookmark with only its address.
+- Folders, and documents that are really folders, can't be attached unless they're compressed.
 - Fills and words in shapes are always beneath the ink, so a shape can't cover handwriting.
 - Adding or deleting a page from a menu clears the undo history, because ink undo steps refer to positions on the old layout.

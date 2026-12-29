@@ -10,18 +10,21 @@ import UIKit
 enum FormatMenu {
     struct Entry {
         let command: BlockCommand
-        let shortcut: Shortcut
+        /// There are more kinds of block than keys.
+        let shortcut: Shortcut?
         var title: String { command == .link ? "Web link" : command.title }
     }
 
     private static let groups: [[Entry]] = {
-        let kinds = zip(BlockCommand.kinds, ["0", "1", "2", "3", "4", "5", "6", "7", "9", "8"]).map { Entry(command: .turnInto($0), shortcut: Shortcut($1, [.command, .alternate])) }
+        let keys: [BlockKind: String] = [.paragraph: "0", .heading1: "1", .heading2: "2", .heading3: "3", .todo: "4", .bullet: "5", .numbered: "6", .quote: "7", .code: "8", .callout: "9"]
+        let kinds = BlockCommand.kinds.map { kind in Entry(command: .turnInto(kind), shortcut: keys[kind].map { Shortcut($0, [.command, .alternate]) }) }
         return [
             [
                 Entry(command: .style(.bold), shortcut: Shortcut("b", .command)), Entry(command: .style(.italic), shortcut: Shortcut("i", .command)),
                 Entry(command: .style(.underline), shortcut: Shortcut("u", .command)), Entry(command: .style(.strikethrough), shortcut: Shortcut("x", [.command, .shift])),
                 Entry(command: .style(.highlight), shortcut: Shortcut("h", [.command, .shift])), Entry(command: .style(.code), shortcut: Shortcut("e", .command)),
-                Entry(command: .link, shortcut: Shortcut("k", [.command, .shift])),
+                Entry(command: .lastColor, shortcut: Shortcut("c", [.command, .shift])),
+                Entry(command: .link, shortcut: Shortcut("k", [.command, .shift])), Entry(command: .inlineEquation, shortcut: Shortcut("e", [.command, .alternate])),
             ],
             kinds,
             [
@@ -41,16 +44,17 @@ enum FormatMenu {
         builder.remove(menu: .format)
         var index = 0
         let menus = groups.map { group in
-            UIMenu(options: .displayInline, children: group.map { entry in
+            UIMenu(options: .displayInline, children: group.map { entry -> UICommand in
                 defer { index += 1 }
-                let command = UIKeyCommand(title: entry.title.inTitleCase, image: entry.command.image, action: #selector(AppDelegate.runFormat(_:)),
-                                           input: entry.shortcut.input, modifierFlags: entry.shortcut.modifiers, propertyList: index)
+                let title = entry.title.inTitleCase, image = entry.command.image, action = #selector(AppDelegate.runFormat(_:))
+                guard let shortcut = entry.shortcut else { return UICommand(title: title, image: image, action: action, propertyList: index) }
+                let command = UIKeyCommand(title: title, image: image, action: action, input: shortcut.input, modifierFlags: shortcut.modifiers, propertyList: index)
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             })
         }
         // “Use Selection for Find” has ⌘E on an iPad. If a menu has a key that's taken, the system leaves all of it out and says nothing.
-        let keys = Set(entries.map(\.shortcut))
+        let keys = Set(entries.compactMap(\.shortcut))
         builder.replaceChildren(ofMenu: .find) { $0.filter { ($0 as? UIKeyCommand).map { !keys.contains(Shortcut($0.input ?? "", $0.modifierFlags)) } ?? true } }
         builder.insertSibling(UIMenu(title: "Format", identifier: .format, children: menus), afterMenu: .edit)
     }

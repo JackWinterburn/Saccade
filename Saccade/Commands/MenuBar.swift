@@ -28,12 +28,22 @@ enum MenuBar {
         builder.insertChild(UIMenu(identifier: .sidebar, options: .displayInline, children: [command(.sidebar)]), atStartOfMenu: .view)
         builder.insertChild(group([.palette]), atStartOfMenu: .view)
 
+        // A Mac doesn't give this app one. The items go to whatever has the keyboard, or else to `AppDelegate`.
+        if builder.menu(for: .find) == nil {
+            builder.insertChild(UIMenu(title: "Find", identifier: .find, children: [
+                UIKeyCommand(title: "Find…", action: #selector(UIResponderStandardEditActions.find(_:)), input: "f", modifierFlags: .command),
+                UIKeyCommand(title: "Find and Replace…", action: #selector(UIResponderStandardEditActions.findAndReplace(_:)), input: "f", modifierFlags: [.command, .alternate]),
+                UIKeyCommand(title: "Find Next", action: #selector(UIResponderStandardEditActions.findNext(_:)), input: "g", modifierFlags: .command),
+                UIKeyCommand(title: "Find Previous", action: #selector(UIResponderStandardEditActions.findPrevious(_:)), input: "g", modifierFlags: [.command, .shift]),
+            ]), atEndOfMenu: .edit)
+        }
         FormatMenu.install(in: builder)
         // After that, as the system's own zoom items go away with its Format menu.
         builder.insertChild(group([.zoomIn, .zoomOut, .resetZoom]), atEndOfMenu: .view)
         let go = UIMenu(title: "Go", children: [group([.closeNote]), group([.allNotes, .favourites, .unsorted, .trash]), group([.search, .selectNotes])])
         let note = UIMenu(title: "Note", children: [
-            group([.addPage, .pages, .paper, .darkPaper]), group([.outline, .drawing, .link]), group([.photoLibrary, .photoFile]),
+            group([.addPage, .pages, .paper, .darkPaper]), group([.outline, .drawing, .link, .bookmark, .file]), group([.icon, .cover]), group([.photoLibrary, .photoFile]),
+            UIMenu(title: "Page Style", children: [group([.standardFont, .serifFont, .monoFont]), group([.smallText, .fullWidth])]),
             UIMenu(title: "Tools", children: AppAction.all(in: .tools).map { command($0) }),
             UIMenu(title: "Reading Mode", children: AppAction.all(in: .modes).map { command($0) }),
         ])

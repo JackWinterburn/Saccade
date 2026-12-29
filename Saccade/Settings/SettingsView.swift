@@ -1,3 +1,4 @@
+import Forme
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
@@ -137,6 +138,7 @@ private struct AppearanceSettings: View {
                 Picker("Documents", selection: $preferences.documentTheme) { choices }
                 Picker("New notebooks and whiteboards", selection: $library.paperTheme) { choices }
                 Picker("Text size in documents", selection: $preferences.documentSize) { ForEach(DocumentSize.allCases, id: \.self) { Text($0.label) } }
+                Toggle("Contents at the side of documents", isOn: $preferences.floatingContents)
             } header: { Text("Notes") } footer: {
                 Text("Notebooks and whiteboards you already have keep their paper, which you can change from a note’s More menu. PDFs keep their own colours."
                      + (documentIsOpen ? " The document you have open changes size the next time you open it." : ""))
@@ -154,6 +156,13 @@ private struct NewNoteSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                Picker("Font", selection: $library.pageStyle.font) { ForEach(DocumentFont.allCases, id: \.self) { Text($0.title) } }
+                Toggle("Small text", isOn: $library.pageStyle.isSmall)
+                Toggle("Full width", isOn: $library.pageStyle.isWide)
+            } header: { Text("Documents") } footer: {
+                Text("Full width shows in windows with room for longer lines. Documents you already have keep their style, which you can change from a document’s More menu.")
+            }
             Section("Paper") {
                 Picker("Notebooks", selection: $library.paper.notebook) { papers }
                 Picker("Whiteboards", selection: $library.paper.whiteboard) { papers }
@@ -292,7 +301,7 @@ private struct ShortcutSettings: View {
                 }
             }
             Section("Writing a document") {
-                ForEach(FormatMenu.entries, id: \.shortcut) { KeyRow(title: $0.title, keys: $0.shortcut.label) }
+                ForEach(FormatMenu.entries.filter { $0.shortcut != nil }, id: \.shortcut) { KeyRow(title: $0.title, keys: $0.shortcut?.label ?? "") }
             }
         }
     }

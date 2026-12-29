@@ -1,11 +1,14 @@
 import Forme
 import SwiftUI
 
-/// A document's headings, to jump to and to fold.
+/// A document's headings, to jump to and to fold, and the other places they can be listed.
 struct DocumentOutline: View {
     let editor: BlockEditor
     @State private var headings: [BlockEditor.Heading] = []
     @State private var folded: Set<UUID> = []
+    /// The headings, and the toggles, which aren't listed.
+    @State private var foldable: Set<UUID> = []
+    @State private var isFloating = true
     @Environment(\.dismiss) private var dismiss
 
     /// The biggest heading used, so a document without a heading 1 isn't all indented.
@@ -24,9 +27,11 @@ struct DocumentOutline: View {
                 }
                 .frame(maxHeight: 420)
                 .fixedSize(horizontal: false, vertical: headings.count < 10)
+            }
+            if !foldable.isEmpty {
                 Divider()
                 HStack {
-                    Button("Fold all") { fold(Set(headings.map(\.id))) }.disabled(folded.count == headings.count)
+                    Button("Fold all") { fold(foldable) }.disabled(folded.count == foldable.count)
                     Spacer()
                     Button("Unfold all") { fold([]) }.disabled(folded.isEmpty)
                 }
@@ -34,9 +39,38 @@ struct DocumentOutline: View {
                 .padding(.horizontal, 20)
                 .frame(height: 44)
             }
+            Divider()
+            places.font(.subheadline).padding(.horizontal, 20).padding(.vertical, 12)
         }
         .frame(width: 300)
-        .onAppear { (headings, folded) = (editor.headings, editor.folded.intersection(editor.headings.map(\.id))) }
+        .onAppear {
+            isFloating = editor.settings.floatingContents ?? editor.floatsContents
+            (headings, foldable) = (editor.headings, editor.foldable)
+            folded = editor.folded.intersection(foldable)
+        }
+    }
+
+    private var places: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !editor.hasContents {
+                Button("Insert a table of contents") {
+                    dismiss()
+                    Self.insertContents(in: editor)
+                }
+            }
+            Toggle(isOn: Binding { isFloating } set: { float($0) }) {
+                Text("Contents at the side")
+                Text("Shown when the window is wide enough").font(.caption).foregroundStyle(Theme.quiet)
+            }
+        }
+    }
+
+    /// Where the caret is, or was.
+    static func insertContents(in editor: BlockEditor) { editor.insert([Block(.contents)]) }
+
+    private func float(_ isOn: Bool) {
+        isFloating = isOn
+        editor.floatContents(isOn)
     }
 
     private func row(_ heading: BlockEditor.Heading) -> some View {
@@ -61,5 +95,12 @@ struct DocumentOutline: View {
         editor.folded = ids
         editor.onFold?()
         folded = ids
+    }
+}
+
+extension BlockEditor {
+    /// Lists the headings beside this document or doesn't. What's already the default isn't kept in the document.
+    func floatContents(_ isOn: Bool) {
+        set(DocumentSettings.floatingContentsKey, to: isOn == floatsContents ? nil : .bool(isOn), name: "Contents")
     }
 }

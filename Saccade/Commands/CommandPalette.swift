@@ -47,8 +47,14 @@ struct CommandPalette: View {
         // On a Mac the text field takes Esc for itself and only gives up the keyboard. A shortcut comes before it.
         .background { Button("Close") { app.closePalette() }.keyboardShortcut(.escape, modifiers: []).opacity(0).accessibilityHidden(true) }
         .onAppear { isFocused = true }
-        .onChange(of: query) {
-            sections = items.sections(for: query)
+    }
+
+    /// Changes the list with the words, not after them, or it can be left a letter behind by someone who types fast.
+    private var search: Binding<String> {
+        Binding { query } set: { words in
+            guard words != query else { return }
+            query = words
+            sections = items.sections(for: words)
             picked = nil
         }
     }
@@ -57,7 +63,7 @@ struct CommandPalette: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.quiet).accessibilityHidden(true)
-                TextField("Search notes and commands", text: $query)
+                TextField("Search notes and commands", text: search)
                     .textFieldStyle(.plain)
                     .font(.title3)
                     .focused($isFocused)
@@ -116,7 +122,7 @@ struct CommandPalette: View {
     private func row(_ item: PaletteItem, isChosen: Bool) -> some View {
         Button { run(item) } label: {
             HStack(spacing: 12) {
-                Image(systemName: item.symbol).font(.body).foregroundStyle(item.tint).frame(width: 24).accessibilityHidden(true)
+                Group { if let emoji = item.emoji { Text(emoji) } else { Image(systemName: item.symbol).foregroundStyle(item.tint) } }.font(.body).frame(width: 24).accessibilityHidden(true)
                 Text(item.title).foregroundStyle(Theme.ink).lineLimit(1).layoutPriority(1)
                 if let detail = item.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(1) }
                 Spacer(minLength: 4)

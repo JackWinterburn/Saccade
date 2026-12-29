@@ -1,3 +1,4 @@
+import Forme
 import SwiftUI
 import UIKit
 
@@ -12,7 +13,7 @@ enum AppAction: String, CaseIterable {
     case select, pen, highlighter, eraser, lasso, text, laser
     case readNormally, wordByWord, followAlong
     case toggleReading, stopReading, previousSentence, nextSentence, faster, slower, highlightSentence, noteSentence
-    case outline, drawing, link
+    case outline, find, drawing, link, bookmark, file, icon, cover, standardFont, serifFont, monoFont, smallText, fullWidth
     case palette, sidebar, settings, shortcuts, sync
 
     enum Group: String, CaseIterable {
@@ -91,8 +92,19 @@ enum AppAction: String, CaseIterable {
         case .noteSentence: Info(title: "Add a note to this sentence", symbol: "note.text.badge.plus", group: .reading, shortcut: Shortcut("n"), words: "comment")
 
         case .outline: Info(title: "Outline", symbol: "list.bullet.indent", group: .document, shortcut: Shortcut("o", [.command, .shift]), words: "headings contents fold")
+        // The system has ⌘F for this already.
+        case .find: Info(title: "Find in document", symbol: "text.magnifyingglass", group: .document, words: "search replace words")
         case .drawing: Info(title: "Add a drawing", symbol: "scribble", group: .document, words: "sketch ink handwriting insert")
         case .link: Info(title: "Link to a note", symbol: "link.badge.plus", group: .document, words: "insert reference backlink")
+        case .bookmark: Info(title: "Add a web bookmark", symbol: "bookmark", group: .document, words: "insert link card website page")
+        case .file: Info(title: "Add a file", symbol: "paperclip", group: .document, words: "insert attach attachment pdf audio video")
+        case .icon: Info(title: "Add icon", symbol: "face.smiling", group: .document, words: "page emoji change remove")
+        case .cover: Info(title: "Add cover", symbol: "photo.on.rectangle", group: .document, words: "page banner picture colour color change remove reposition")
+        case .standardFont: Info(title: "Default font", symbol: "textformat", group: .document, words: "page style typeface sans")
+        case .serifFont: Info(title: "Serif font", symbol: "textformat", group: .document, words: "page style typeface")
+        case .monoFont: Info(title: "Mono font", symbol: "textformat", group: .document, words: "page style typeface monospaced")
+        case .smallText: Info(title: "Small text", symbol: "textformat.size.smaller", group: .document, words: "page style size")
+        case .fullWidth: Info(title: "Full width", symbol: "arrow.left.and.right", group: .document, words: "page style wide column")
 
         case .palette: Info(title: "Search and commands", symbol: "command", group: .app, shortcut: Shortcut("k", .command), words: "palette find")
         case .sidebar: Info(title: "Show or hide sidebar", symbol: "sidebar.left", group: .app, shortcut: Shortcut("s", [.command, .control]), words: "list notes toggle")
@@ -105,6 +117,7 @@ enum AppAction: String, CaseIterable {
     static func all(in group: Group) -> [AppAction] { allCases.filter { $0.group == group } }
 
     private static let tools: [AppAction: Tool] = [.select: .read, .pen: .pen, .highlighter: .highlighter, .eraser: .eraser, .lasso: .lasso, .text: .text, .laser: .laser]
+    private static let fonts: [AppAction: DocumentFont] = [.standardFont: .standard, .serifFont: .serif, .monoFont: .mono]
 
     // MARK: In the app as it stands
 
@@ -114,6 +127,8 @@ enum AppAction: String, CaseIterable {
         case .favourite where app.openIsFavourite: "Remove from favourites"
         case .addPage where app.model?.doc.note.kind == .pdf: "Add note page after this one"
         case .select where app.model?.doc.note.kind == .whiteboard: "Move around"
+        case .icon where app.document?.editor.icon != nil: "Change icon"
+        case .cover where app.document?.editor.cover != nil: "Change cover"
         case .sidebar: app.browser.showsSidebar ? "Hide sidebar" : "Show sidebar"
         case .toggleReading:
             if let model = app.model, model.isReading { model.isPaused ? "Carry on reading" : "Pause reading" } else { "Start reading" }
@@ -125,7 +140,10 @@ enum AppAction: String, CaseIterable {
 
     @MainActor func isOn(in app: AppState) -> Bool {
         if let tool = Self.tools[self] { return app.model?.tools.tool == tool }
+        if let font = Self.fonts[self] { return app.document?.editor.pageStyle.font == font }
         return switch self {
+        case .smallText: app.document?.editor.pageStyle.isSmall == true
+        case .fullWidth: app.document?.editor.pageStyle.isWide == true
         case .darkPaper: app.model?.usesDarkPaper == true
         case .readNormally: app.model.map { $0.canRead && $0.readingMode == nil } ?? false
         case .wordByWord: app.model?.canRead == true && app.model?.readingMode == .words
@@ -157,7 +175,7 @@ enum AppAction: String, CaseIterable {
         case .readNormally, .wordByWord, .followAlong: return onPage && model?.canRead == true
         case .toggleReading: return model?.canRead == true && model?.readingMode != nil
         case .stopReading, .previousSentence, .nextSentence, .faster, .slower, .highlightSentence, .noteSentence: return model?.isReading == true
-        case .outline, .drawing, .link: return app.document != nil
+        case .outline, .find, .drawing, .link, .bookmark, .file, .icon, .cover, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
         case .sidebar: return app.fitsSidebar
         }
     }
@@ -168,6 +186,10 @@ enum AppAction: String, CaseIterable {
         if let tool = Self.tools[self] {
             if tool == .eraser { model?.tools.keepEraser() }
             model?.tools.tool = tool
+            return
+        }
+        if let font = Self.fonts[self] {
+            document?.editor.pageStyle.font = font
             return
         }
         switch self {
@@ -214,12 +236,20 @@ enum AppAction: String, CaseIterable {
         case .outline: document?.showsOutline = true
         case .drawing: document?.drawings.insert()
         case .link: document?.isLinking = true
+        case .bookmark: document?.editor.run(.insert(.bookmark))
+        case .file: document?.editor.run(.insert(.file))
+        // Once the menu it was chosen from has gone.
+        case .find: DispatchQueue.main.async { document?.editor.find() }
+        case .icon: DispatchQueue.main.async { document?.editor.chooseIcon() }
+        case .cover: DispatchQueue.main.async { document?.editor.chooseCover() }
+        case .smallText: document?.editor.pageStyle.isSmall.toggle()
+        case .fullWidth: document?.editor.pageStyle.isWide.toggle()
         case .palette: app.togglePalette()
         case .sidebar: app.toggleSidebar()
         case .settings: app.showSettings()
         case .shortcuts: app.showSettings(.shortcuts)
         case .sync: app.showSettings(.sync)
-        case .select, .pen, .highlighter, .eraser, .lasso, .text, .laser: break
+        case .select, .pen, .highlighter, .eraser, .lasso, .text, .laser, .standardFont, .serifFont, .monoFont: break
         }
     }
 }
