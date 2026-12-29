@@ -85,6 +85,7 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 - **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one, or `#<block id>` for a block in a document. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
 - **Moving blocks.** `TextNote.move` writes the blocks to the other document first, with copies of their files under new names, and only then takes them away here. Undoing brings them back here and leaves the others there.
 - **Folded sections** are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
+- **Page style.** The font, small text and full width belong to each document, in Forme's `PageStyle`. `Library.pageStyle` is what new ones start with. `createDocument` writes it into them, so changing it later leaves older documents alone.
 - **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
 
 ## The sidebar and opening a note

@@ -62,6 +62,7 @@ struct TextNoteView: View {
                         ActionButton(.redo)
                         ActionButton(.drawing)
                     }
+                    PageStyleMenu(editor: editor, offersWidth: sizeClass == .regular)
                     NoteSection(library: note.library, note: note.note)
                     Divider()
                     Menu("Export", systemImage: "square.and.arrow.up") {
@@ -69,6 +70,8 @@ struct TextNoteView: View {
                         ActionButton(.exportMarkdown, "Markdown")
                     }
                     ActionButton(.palette, "Commands")
+                    Divider()
+                    WordCountLine(editor: editor)
                 } label: { BarIcon(symbol: "ellipsis") }
                     .accessibilityLabel("More")
             }

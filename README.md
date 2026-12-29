@@ -56,7 +56,7 @@ Shortcuts work on a Mac, and with a keyboard on iPad and iPhone. **Settings > Ke
 **Settings** is at the bottom of the sidebar, in the library's **More (…)** menu, and on ⌘,.
 
 - **Appearance:** light or dark for the app, for documents, and for new notebooks and whiteboards, each on its own. Also the size of text in documents.
-- **New notes:** the paper and spacing that new notes start with.
+- **New notes:** the font and width that new documents start with, and the paper and spacing of other new notes.
 - **Drawing:** drawing with a finger, neat shapes, the eraser and the laser pointer.
 - **Reading:** the reading mode, its speeds, and how words look.
 - **Keyboard shortcuts**, **Sync** and **About**.
@@ -124,6 +124,8 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 **Drawings.** Press the squiggle button at the top, or type `/drawing`. An Apple Pencil draws in the box straight away. With a finger or mouse, tap the box first, so that you can still scroll past it. It grows as you near the bottom, and the grip there changes its height. Press **Done** to go back to typing. Drawings use the pen, highlighter and eraser only.
 
 **Tables.** Type `/table`. Tab and Return move on, and add a row at the end. The table button in the bar at the bottom adds and deletes rows and columns.
+
+**Page style.** **More (…) > Page style** has the font, small text and full width, for this document only. The number of words is at the bottom of the same menu, or of the words selected.
 
 **Folding.** The arrow beside a heading hides everything under it. The **Outline** button at the top lists the headings, to go to one or to fold them all. What you fold stays folded on that device only.
 
