@@ -383,7 +383,14 @@ import UIKit
         // Among other things, they get a heading.
         let other = try await library.createDocument(titled: "Mixed", [Block(.paragraph, "Mine")], in: nil)
         #expect(try await library.add(highlights, from: source, to: other) == 3)
-        #expect(try await library.disk.document(other.id)?.blocks.prefix(3).map(\.kind) == [.paragraph, .heading2, .quote])
+        #expect(try await library.disk.document(other.id)?.blocks.map(\.kind) == [.paragraph, .heading2, .quote, .paragraph, .quote, .quote])
+        // An empty column at the end is left as it is.
+        var columns = Block.columns(2)
+        columns.setContents([Block(.paragraph, "Left")], of: columns.parts[0].id)
+        let last = try await library.createDocument(titled: "Columns", BlockTree.flatten([columns]), in: nil)
+        #expect(try await library.add(highlights, from: source, to: last) == 3)
+        let tree = BlockTree.nest(try #require(try await library.disk.document(last.id)).blocks)
+        #expect(tree.map(\.kind) == [.columns, .heading2, .quote, .paragraph, .quote, .quote] && tree[0].parts.count == 2 && tree[0].contents.count == 2)
     }
 
     @Test func importsMarkdown() async throws {
