@@ -287,4 +287,57 @@ import UIKit
         try await pause()
         #expect(opened == ["dialog"] && window.rootViewController?.presentedViewController != nil)
     }
+
+    // MARK: What the keyboard runs
+
+    @MainActor @Observable fileprivate final class Changing {
+        var word = "before"
+        var isOff = false
+        var said: [String] = []
+    }
+
+    private struct Renaming: View {
+        let model: KitDialogModel
+        let state: Changing
+        @State private var asks = false
+
+        var body: some View {
+            Text("Dialog")
+                .modifier(KitDialog(title: Text("Rename"), isPresented: $asks, model: model) {
+                    let word = state.word
+                    Button("Rename") { state.said.append(word) }
+                } message: {})
+                .onAppear { asks = true }
+        }
+    }
+
+    @Test func returnRunsADialogsActionAsItIsNow() async throws {
+        let model = KitDialogModel(), state = Changing()
+        let window = try host(Renaming(model: model, state: state))
+        defer { window.isHidden = true }
+        try await wait { model.choices.count == 1 }
+        try await pause()
+        state.word = "after"
+        try await pause()
+        model.submit()
+        try await wait { !state.said.isEmpty }
+        #expect(state.said == ["after"])
+    }
+
+    @Test func aMenuRowDisabledWhileOpenIgnoresTheKeyboard() async throws {
+        let menu = KitMenuModel(), state = Changing()
+        let window = try host(Text("Menu").modifier(KitMenuPopover(menu: menu) {
+            Button("Choose me") { state.said.append("chosen") }.disabled(state.isOff)
+        }))
+        defer { window.isHidden = true }
+        try await pause()
+        menu.open()
+        try await wait { !menu.rows.isEmpty }
+        menu.press(.down)
+        state.isOff = true
+        try await pause()
+        menu.press(.confirm)
+        try await pause()
+        #expect(menu.isOpen && state.said.isEmpty)
+    }
 }

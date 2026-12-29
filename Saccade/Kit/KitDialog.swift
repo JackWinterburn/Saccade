@@ -42,10 +42,12 @@ extension View {
 
 /// What a dialog on screen knows.
 @MainActor @Observable final class KitDialogModel {
-    struct Choice {
+    /// A button as Return and Esc see it, brought up to date each time it's drawn.
+    @MainActor final class Choice {
         var role: ButtonRole?
-        var y: CGFloat
-        var action: () -> Void
+        var y: CGFloat = 0
+        var isEnabled = true
+        var action: () -> Void = {}
     }
 
     @ObservationIgnored var choices: [UUID: Choice] = [:]
@@ -69,11 +71,11 @@ extension View {
     }
 
     /// Esc, or a touch outside: what Cancel does.
-    func cancel() { choose(choices.values.first { $0.role == .cancel }?.action) }
+    func cancel() { choose(choices.values.first { $0.role == .cancel && $0.isEnabled }?.action) }
 
     /// Return: the main button, when there is one. Never one that deletes.
     func submit() {
-        if let main = choices.values.filter({ $0.role == nil }).min(by: { $0.y < $1.y }) { choose(main.action) }
+        if let main = choices.values.filter({ $0.role == nil && $0.isEnabled }).min(by: { $0.y < $1.y }) { choose(main.action) }
     }
 
     func gone() {
@@ -230,21 +232,22 @@ private struct KitDialogButtonStyle: PrimitiveButtonStyle {
         @Environment(KitDialogModel.self) private var model: KitDialogModel?
         @Environment(\.isEnabled) private var isEnabled
         @State private var id = UUID()
+        @State private var choice = KitDialogModel.Choice()
 
         var body: some View {
+            let configuration = configuration
+            (choice.role, choice.isEnabled, choice.action) = (configuration.role, isEnabled, { configuration.trigger() })
             // Taken apart out here: inside the button below, `configuration.label` would mean that button's own.
-            Group(subviews: configuration.label) { parts in button(parts) }
+            return Group(subviews: configuration.label) { parts in button(parts) }
         }
 
         private func button(_ parts: SubviewsCollection) -> some View {
-            let role = configuration.role, trigger = { configuration.trigger() }
-            return Button(role: role) { model?.choose(trigger) } label: { HStack(spacing: 8) { ForEach(parts) { $0 } }.frame(maxWidth: .infinity) }
+            let role = configuration.role
+            return Button(role: role) { model?.choose(choice.action) } label: { HStack(spacing: 8) { ForEach(parts) { $0 } }.frame(maxWidth: .infinity) }
                 .buttonStyle(.kit(role == .destructive ? .delete : role == .cancel ? .plain : .main, fills: true))
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
-                    model?.choices[id] = isEnabled ? .init(role: role, y: y, action: trigger) : nil
-                }
-                .onChange(of: isEnabled) { _, enabled in
-                    model?.choices[id] = enabled ? .init(role: role, y: model?.choices[id]?.y ?? 0, action: trigger) : nil
+                    choice.y = y
+                    model?.choices[id] = choice
                 }
                 .layoutValue(key: KitDialogRank.self, value: role == .cancel ? 3 : role == .destructive ? 2 : 1)
         }

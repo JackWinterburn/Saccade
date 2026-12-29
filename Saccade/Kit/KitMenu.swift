@@ -35,10 +35,13 @@ extension KitMenu where MenuLabel == Label<Text, Image> {
     /// Counts the times it was closed without choosing anything.
     private(set) var closedEmpty = 0
 
-    struct Row {
-        var y: CGFloat
-        var opensPage: Bool
-        var action: () -> Void
+    /// A row as the keyboard sees it. The row brings this up to date each time it's drawn, so what's chosen is never
+    /// what it was when the menu opened.
+    @MainActor final class Row {
+        var y: CGFloat = 0
+        var opensPage = false
+        var isEnabled = true
+        var action: () -> Void = {}
     }
 
     @ObservationIgnored var rows: [UUID: Row] = [:]
@@ -77,6 +80,7 @@ extension KitMenu where MenuLabel == Label<Text, Image> {
     }
 
     func press(_ key: KitKey) {
+        let rows = rows.filter(\.value.isEnabled)
         let order = rows.sorted { $0.value.y < $1.value.y }.map(\.key)
         let index = current.flatMap(order.firstIndex)
         switch key {
@@ -185,14 +189,16 @@ private struct KitMenuRow<RowLabel: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var id = UUID()
+    @State private var row = KitMenuModel.Row()
     @State private var isHovered = false
     @State private var hasIcon = false
     /// The icon and the gap after it.
     @ScaledMetric(relativeTo: .body) private var icon: CGFloat = 19
 
     var body: some View {
+        (row.action, row.opensPage, row.isEnabled) = (action, opensPage, isEnabled)
         // Taken apart out here: inside the button below, a button style's `configuration.label` would mean that button's own.
-        Group(subviews: label) { parts in button(parts) }
+        return Group(subviews: label) { parts in button(parts) }
     }
 
     private func button(_ parts: SubviewsCollection) -> some View {
@@ -219,12 +225,13 @@ private struct KitMenuRow<RowLabel: View>: View {
             .padding(.vertical, 6)
             .frame(minHeight: 44)
         }
-        .buttonStyle(KitMenuFill(isCurrent: menu?.current == id || isHovered))
+        .buttonStyle(KitMenuFill(isCurrent: isEnabled && (menu?.current == id || isHovered)))
         .onPreferenceChange(KitHasIcon.self) { hasIcon = $0 }
         .onHover { isHovered = $0 && isEnabled }
         .id(id)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
-            menu?.rows[id] = isEnabled ? .init(y: y, opensPage: opensPage, action: action) : nil
+            row.y = y
+            menu?.rows[id] = row
         }
         .onDisappear { menu?.rows[id] = nil }
         .accessibilityAddTraits(isOn ? .isSelected : [])
