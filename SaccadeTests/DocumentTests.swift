@@ -190,7 +190,8 @@ import UIKit
         let whole = try #require(BlockTree.nest(text.editor.document.blocks).first { $0.kind == .columns })
         text.editor.insert(BlockTree.flatten([whole.renewed()]))
         let both = text.editor.document.blocks.filter { $0.kind == Drawings.kind && $0.source == block.source }
-        #expect(both.count == 2 && text.editor.count(ofSource: try #require(block.source)) == 2)
+        let source = try #require(block.source)
+        #expect(both.count == 2 && text.editor.count(ofSource: source) == 2)
         let copy = try #require(both.first { $0.id != block.id })
         try draw(stroke(y: 90), on: copy, in: text)
         #expect(strokes(block, in: text) == 2 && strokes(copy, in: text) == 3)
