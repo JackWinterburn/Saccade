@@ -99,6 +99,6 @@ import UIKit
     }
 
     @Test func theLastColourHasAKeyOfItsOwn() {
-        #expect(FormatMenu.entries.first { $0.command == .lastColor }?.shortcut.label == "⇧⌘C")
+        #expect(FormatMenu.entries.first { $0.command == .lastColor }?.shortcut?.label == "⇧⌘C")
     }
 }
