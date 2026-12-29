@@ -65,7 +65,7 @@ extension Library {
         let new = highlights.filter { !there.contains($0.mark.id) }
         guard !new.isEmpty else { return 0 }
         var blocks = document.blocks
-        while let last = blocks.last, last.kind == .paragraph, last.text.isEmpty { blocks.removeLast() }
+        while let last = blocks.last, last.kind == .paragraph, last.text.isEmpty, last.place == nil { blocks.removeLast() }
         // In a document about other things too, say where these are from.
         if !blocks.isEmpty, !links.contains(where: { $0.note == source.id }) {
             blocks.append(Block(.heading2, RichText([.init(source.title, link: NoteLink(note: source.id).address)])))

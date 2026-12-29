@@ -162,6 +162,49 @@ import UIKit
         #expect(strokes(first, in: text) == 1 && strokes(second, in: text) == 1)
     }
 
+    @Test func drawingsAndPhotosWorkInColumns() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        var columns = Block.columns(2)
+        columns.setContents([Block(.heading1, "Pears"), Block(.paragraph, "ripe")], of: columns.parts[0].id)
+        columns.setContents([Block(.paragraph, "quinces")], of: columns.parts[1].id)
+        text.editor.insert(BlockTree.flatten([columns]))
+        text.drawings.insert()
+        let block = try #require(text.editor.document.blocks.last { $0.kind == Drawings.kind && $0.source != nil })
+        try draw(stroke(), on: block, in: text)
+        #expect(strokes(block, in: text) == 1)
+
+        // Into a column, with its ink, and back.
+        let before = text.editor.document.blocks
+        var moved = block
+        moved.place = BlockPlace(container: columns.id, part: columns.parts[1].id)
+        var document = text.editor.document
+        document.update(to: before.map { $0.id == block.id ? moved : $0 }, by: "other")
+        text.editor.merge(document)
+        #expect(text.editor.document.blocks.first { $0.id == block.id }?.place?.part == columns.parts[1].id)
+        try draw(stroke(y: 60), on: block, in: text)
+        #expect(strokes(block, in: text) == 2)
+        #expect(text.editor.headings.map(\.title) == ["Pears"])
+
+        // A copy of the columns shares the file until one of them is drawn on.
+        let whole = try #require(BlockTree.nest(text.editor.document.blocks).first { $0.kind == .columns })
+        text.editor.insert(BlockTree.flatten([whole.renewed()]))
+        let both = text.editor.document.blocks.filter { $0.kind == Drawings.kind && $0.source == block.source }
+        #expect(both.count == 2 && text.editor.count(ofSource: try #require(block.source)) == 2)
+        let copy = try #require(both.first { $0.id != block.id })
+        try draw(stroke(y: 90), on: copy, in: text)
+        #expect(strokes(block, in: text) == 2 && strokes(copy, in: text) == 3)
+
+        #expect(try await text.exportMarkdown().pathExtension == "zip")
+        #expect(try PDFDocument(url: await text.exportPDF())?.string?.contains("quinces") == true)
+        await text.flush()
+        #expect(await Thumbnails.shared.cover(text.note, in: library.disk) != nil)
+        let again = self.library(library.disk.root)
+        await again.reload()
+        let reopened = try await TextNote.open(try #require(again.notes.first), in: again)
+        #expect(reopened.editor.document.blocks.map(\.id) == text.editor.document.blocks.map(\.id))
+    }
+
     @Test func inkFromAnotherDeviceArrives() async throws {
         let ipad = library()
         let note = try await ipad.createDocument(), here = try await TextNote.open(note, in: ipad)
