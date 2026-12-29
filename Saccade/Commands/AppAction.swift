@@ -13,7 +13,7 @@ enum AppAction: String, CaseIterable {
     case select, pen, highlighter, eraser, lasso, text, laser
     case readNormally, wordByWord, followAlong
     case toggleReading, stopReading, previousSentence, nextSentence, faster, slower, highlightSentence, noteSentence
-    case outline, drawing, link, standardFont, serifFont, monoFont, smallText, fullWidth
+    case outline, drawing, link, bookmark, file, standardFont, serifFont, monoFont, smallText, fullWidth
     case palette, sidebar, settings, shortcuts, sync
 
     enum Group: String, CaseIterable {
@@ -94,6 +94,8 @@ enum AppAction: String, CaseIterable {
         case .outline: Info(title: "Outline", symbol: "list.bullet.indent", group: .document, shortcut: Shortcut("o", [.command, .shift]), words: "headings contents fold")
         case .drawing: Info(title: "Add a drawing", symbol: "scribble", group: .document, words: "sketch ink handwriting insert")
         case .link: Info(title: "Link to a note", symbol: "link.badge.plus", group: .document, words: "insert reference backlink")
+        case .bookmark: Info(title: "Add a web bookmark", symbol: "bookmark", group: .document, words: "insert link card website page")
+        case .file: Info(title: "Add a file", symbol: "paperclip", group: .document, words: "insert attach attachment pdf audio video")
         case .standardFont: Info(title: "Default font", symbol: "textformat", group: .document, words: "page style typeface sans")
         case .serifFont: Info(title: "Serif font", symbol: "textformat", group: .document, words: "page style typeface")
         case .monoFont: Info(title: "Mono font", symbol: "textformat", group: .document, words: "page style typeface monospaced")
@@ -167,7 +169,7 @@ enum AppAction: String, CaseIterable {
         case .readNormally, .wordByWord, .followAlong: return onPage && model?.canRead == true
         case .toggleReading: return model?.canRead == true && model?.readingMode != nil
         case .stopReading, .previousSentence, .nextSentence, .faster, .slower, .highlightSentence, .noteSentence: return model?.isReading == true
-        case .outline, .drawing, .link, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
+        case .outline, .drawing, .link, .bookmark, .file, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
         case .sidebar: return app.fitsSidebar
         }
     }
@@ -228,6 +230,8 @@ enum AppAction: String, CaseIterable {
         case .outline: document?.showsOutline = true
         case .drawing: document?.drawings.insert()
         case .link: document?.isLinking = true
+        case .bookmark: document?.editor.run(.insert(.bookmark))
+        case .file: document?.editor.run(.insert(.file))
         case .smallText: document?.editor.pageStyle.isSmall.toggle()
         case .fullWidth: document?.editor.pageStyle.isWide.toggle()
         case .palette: app.togglePalette()
