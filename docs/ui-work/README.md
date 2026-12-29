@@ -29,3 +29,15 @@ Needing a change in a file you don't own, or something missing from the Kit: say
 9. Commit on your own local branch in small commits. Don't push. Never commit `DEVELOPMENT_TEAM`.
 
 Report: what you did, build and test output (real numbers), what's left and why, anything you needed from the Kit, paths of screenshots.
+
+## The Kit as it was built
+
+Read `Saccade/Kit/*` for the real signatures; they win over package 1. Worth knowing:
+
+- `KitMenu` content is plain SwiftUI. There's no `primaryAction`. A shortcut at the end of a row comes from `.kitShortcut("⌘N")`.
+- A `Divider()` in a menu must be a direct child of the menu's content (or of a `Group`/`if` in it), not inside a stack. `Section` works.
+- `KitChoice`, `KitSegments` and `KitSlider` inside a `KitForm` are rows of a `KitSection`. `KitSegments` shows no title of its own: put one above it.
+- A dialog with one `TextField` names it after the dialog. With several, use `KitField` for each.
+- `KitSearchField` takes a `String` prompt and a `FocusState<Bool>.Binding`.
+- White on the old accent is invisible in dark mode now. Anything on solid ink is `Theme.onInk`: check `ItemCalendar.swift:84`, `ItemEditor.swift:154`, `PlaceView.swift:194`, `RSVPStage.swift:272`.
+- `KitDialog` replaces `.alert` with the same shapes: title, `isPresented`, `presenting`, actions, message.
