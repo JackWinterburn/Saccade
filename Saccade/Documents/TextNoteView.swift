@@ -52,6 +52,7 @@ struct TextNoteView: View {
         .sheet(isPresented: $note.isLinking) { editor.focus() } content: {
             NotePicker(library: note.library, title: "Link to note") { $0.id != note.note.id } onPick: { note.link(to: $0) } onCreate: { note.link(toNew: $0) }
         }
+        .sheet(isPresented: $note.addsDatabase) { editor.focus() } content: { DatabasePicker(library: note.library) { note.add(database: $0) } onCreate: { note.add(newDatabase: $0) } }
         .sheet(item: $note.template) { draft in
             TemplateEditor(draft)
                 .picksPhotos(from: $note.templatePhotoSource) { await note.addPhoto($0, to: draft) } onError: { note.errorMessage = $0 }
@@ -85,11 +86,12 @@ struct TextNoteView: View {
                         ActionButton(.redo)
                         ActionButton(.drawing)
                     }
+                    ActionButton(.database)
                     if note.drawings.active != nil { ActionButton(.paper) }
                     ActionButton(.icon)
                     ActionButton(.cover)
                     PageStyleMenu(editor: editor, offersWidth: sizeClass == .regular)
-                    NoteSection(library: note.library, note: note.note)
+                    if note.item == nil { NoteSection(library: note.library, note: note.note) }
                     Divider()
                     Menu("Export", systemImage: "square.and.arrow.up") {
                         ActionButton(.exportPDF, "PDF")

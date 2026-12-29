@@ -144,7 +144,7 @@ struct ItemFilter: Codable, Hashable, Sendable {
         guard isReady else { return true }
         switch test {
         case .isAny, .isNone:
-            let wanted = Set((value?.array ?? []).compactMap(\.string)).filter { field.choice($0) != nil }
+            let wanted = Set((value?.array ?? []).compactMap(\.string)).filter { field.choice(id: $0) != nil }
             // The choice it was about has gone.
             guard !wanted.isEmpty else { return true }
             return has.choiceIDs.contains(where: wanted.contains) == (test == .isAny)

@@ -49,7 +49,7 @@ struct PaletteItems {
             let ready = commands.map { PaletteSection(title: $0.title, items: $0.items.filter { !$0.waits }) }
             return ([PaletteSection(title: "Recent notes", items: recent)] + ready).filter { !$0.items.isEmpty }
         }
-        var found = [ranked("Notes", notes.prefix(5000).map { item($0) }, query, limit: 12), ranked("Folders", places, query, limit: 6), ranked("Commands", commands.flatMap(\.items), query, limit: 12)]
+        var found = [ranked("Notes", notes.prefix(5000).map { item($0) }, query, limit: 12), ranked("Folders", places, query, limit: 6), ranked("Databases", databases, query, limit: 6), ranked("Items", items, query, limit: 8), ranked("Commands", commands.flatMap(\.items), query, limit: 12)]
         found.sort { $0.best > $1.best }
         var sections = found.map(\.section)
         if let page = pageItem(query) { sections.insert(PaletteSection(title: "Pages", items: [page]), at: 0) }
@@ -90,6 +90,20 @@ struct PaletteItems {
             let parent = app.library.tree.path(to: row.id).dropLast().last?.name
             return PaletteItem(id: row.id.uuidString, title: row.folder.name, symbol: "folder.fill", tint: row.folder.color.color, detail: parent, words: "folder") { [app] in
                 app.actions.go(to: .folder(row.id))
+            }
+        }
+    }
+
+    private var databases: [PaletteItem] {
+        app.library.databases.active.map { database in
+            PaletteItem(id: database.id.uuidString, title: database.title, symbol: Place.database(database.id).symbol, tint: Theme.accent, words: "database") { [app] in app.actions.go(to: .database(database.id)) }
+        }
+    }
+
+    private var items: [PaletteItem] {
+        app.library.databases.active.flatMap { database in
+            app.library.databases.items(in: database.id).values.lazy.filter { !$0.isDeleted && !$0.name.isEmpty }.prefix(5000).map { item in
+                PaletteItem(id: item.id.uuidString, title: item.title, symbol: "circle.dotted", detail: database.title) { [app] in app.actions.show(item.id, in: database.id) }
             }
         }
     }

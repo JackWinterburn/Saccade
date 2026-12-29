@@ -87,7 +87,7 @@ struct Field: Codable, Identifiable, Hashable, Sendable {
     var isName: Bool { id == Self.name }
 
     var choices: [Choice] { (options ?? []).filter { !$0.isDeleted }.sorted { ($0.order, $0.id) < ($1.order, $1.id) } }
-    func choice(_ id: String?) -> Choice? { id.flatMap { id in options?.first { $0.id == id && !$0.isDeleted } } }
+    func choice(id: String?) -> Choice? { id.flatMap { id in options?.first { $0.id == id && !$0.isDeleted } } }
     func choice(named name: String) -> Choice? { choices.first { $0.name.isSame(as: name) } }
     /// The choice that finishes something.
     var done: Choice? { choices.first { $0.isDone == true } }

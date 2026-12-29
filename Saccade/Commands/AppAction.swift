@@ -5,7 +5,7 @@ import UIKit
 /// Everything that can be done by name. The menu bar, the keyboard, the command palette, the More menus and the list in
 /// Settings are all made from this, so an action has one title, one icon and one shortcut wherever it appears.
 enum AppAction: String, CaseIterable {
-    case newNotebook, newDocument, newWhiteboard, newFolder, importFile
+    case newNotebook, newDocument, newWhiteboard, newFolder, newDatabase, importFile
     case allNotes, favourites, unsorted, trash, search, selectNotes, closeNote
     case rename, favourite, move, delete, exportPDF, exportMarkdown
     case undo, redo
@@ -13,7 +13,7 @@ enum AppAction: String, CaseIterable {
     case select, pen, highlighter, eraser, lasso, text, laser
     case readNormally, wordByWord, followAlong
     case toggleReading, stopReading, previousSentence, nextSentence, faster, slower, highlightSentence, noteSentence
-    case outline, find, drawing, link, bookmark, file, icon, cover, standardFont, serifFont, monoFont, smallText, fullWidth
+    case outline, find, drawing, database, link, bookmark, file, icon, cover, standardFont, serifFont, monoFont, smallText, fullWidth
     case palette, sidebar, settings, shortcuts, sync
 
     enum Group: String, CaseIterable {
@@ -41,6 +41,7 @@ enum AppAction: String, CaseIterable {
         case .newDocument: Info(title: "New document", symbol: NoteKind.document.symbol, group: .create, shortcut: Shortcut("n", [.command, .control]), words: "create add note text type")
         case .newWhiteboard: Info(title: "New whiteboard", symbol: NoteKind.whiteboard.symbol, group: .create, shortcut: Shortcut("n", [.command, .shift]), words: "create add note canvas board")
         case .newFolder: Info(title: "New folder", symbol: "folder.badge.plus", group: .create, shortcut: Shortcut("n", [.command, .alternate]), words: "create add")
+        case .newDatabase: Info(title: "New database", symbol: "tablecells", group: .create, words: "create add table board list calendar tracker")
         case .importFile: Info(title: "Import a file", symbol: "square.and.arrow.down", group: .create, shortcut: Shortcut("o", .command), words: "open pdf markdown add")
 
         case .allNotes: Info(title: "All notes", symbol: "square.grid.2x2", group: .go, shortcut: Shortcut("1", .command), words: "library home")
@@ -95,6 +96,7 @@ enum AppAction: String, CaseIterable {
         // The system has ⌘F for this already.
         case .find: Info(title: "Find in document", symbol: "text.magnifyingglass", group: .document, words: "search replace words")
         case .drawing: Info(title: "Add a drawing", symbol: "scribble", group: .document, words: "sketch ink handwriting insert")
+        case .database: Info(title: "Add a database", symbol: "tablecells", group: .document, words: "table board list calendar tracker insert")
         case .link: Info(title: "Link to a note", symbol: "link.badge.plus", group: .document, words: "insert reference backlink")
         case .bookmark: Info(title: "Add a web bookmark", symbol: "bookmark", group: .document, words: "insert link card website page")
         case .file: Info(title: "Add a file", symbol: "paperclip", group: .document, words: "insert attach attachment pdf audio video")
@@ -160,13 +162,14 @@ enum AppAction: String, CaseIterable {
         let model = app.model, onPage = model.map { !$0.isReading } ?? false, kind = model?.doc.note.kind
         switch self {
         case .newNotebook, .newDocument, .newWhiteboard, .importFile: return !app.isOpening
-        case .newFolder, .allNotes, .favourites, .unsorted, .trash, .search, .palette, .settings, .shortcuts, .sync: return true
+        case .newFolder, .newDatabase, .allNotes, .favourites, .unsorted, .trash, .search, .palette, .settings, .shortcuts, .sync: return true
         case .selectNotes: return app.open == nil && app.browser.place != .trash && !app.library.notes(in: app.browser.place).isEmpty
-        case .closeNote, .rename, .favourite, .move, .delete: return app.open != nil && !app.isOpening
+        case .closeNote, .delete: return app.open != nil && !app.isOpening
+        case .rename, .favourite, .move: return app.open != nil && app.open?.note.database == nil && !app.isOpening
         case .exportPDF: return onPage && model?.isExporting == false || app.document?.isExporting == false
         case .exportMarkdown: return app.document?.isExporting == false
-        case .undo: return onPage && model?.doc.undoManager.canUndo == true || app.document?.editor.state.canUndo == true
-        case .redo: return onPage && model?.doc.undoManager.canRedo == true || app.document?.editor.state.canRedo == true
+        case .undo: return onPage && model?.doc.undoManager.canUndo == true || app.document?.editor.state.canUndo == true || app.history?.canUndo == true
+        case .redo: return onPage && model?.doc.undoManager.canRedo == true || app.document?.editor.state.canRedo == true || app.history?.canRedo == true
         case .addPage, .pages: return onPage && kind != .whiteboard
         case .paper: return onPage && model?.paperPage != nil || app.document?.drawings.active != nil
         case .darkPaper: return onPage && model?.paperPage != nil
@@ -176,7 +179,7 @@ enum AppAction: String, CaseIterable {
         case .readNormally, .wordByWord, .followAlong: return onPage && model?.canRead == true
         case .toggleReading: return model?.canRead == true && model?.readingMode != nil
         case .stopReading, .previousSentence, .nextSentence, .faster, .slower, .highlightSentence, .noteSentence: return model?.isReading == true
-        case .outline, .find, .drawing, .link, .bookmark, .file, .icon, .cover, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
+        case .outline, .find, .drawing, .database, .link, .bookmark, .file, .icon, .cover, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
         case .sidebar: return app.fitsSidebar
         }
     }
@@ -198,6 +201,7 @@ enum AppAction: String, CaseIterable {
         case .newDocument: actions.newDocument()
         case .newWhiteboard: actions.newWhiteboard()
         case .newFolder: actions.newFolder()
+        case .newDatabase: actions.newDatabase()
         case .importFile: actions.importFile()
         case .allNotes: actions.go(to: .all)
         case .favourites: actions.go(to: .favourites)
@@ -212,8 +216,8 @@ enum AppAction: String, CaseIterable {
         case .delete: actions.deleteOpen()
         case .exportPDF: if let model { model.exportPDF() } else { document?.share { try await $0.exportPDF() } }
         case .exportMarkdown: document?.share { try await $0.exportMarkdown() }
-        case .undo: if let model { model.undo() } else { document?.undo() }
-        case .redo: if let model { model.redo() } else { document?.redo() }
+        case .undo: if let model { model.undo() } else if let document { document.undo() } else { app.history?.undo() }
+        case .redo: if let model { model.redo() } else if let document { document.redo() } else { app.history?.redo() }
         case .addPage: model?.addPage()
         case .pages: model?.panel = .pages
         case .paper: if let model { model.panel = .paper } else { document?.drawings.choosesPaper = true }
@@ -236,6 +240,7 @@ enum AppAction: String, CaseIterable {
         case .noteSentence: model?.noteCurrentSentence()
         case .outline: document?.showsOutline = true
         case .drawing: document?.drawings.insert()
+        case .database: document?.addsDatabase = true
         case .link: document?.isLinking = true
         case .bookmark: document?.editor.run(.insert(.bookmark))
         case .file: document?.editor.run(.insert(.file))

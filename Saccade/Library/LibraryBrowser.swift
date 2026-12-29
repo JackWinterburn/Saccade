@@ -20,6 +20,9 @@ final class LibraryBrowser {
     /// Something asked of whichever notes screen is in view, by a shortcut or the palette.
     var request: Request?
     enum Request { case search, select }
+    /// An item to open once its database is on screen, and a new database that still needs a name.
+    var showingItem: UUID?
+    @ObservationIgnored var namingDatabase: UUID?
     /// On iPhone, whether the places or the notes are on screen.
     var column = NavigationSplitViewColumn.detail
     var deleting: Folder?
@@ -104,6 +107,7 @@ extension Place {
         case .unsorted: "Unsorted"
         case .trash: "Recently deleted"
         case .folder(let id): library.tree[id]?.name ?? "Folder"
+        case .database(let id): library.databases[id]?.title ?? "Database"
         }
     }
 
@@ -114,6 +118,7 @@ extension Place {
         case .unsorted: "tray"
         case .trash: "trash"
         case .folder: "folder.fill"
+        case .database: "tablecells"
         }
     }
 }

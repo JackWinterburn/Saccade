@@ -26,6 +26,22 @@ struct NoteLink: Hashable {
     }
 }
 
+/// The address of a database, or of an item in one, `saccade://database/<id>?item=<id>`.
+struct DatabaseLink: Hashable {
+    var database: UUID
+    var item: UUID?
+
+    init(database: UUID, item: UUID? = nil) { (self.database, self.item) = (database, item) }
+
+    init?(_ address: String) {
+        guard let parts = URLComponents(string: address), parts.scheme?.lowercased() == NoteLink.scheme, parts.host == "database",
+              let database = UUID(uuidString: (parts.path as NSString).lastPathComponent) else { return nil }
+        self.init(database: database, item: parts.queryItems?.first { $0.name == "item" }?.value.flatMap(UUID.init(uuidString:)))
+    }
+
+    var address: String { "\(NoteLink.scheme)://database/\(database.uuidString)" + (item.map { "?item=\($0.uuidString)" } ?? "") }
+}
+
 extension BlockDocument {
     /// The notes this links to.
     var noteLinks: [NoteLink] { blocks.flatMap(\.texts).flatMap(\.runs).compactMap(\.link).compactMap(NoteLink.init) }

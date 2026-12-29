@@ -79,5 +79,5 @@ struct FolderTree: Hashable, Sendable {
 
 /// A screenful of the library.
 enum Place: Hashable, Codable {
-    case all, favourites, unsorted, trash, folder(UUID)
+    case all, favourites, unsorted, trash, folder(UUID), database(UUID)
 }

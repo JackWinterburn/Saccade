@@ -164,7 +164,7 @@ struct DatabaseDraft {
     }
 
     mutating func moveChoice(_ choice: String, in id: String, before other: String?) {
-        guard let field = database[id], let moved = field.choice(choice) else { return }
+        guard let field = database[id], let moved = field.choice(id: choice) else { return }
         var choices = field.choices.filter { $0.id != choice }
         choices.insert(moved, at: other.flatMap { other in choices.firstIndex { $0.id == other } } ?? choices.count)
         for (index, choice) in choices.enumerated() { editChoice(choice.id, in: id) { $0.order = Double(index) } }
@@ -178,7 +178,7 @@ extension Field {
     func text(_ value: JSONValue?, title: (UUID) -> String? = { _ in nil }) -> String {
         guard !value.isBlank, let value else { return "" }
         switch kind {
-        case .choice, .choices: return Optional(value).choiceIDs.compactMap { choice($0)?.name }.joined(separator: ", ")
+        case .choice, .choices: return Optional(value).choiceIDs.compactMap { choice(id: $0)?.name }.joined(separator: ", ")
         case .date: return value.string.flatMap(DateStamp.init)?.brief ?? ""
         case .tick: return value.bool == true ? "Yes" : ""
         case .number: return value.number?.formatted(.number.precision(.fractionLength(0...6))) ?? ""
@@ -205,7 +205,7 @@ extension Field {
 }
 
 extension DateStamp {
-    /// "Today" or "Fri 5 Jan", with the year only if it isn't this one.
+    /// "Today" or "Fri 5 Jan", with the year only if it might be taken for another.
     var brief: String {
         let today = DateStamp(Date.now)
         let day: String = switch dateOnly.stored {
@@ -213,7 +213,7 @@ extension DateStamp {
         case today.adding(days: 1).stored: "Tomorrow"
         case today.adding(days: -1).stored: "Yesterday"
         default:
-            year == today.year ? dateOnly.date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) : dateOnly.date().formatted(.dateTime.day().month(.abbreviated).year())
+            year == today.year || (today.adding(days: -90).stored...today.adding(days: 90).stored).contains(dateOnly.stored) ? dateOnly.date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) : dateOnly.date().formatted(.dateTime.day().month(.abbreviated).year())
         }
         return minutes == nil ? day : "\(day), \(date().formatted(date: .omitted, time: .shortened))"
     }

@@ -1,7 +1,8 @@
-import Forme
+@testable import Forme
 import FormeModel
 import Foundation
 import Testing
+import UIKit
 @testable import Saccade
 
 /// What databases hold, how they're saved, and how copies from different devices come together.
@@ -98,7 +99,7 @@ import Testing
 
         let database = Database.merge(a.database, b.database), merged = DatabaseItem.merge(a.items[item.id]!, b.items[item.id]!)
         #expect(database == Database.merge(b.database, a.database) && merged == DatabaseItem.merge(b.items[item.id]!, a.items[item.id]!))
-        #expect(database.title == "Books" && database["status"]?.name == "Stage" && database["status"]?.choice("doing")?.name == "Now")
+        #expect(database.title == "Books" && database["status"]?.name == "Stage" && database["status"]?.choice(id: "doing")?.name == "Now")
         #expect(Set(database["tags"]?.choices.map(\.id) ?? []) == Set([mine, theirs].compactMap(\.self)))
         // Different fields are both kept, and of the same one the later.
         #expect(merged["status"] == .string("doing") && merged["date"] == .string("2027-01-05") && merged.name == "From B")
@@ -253,7 +254,7 @@ import Testing
         var draft = DatabaseDraft(Database(name: "Work"), [:])
         let id = add.add(to: &draft), item = try #require(draft.items[id])
         #expect(add.name == name && item.name == name && item["date"]?.string == date)
-        let said = ["status", "tags"].flatMap { field in item[field].choiceIDs.compactMap { draft.database[field]?.choice($0)?.name } }
+        let said = ["status", "tags"].flatMap { field in item[field].choiceIDs.compactMap { draft.database[field]?.choice(id: $0)?.name } }
         #expect(said == choices)
     }
 
@@ -269,7 +270,7 @@ import Testing
         let made = draft.choice(named: "physics", in: "tags"), physics = try #require(made)
         let id = QuickAdd("Essay #history #done", for: draft.database).add(to: &draft, with: ["status": .string("todo"), "tags": .array([.string(physics)])])
         let item = try #require(draft.items[id])
-        #expect(item["status"] == .string("done") && item["tags"].choiceIDs.compactMap { draft.database["tags"]?.choice($0)?.name } == ["physics", "history"])
+        #expect(item["status"] == .string("done") && item["tags"].choiceIDs.compactMap { draft.database["tags"]?.choice(id: $0)?.name } == ["physics", "history"])
     }
 
     // MARK: In the library
@@ -277,7 +278,7 @@ import Testing
     @Test func documentsSayWhichDatabasesTheyShow() async throws {
         let library = library(), id = UUID()
         library.databases.create("Reading", id: id)
-        let note = try await library.createDocument(titled: "Plan", [Block.database(id, Arrangement(.list))], in: nil)
+        let note = try await library.createDocument(titled: "Plan", [Block.database(id, shown: Arrangement(.list))], in: nil)
         #expect(library.showing(database: id).map(\.id) == [note.id])
         await library.databases.flush()
 
@@ -292,5 +293,27 @@ import Testing
         page.database = UUID()
         await library.save(page).value
         #expect(library.active.isEmpty && library.page(of: page.id)?.title == "Essay" && library.notes(in: .unsorted).isEmpty)
+    }
+}
+
+/// Databases on screen, in a document.
+@MainActor @Suite(.serialized)
+struct DatabaseScreenTests {
+    @Test func aFieldThatsDoneLeavesTheDocumentAlone() {
+        let editor = BlockEditor(BlockDocument([Block(.paragraph, "Above")]), device: "test"), controller = UIViewController(), field = UITextField(frame: CGRect(x: 0, y: 0, width: 200, height: 30))
+        controller.view.addSubview(field)
+        let held = HeldView(controller)
+        editor.headerView = (held, { _ in 60 })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 900)), host = BlockEditorHost(editor.view)
+        host.frame = window.bounds
+        window.addSubview(host)
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        #expect(field.becomeFirstResponder())
+        field.resignFirstResponder()
+        #expect(!field.isFirstResponder && !editor.view.isFirstResponder)
+        #expect(field.becomeFirstResponder())
+        editor.focus()
+        #expect(editor.view.isFirstResponder)
     }
 }

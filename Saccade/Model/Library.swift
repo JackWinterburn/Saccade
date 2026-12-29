@@ -4,7 +4,7 @@ import Observation
 import PDFKit
 
 enum LibraryError: LocalizedError {
-    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, missingFile, notAFile, noRoom(Int), trashedNote(String), folderUnavailable, ownFolder, unreadableDocument, unreadableDatabase
+    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, missingFile, notAFile, noRoom(Int), trashedNote(String), folderUnavailable, ownFolder, unreadableDocument, unreadableDatabase, missingDatabase
 
     var errorDescription: String? {
         switch self {
@@ -21,6 +21,7 @@ enum LibraryError: LocalizedError {
         case .trashedNote(let title): "“\(title)” is in Recently deleted. Put it back to open it."
         case .notAPhoto: "That file isn’t a photo Saccade can read."
         case .folderUnavailable: "Saccade can’t open that folder. Choose it again, or pick a different one."
+        case .missingDatabase: "This database isn’t in your library. It may have been deleted, or still be on its way from another device."
         case .unreadableDatabase: "This database can’t be changed. It may have been changed by a newer version of Saccade, or still be downloading. Nothing in it has been lost."
         case .unreadableDocument: "This document can’t be opened. It may have been changed by a newer version of Saccade, or still be downloading. Nothing in it has been lost."
         case .ownFolder: "That folder is only on this device, so it can’t sync. Choose iCloud Drive in the folder list instead."
@@ -141,6 +142,7 @@ final class Library {
         case .unsorted: shelves.unsorted
         case .trash: trashed
         case .folder(let id): shelves.folders[id] ?? []
+        case .database: []
         }
     }
 
@@ -278,6 +280,9 @@ final class Library {
     func showing(database id: UUID) -> [Note] {
         active.filter { databasesIn[$0.id]?.contains(id) == true }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
+
+    /// Whether a note's cover can change without the note changing, as it has a database on it.
+    func showsDatabases(_ note: Note) -> Bool { databasesIn[note.id]?.isEmpty == false }
 
     /// The page of a database's item, if anything has been written on it.
     func page(of item: UUID) -> Note? { notes.first { $0.id == item && $0.database != nil } }
@@ -447,6 +452,19 @@ final class Library {
     }
 
     func toggleFavourite(_ id: UUID) { change(id) { $0.favourite.toggle() } }
+    /// Keeps the name of an item's page the same as the item's.
+    func nameLike(_ item: DatabaseItem) {
+        guard let page = page(of: item.id), page.title != item.title else { return }
+        change(page.id) { $0.title = item.title }
+    }
+
+    /// Removes a database, or some of its items, for good, and the items' pages.
+    func erase(database id: UUID, items: [UUID]? = nil) async {
+        let gone = items ?? Array(databases.items(in: id).keys)
+        databases.change(id, "Delete") { if let items { $0.erase(items) } else { $0.erase() } }
+        for page in gone.compactMap(page) { await deleteForever(page.id) }
+    }
+
     func trash(_ id: UUID) { change(id) { $0.deletedAt = Date() } }
     func restore(_ id: UUID) { change(id) { $0.deletedAt = nil } }
 
