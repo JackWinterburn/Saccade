@@ -1,4 +1,4 @@
-// Builds the bundled guide PDF and the app icon.
+// Builds the bundled guide PDF.
 // Run from the project folder: swift Tools/make-assets.swift
 import AppKit
 import CoreText
@@ -57,21 +57,3 @@ for (index, chapter) in chapters.enumerated() {
     pdf.endPDFPage()
 }
 pdf.closePDF()
-
-// Icon: a page of text lines, with the eye held at one red point.
-let side = 1024
-let icon = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-icon.setFillColor(CGColor(srgbRed: 0, green: 0.478, blue: 1, alpha: 1))
-icon.fill(CGRect(x: 0, y: 0, width: side, height: side))
-func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: CGColor) {
-    icon.setFillColor(color)
-    icon.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: h / 2, cornerHeight: h / 2, transform: nil))
-    icon.fillPath()
-}
-let faint = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.4)
-bar(212, 742, 600, 44, faint); bar(212, 238, 600, 44, faint)
-bar(152, 452, 250, 120, CGColor(gray: 1, alpha: 1)); bar(592, 452, 280, 120, CGColor(gray: 1, alpha: 1))
-icon.setFillColor(CGColor(srgbRed: 1, green: 0.27, blue: 0.22, alpha: 1))
-icon.fillEllipse(in: CGRect(x: 422, y: 437, width: 150, height: 150))
-let image = NSBitmapImageRep(cgImage: icon.makeImage()!).representation(using: .png, properties: [:])!
-try! image.write(to: URL(filePath: "Saccade/Resources/Assets.xcassets/AppIcon.appiconset/icon.png"))

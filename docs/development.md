@@ -87,4 +87,6 @@ The simulator can send two-finger taps, but not three-finger taps, Pencil input 
 
 ## Regenerating assets
 
-`swift Tools/make-assets.swift`, run from the project folder, rebuilds the app icon and the bundled guide, *Reading with Saccade*.
+`swift Tools/make-assets.swift`, run from the project folder, rebuilds the bundled guide, *Reading with Saccade*.
+
+The app icon is `Saccade/Resources/AppIcon.icon`, which opens in Icon Composer. Its frog is the one in `design/saccade-app-icon.svg` without the background, so the system can shape and tint the icon itself.
