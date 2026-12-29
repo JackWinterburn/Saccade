@@ -19,7 +19,7 @@ extension TextNote {
     }
 
     /// Goes to the block a link is to. If it has gone, the top of the document is as good a place as any.
-    func show(_ link: NoteLink) { if let id = link.block, editor.block(id) != nil { editor.reveal(id, flashing: true) } }
+    func show(_ link: NoteLink) { if let id = link.block.flatMap(editor.current) { editor.reveal(id, flashing: true) } }
 
     /// Moves blocks to the end of another document. They're written there first, with their files, and only then taken away
     /// here, so whatever goes wrong they're always in one of the two.
@@ -56,11 +56,18 @@ extension TextNote {
     /// The same blocks with ids of their own, as the other document may have had these before, and files of their own.
     private func copies(of blocks: [Block], for target: UUID) async throws -> [Block] {
         // Blocks in columns stay in them if the columns go too. Otherwise they're ordinary blocks there.
-        let ids = Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, UUID()) })
+        let ids = blocks.renumbered, synced = Set(blocks.filter { $0.syncedID != nil }.map(\.id))
         func home(_ block: Block) -> BlockPlace? { block.place.flatMap { place in ids[place.container].map { BlockPlace(container: $0, part: place.part) } } }
         let outermost = blocks.filter { home($0) == nil }.map(\.indent).min() ?? 0
         var names: [String: String] = [:], result: [Block] = []
         for var block in blocks {
+            // A synced block's files are where every document finds them, once they've been saved.
+            if let place = block.place, synced.contains(place.container), block.source.map(disk.isShared) ?? true {
+                block.id = ids[block.id] ?? UUID()
+                block.place?.container = ids[place.container] ?? place.container
+                result.append(block)
+                continue
+            }
             for name in Set(block.props.values.flatMap(\.fileNames)) where names[name] == nil { names[name] = try await disk.copyFile(name, from: note.id, to: target) }
             if let source = block.source, !source.contains("://"), names[source] == nil { throw LibraryError.missingFile }
             block.props = block.props.mapValues { $0.renaming(names) }

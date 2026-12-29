@@ -83,6 +83,7 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 - **Drawings.** `DrawingEmbed` is a Forme block of Saccade's own. The block holds a height and the name of an ink file, which sits with the ink of ordinary pages, so sync merges its strokes in the same way. Every drawing is 720 points wide on paper and scaled to fit, so it looks the same on a phone. `Drawings` holds the ink of the open document. If a block is duplicated, both share a file until one is drawn on, which then gets a copy.
 - **Drawing past the bottom.** The canvas is taller than its box, so the box can grow while the pen is still down. PencilKit blanks its ink when its canvas changes size, so that waits for a pause in writing, and a picture of the ink covers it. PencilKit also says the pen has lifted shortly *before* it adds the stroke. Nothing may set `canvas.drawing` in between, or the stroke vanishes from the screen.
 - **Replacing a photo** uses a picker of its own. With the usual one, giving up would leave the next photo added going in the old one's place.
+- **Synced blocks.** Each is a document of its own in `synced`, with its pictures and drawings beside it, as no one note owns them. `Library.synced` has those in documents that have been read. `TextNote.flush` copies new pictures and drawings there, saves the synced blocks, and then the document, which has a copy of the words. The files are never deleted, because nothing says whether another device still shows one. Notes that aren't open are indexed with what their synced blocks say now, but their covers aren't redrawn until they're next changed.
 - **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one, or `#<block id>` for a block in a document. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
 - **Moving blocks.** `TextNote.move` writes the blocks to the other document first, with copies of their files under new names, and only then takes them away here. Undoing brings them back here and leaves the others there.
 - **Folded sections** are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
@@ -129,6 +130,7 @@ A library is a folder, with one folder per note and one file per library folder:
 
 ```
 <library>/folders/<folder id>.json   name, colour, parent
+<library>/synced/<id>.json          a synced block, with its files in synced/ink and synced/photos
 <library>/<note id>/
     note.json             title, kind, page list, paper, folder
     source.pdf            the imported PDF, never modified

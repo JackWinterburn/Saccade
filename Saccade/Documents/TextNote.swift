@@ -12,6 +12,9 @@ final class TextNote {
     @ObservationIgnored let drawings: Drawings
     @ObservationIgnored let disk: LibraryDisk
     @ObservationIgnored let library: Library
+    @ObservationIgnored private let synced: SyncedBlocks
+    /// The names that files got when their blocks went into a synced block, in case undo brings the old ones back.
+    @ObservationIgnored private var shared: [String: String] = [:]
     /// Choosing a note to link to.
     var isLinking = false
     /// The blocks to move, while choosing a document to move them to.
@@ -27,20 +30,29 @@ final class TextNote {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     static func open(_ note: Note, in library: Library) async throws -> TextNote {
-        let disk = library.disk
-        return TextNote(note, try await disk.document(note.id) ?? BlockDocument(), library)
+        let disk = library.disk, document = try await disk.document(note.id) ?? BlockDocument()
+        await library.readSynced(document.syncedIDs)
+        return TextNote(note, document, library)
     }
 
     private init(_ note: Note, _ document: BlockDocument, _ library: Library) {
         self.note = note
         self.library = library
         disk = library.disk
+        synced = library.synced
         var theme = BlockTheme()
         theme.accent = Theme.uiAccent
         theme.size = AppState.shared.preferences.documentSize.rawValue
         let disk = disk, id = note.id, drawings = Drawings(disk, note: id)
         self.drawings = drawings
-        editor = BlockEditor(document, device: library.device, theme: theme, embeds: [Drawings.kind: DrawingEmbed(drawings: drawings)])
+        editor = BlockEditor(document, device: library.device, theme: theme, embeds: [Drawings.kind: DrawingEmbed(drawings: drawings)], synced: synced)
+        // One that was pasted, and isn't in any document that has been read.
+        synced.onNeeds = { [weak library] id in Task { await library?.readSynced([id]) } }
+        editor.syncedActions = { [weak library] synced in
+            library?.showing(synced: synced, besides: id).map { note in
+                UIAction(title: note.title, image: UIImage(systemName: "doc.text")) { _ in AppState.shared.actions.follow(NoteLink(note: note.id)) }
+            } ?? []
+        }
         drawings.editor = editor
         editor.floatsContents = AppState.shared.preferences.floatingContents
         drawings.onChange = { [weak self] in self?.touch(text: false) }
@@ -151,6 +163,13 @@ final class TextNote {
 
     func flush() async {
         saveTask?.cancel()
+        guard noteDirty else {
+            // One whose file had gone, or that an older version of the app changed. The document has the words too, so it can wait.
+            if !synced.unsaved.isEmpty { try? await library.save(synced, to: disk) }
+            return
+        }
+        await shareFiles()
+        // Saved already, while the files were being copied.
         guard noteDirty else { return }
         let savesText = textDirty, document = editor.document
         (textDirty, noteDirty) = (false, false)
@@ -163,6 +182,9 @@ final class TextNote {
             errorMessage = "Your latest changes aren’t saved yet. \(error.localizedDescription)"
             return
         }
+        var failure: Error?
+        // First, but the document has a copy of what's in them, so it's worth saving either way.
+        do { try await library.save(synced, to: disk) } catch { failure = error }
         if savesText {
             do {
                 // Before the note, whose new date tells other devices to look here.
@@ -175,6 +197,28 @@ final class TextNote {
         }
         library.index(document, for: note)
         await library.save(note).value
+        if let failure {
+            (textDirty, noteDirty) = (true, true)
+            errorMessage = "Your latest changes to a synced block aren’t saved yet. \(failure.localizedDescription)"
+        }
+    }
+
+    /// Pictures and drawings in synced blocks are kept with those, for the other documents that show them. Until a file has
+    /// arrived here it's left as it is, and tried again next time.
+    private func shareFiles() async {
+        let inside = editor.document.blocks.filter { block in block.source?.contains("://") == false && editor.syncedID(holding: block.id) != nil }
+        guard !inside.isEmpty else { return }
+        do { try await drawings.save() } catch { return }
+        for block in inside {
+            guard let source = block.source, shared[source] != source else { continue }
+            var name = shared[source]
+            if name == nil { name = try? await disk.share(source, from: note.id) }
+            guard let name else { continue }
+            (shared[source], shared[name]) = (name, name)
+            guard name != source, editor.block(block.id)?.source == source else { continue }
+            drawings.renamed(source, to: name)
+            editor.change(block.id, undoable: false) { $0.source = name }
+        }
     }
 
     func close() async {
@@ -194,7 +238,9 @@ final class TextNote {
 
     /// Merging needs no care about what's unsaved here: each block says which changes it has seen.
     func reloadFromDisk() async {
-        if let document = try? await disk.document(note.id) { editor.merge(document) }
+        let document = try? await disk.document(note.id)
+        await library.readSynced(editor.document.syncedIDs.union(document?.syncedIDs ?? []))
+        if let document { editor.merge(document) }
         await drawings.reload()
         if !noteDirty, let latest = await disk.note(note.id), latest.modifiedAt > note.modifiedAt { note = latest }
     }
@@ -233,7 +279,7 @@ final class TextNote {
         // Nothing else reads ink, so drawings go as pictures.
         var pictures: [String: Data] = [:]
         let blocks = printed.blocks.map { block in
-            guard block.kind == Drawings.kind, let file = Drawings.file(block.source), let data = try? Data(contentsOf: disk.inkURL(note.id, file)),
+            guard block.kind == Drawings.kind, let source = block.source, let file = Drawings.file(source), let data = try? Data(contentsOf: disk.blockURL(note.id, source)),
                   let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink) else { return block }
             let name = "\(file.uuidString).png"
             pictures[name] = picture

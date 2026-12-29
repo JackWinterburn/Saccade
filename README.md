@@ -131,6 +131,8 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 
 **Tabs.** Type `/tabs`. Each tab holds blocks of its own, with one tab on show at a time. Press **+** to add one, and press the open tab, or hold any of them, to rename, move or delete it. Drop a block on a tab to put it there. ⌃Tab goes to the next one. Which tab is open is remembered on that device only, and exports have all of them, one after another.
 
+**Synced blocks.** The same blocks in several places, in one document or many: change one and they all change. Type `/synced`, or choose **Turn into synced block** beside a block. Then copy it from its menu and paste it wherever else it should be. The menu also lists the other documents it's in. **Unsync here** makes ordinary blocks of one place and leaves the rest.
+
 **Folding.** The arrow beside a heading hides everything under it. The **Outline** button at the top lists the headings, to go to one or to fold them all. What you fold stays folded on that device only.
 
 **Links between notes.** Type `[[` and choose a note, or make a new one. The note it leads to has **Linked from** in its **More (…)** menu, to go back. Links keep working when a note is renamed or moved.
