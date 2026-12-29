@@ -19,7 +19,7 @@ struct ItemCalendar: View {
                 if place.isNarrow { chosenDay(days, field) }
                 dateless(days[""] ?? [], field)
             }
-            if place.isInline { content.padding(.top, 4) } else { ScrollView { content.padding(.horizontal, place.isNarrow ? 12 : 20).padding(.bottom, 60) }.scrollDismissesKeyboard(.interactively) }
+            if place.isInline { content.padding(.top, 4) } else { ScrollView { content.padding(.horizontal, 20).padding(.bottom, 60) }.scrollDismissesKeyboard(.interactively) }
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("A calendar needs a date field.").foregroundStyle(Theme.quiet)
@@ -98,6 +98,7 @@ struct ItemCalendar: View {
                 number(day, isToday: isToday)
                 Spacer(minLength: 0)
             }
+            .allowsHitTesting(false)
             ForEach(items.prefix(items.count > Self.shown ? Self.shown - 1 : Self.shown)) { item in
                 Button { place.sheet = .item(item.id) } label: { pill(item) }
                     .buttonStyle(.plain)
@@ -116,8 +117,8 @@ struct ItemCalendar: View {
         .padding(3)
         .frame(maxWidth: .infinity)
         .frame(height: 112, alignment: .top)
-        .contentShape(.rect)
-        .onTapGesture { adding = day.stored }
+        // Behind the items, so that a tap on one is only its own.
+        .background { Color.clear.contentShape(.rect).onTapGesture { adding = day.stored } }
         .popover(isPresented: Binding { adding == day.stored } set: { if !$0 { adding = nil } }) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(day.words()).font(.footnote).foregroundStyle(Theme.quiet).padding(.top, 12)

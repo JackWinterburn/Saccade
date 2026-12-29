@@ -16,6 +16,8 @@ final class Assistant {
     private(set) var key: String
     private(set) var state = AssistantServer.State.off
     let history: AssistantHistory
+    /// Closes the note on screen, and waits until it's saved.
+    @ObservationIgnored var putAway: () async -> Void = {}
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var server: AssistantServer?
     @ObservationIgnored private let makeTools: (_ access: AssistantAccess, _ by: String, _ history: AssistantHistory) -> LibraryTools
@@ -78,5 +80,9 @@ final class Assistant {
     // MARK: Going over changes
 
     func keep(_ changes: [AssistantChange]) { history.mark(changes.map(\.id), .kept) }
-    func undo(_ change: AssistantChange) async throws { try await tools().undo(change) }
+    func undo(_ change: AssistantChange) async throws {
+        // Undoing a new note takes it away, so it can't stay on screen.
+        if case .note(let what) = change.what, what.isNew, tools().openNote() == what.note { await putAway() }
+        try await tools().undo(change)
+    }
 }

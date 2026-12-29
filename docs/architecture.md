@@ -1,6 +1,6 @@
 # Architecture
 
-Saccade is one SwiftUI and UIKit app. It runs natively on iPad and iPhone, and on the Mac through Mac Catalyst. It has no server. Drawing is PencilKit, PDFs are PDFKit, text recognition is Vision, and sentence detection is NaturalLanguage. Its one dependency is [Forme](https://github.com/JackWinterburn/Forme), the block editor made for it, which is in its own repository.
+Saccade is one SwiftUI and UIKit app. It runs natively on iPad and iPhone, and on the Mac through Mac Catalyst. It has no server of its own, though the Mac app can answer AI apps on the same Mac. Drawing is PencilKit, PDFs are PDFKit, text recognition is Vision, and sentence detection is NaturalLanguage. Its one dependency is [Forme](https://github.com/JackWinterburn/Forme), the block editor made for it, which is in its own repository.
 
 ```mermaid
 flowchart TD
@@ -21,6 +21,12 @@ flowchart TD
     EditorModel --> Doc["NoteDocument<br/>the open note"]
     Canvas --> Doc
     LibraryUI --> Library
+    LibraryUI --> DatabaseUI["Databases<br/>table, list, board, calendar"]
+    TextNoteView --> DatabaseUI
+    DatabaseUI --> Databases["Databases<br/>items and fields"]
+    Databases --> Disk
+    Assistant["Assistant<br/>Shortcuts, AI apps"] --> Library
+    Assistant --> Databases
     Doc --> Library["Library<br/>all notes, sync folder"]
     Doc --> Disk
     Library --> Disk["LibraryDisk<br/>coordinated file access"]
@@ -78,7 +84,7 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 
 `LibraryDisk.save` merges with what is on disk before writing, so a change that arrives between two saves isn't lost. A document that can't be read, or that a newer version of the app wrote, is never overwritten.
 
-`Library.words` holds the text of each document for search. PDFs and handwriting aren't searched.
+`Library.words` holds the text of each note for search: a document's blocks, a PDF's own words, and whatever is typed on pages. A PDF's words are read once and kept in the caches folder (`NoteText`). Scanned PDFs and handwriting aren't searched, and neither is a PDF that's still in iCloud.
 
 - **Drawings.** `DrawingEmbed` is a Forme block of Saccade's own. The block holds a height and the name of an ink file, which sits with the ink of ordinary pages, so sync merges its strokes in the same way. Every drawing is 720 points wide on paper and scaled to fit, so it looks the same on a phone. `Drawings` holds the ink of the open document. If a block is duplicated, both share a file until one is drawn on, which then gets a copy.
 - **Everything else in a drawing.** Shapes, text boxes, photos and paper are kept in the block (`Block.drawn`, `Block.drawingPage`), so copying, moving, syncing and exporting carry them along. Photos are also listed in its `files`. If two devices add to one drawing at once, `BlockDocument.merge` keeps what both added. `Drawings.drew` records ink and the rest as one step to undo.
@@ -98,6 +104,10 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 - **Icon and cover.** Both are settings of the document, kept by Forme. A cover's picture is a file with the note's photos, and stays when the cover is changed, so that can be undone. `TextNote.flush` copies the icon into `Note.icon`, so lists show it before any document is read. `Library.icon(of:)` prefers what the document itself said when it was indexed, because older versions of the app drop it from the note.
 - **Template buttons.** `TextNote.template` is the draft being changed, with an editor of its own. Photos added there go with the note's others. Drawings in a template are shown but not drawn on, as `Drawings` belongs to one editor.
 - **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
+
+## Databases and AI access
+
+These have [a page of their own](databases.md): what's stored, how changes are merged and undone, and how AI apps and Shortcuts get in.
 
 ## The sidebar and opening a note
 
@@ -141,6 +151,7 @@ A library is a folder, with one folder per note and one file per library folder:
 ```
 <library>/folders/<folder id>.json   name, colour, parent
 <library>/synced/<id>.json          a synced block, with its files in synced/ink and synced/photos
+<library>/databases/<id>/           database.json, and a file for each item in items/
 <library>/<note id>/
     note.json             title, kind, page list, paper, folder
     source.pdf            the imported PDF, never modified
@@ -168,6 +179,7 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - **Conflicts.** When iCloud reports two versions of a file, `Merge` combines them: strokes by creation date, items, highlights and shapes by id, and page lists by keeping every page. Because it is a union, something erased on one device can come back if the same page was edited on another while offline. That is deliberate: it never loses work.
 - **Documents.** Merged block by block, by version instead of as a union, so deleted blocks stay deleted. If both devices changed the same block, both copies are kept. Forme's [design notes](https://github.com/JackWinterburn/Forme/blob/main/docs/design.md#merging) have the rules.
 - **Folders.** The later change to a folder wins. A deleted folder leaves a marker behind, so a device that was offline can't bring it back. If two devices each move one folder into the other, both show at the top level. A note's folder is merged separately from its contents (`filedAt`), so writing on one device doesn't undo filing on another.
+- **Databases.** Each value has the date it was set, and the later one stands. Each item is a file of its own.
 - **Changing folder.** `LibraryDisk.absorb` carries notes across when you start or stop syncing. It records which versions have already been folded in, so a side with nothing new gives way to the other, and only real divergence is merged.
 - **Limits.** "Delete for good" removes a note from the current folder only. A copy left from before you started syncing comes back if you stop.
 
@@ -190,6 +202,8 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - Hexagons are the hardest shape to recognise. A very rough one may come out as a pentagon or circle.
 - A shape belongs to one page, so shapes on different pages can't be joined.
 - A drawing in a document can't be zoomed on its own, as it scrolls with the text.
+- A database on a page, whiteboard or PDF isn't possible, only in a document.
+- AI apps can only get in while Saccade is open on that Mac.
 - A table is merged as one block. If it's changed on two devices while offline, both copies are kept.
 - Password-protected PDFs have to be unlocked before importing.
 - Photos are limited to 10 MB each (`PhotoLimit.bytes`).

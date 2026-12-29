@@ -177,11 +177,12 @@ struct ChoicePicker: View {
         let field = place.database?[field.id] ?? field, chosen = place.item(item)?[field.id].choiceIDs ?? []
         let found = field.choices.filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
         VStack(spacing: 0) {
-            TextField(field.choices.isEmpty ? "Name a choice" : "Find or add", text: $query)
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit { if let first = found.first(where: { $0.name.isSame(as: typed) }) ?? (typed.isEmpty ? nil : found.first) { toggle(first.id, field) } else { create(field) } }
+            LineField(text: $query, prompt: field.choices.isEmpty ? "Name a choice" : "Find or add", corrects: false) { names in
+                for name in names {
+                    let known = field.choice(named: name) ?? field.choices.first { $0.name.localizedCaseInsensitiveContains(name) }
+                    if let known { toggle(known.id, field) } else { create(name, field) }
+                }
+            } onDone: { dismiss() }
                 .padding(.horizontal, 14)
                 .frame(height: 46)
             Divider()
@@ -202,7 +203,7 @@ struct ChoicePicker: View {
                         .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
                     if !typed.isEmpty, field.choice(named: typed) == nil {
-                        Button { create(field) } label: { Label("Add “\(typed)”", systemImage: "plus").pickerRow() }.foregroundStyle(Theme.accent)
+                        Button { create(typed, field) } label: { Label("Add “\(typed)”", systemImage: "plus").pickerRow() }.foregroundStyle(Theme.accent)
                     }
                     if typed.isEmpty {
                         if !chosen.isEmpty, field.kind == .choice { Button { place.set(nil, field, of: item); dismiss() } label: { Label("Clear", systemImage: "xmark").pickerRow() }.foregroundStyle(Theme.quiet) }
@@ -230,9 +231,7 @@ struct ChoicePicker: View {
         }
     }
 
-    private func create(_ field: Field) {
-        guard !typed.isEmpty else { return dismiss() }
-        let name = typed
+    private func create(_ name: String, _ field: Field) {
         place.change("Change \(field.name)") { draft in
             guard let id = draft.choice(named: name, in: field.id) else { return }
             let others = field.kind == .choices ? draft.items[item]?[field.id].choiceIDs ?? [] : []

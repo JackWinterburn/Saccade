@@ -49,7 +49,6 @@ struct FieldForm: View {
     let id: String
     @State private var name = ""
     @State private var newChoice = ""
-    @FocusState private var isAdding: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -97,13 +96,7 @@ struct FieldForm: View {
                 }
             HStack {
                 Image(systemName: "plus").foregroundStyle(Theme.accent)
-                TextField("Add a choice", text: $newChoice).focused($isAdding).onSubmit {
-                    let name = newChoice
-                    newChoice = ""
-                    guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                    place.change("Add Choice") { _ = $0.choice(named: name, in: id) }
-                    DispatchQueue.main.async { isAdding = true }
-                }
+                LineField(text: $newChoice, prompt: "Add a choice") { names in place.change("Add Choice") { draft in for name in names { _ = draft.choice(named: name, in: id) } } }
             }
         } header: { Text("Choices") } footer: { if field.kind == .choice { Text("Items with a ticked choice count as done: they’re crossed off, and never late.") } }
     }

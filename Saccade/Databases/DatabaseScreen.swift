@@ -109,8 +109,10 @@ struct DatabaseScreen: View {
 
     @ToolbarContentBuilder private func toolbar(_ database: Database) -> some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            ActionButton(.undo)
-            ActionButton(.redo)
+            // Made anew when that changes, as a button in the Mac's bar stays grey otherwise.
+            let history = AppState.shared.history(of: id)
+            ActionButton(.undo).id("undo \(history.canUndo)")
+            ActionButton(.redo).id("redo \(history.canRedo)")
             Menu("More", systemImage: "ellipsis") {
                 Button("Fields…", systemImage: "slider.horizontal.3") { place.sheet = .fields }
                 let notes = library.showing(database: id)

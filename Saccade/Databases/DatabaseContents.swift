@@ -132,6 +132,7 @@ private struct FilterRow: View {
                     }
                 }
             }
+            .contentMargins(.horizontal, place.isInline ? 0 : 20, for: .scrollContent)
             .frame(height: 34)
         }
     }
@@ -260,34 +261,22 @@ struct FlowRow: SwiftUI.Layout {
 struct AddLine: View {
     let place: DatabasePlace
     let database: Database
-    var prompt: LocalizedStringKey = "Add an item, such as “Lab report fri #physics”"
+    var prompt = "Add an item, such as “Lab report fri #physics”"
     /// What goes with being added here, such as the column it's in.
     var extra: [String: JSONValue] = [:]
     var focusesAtOnce = false
     var onEnd: () -> Void = {}
     @State private var line = ""
     @State private var ignored: Set<String> = []
-    @FocusState private var hasFocus: Bool
 
     var body: some View {
         let said = QuickAdd(line, for: database, ignoring: ignored)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "plus").foregroundStyle(Theme.accent).accessibilityHidden(true)
-                // One that grows keeps the caret after Return, where any other lets go of it, and the next item would be lost.
-                TextField("New item", text: $line, prompt: Text(prompt), axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .focused($hasFocus)
-                    .submitLabel(.done)
-                    .onChange(of: line) { _, new in
-                        guard new.contains(where: \.isNewline) else { return }
-                        let lines = new.split(whereSeparator: \.isNewline).map(String.init)
-                        // Several pasted at once are an item each.
-                        line = ""
-                        if lines.isEmpty { hasFocus = false; onEnd() } else { add(lines.map { QuickAdd($0, for: database, ignoring: ignored) }) }
-                    }
-                    .onKeyPress(.escape) { line = ""; hasFocus = false; onEnd(); return .handled }
-                    .accessibilityLabel("Add an item")
+                LineField(text: $line, prompt: prompt, label: "Add an item", focusesAtOnce: focusesAtOnce) { lines in
+                    add(lines.map { QuickAdd($0, for: database, ignoring: ignored) })
+                } onEnd: { onEnd() }
                 if !line.isEmpty { Button("Add") { add([said]) }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.accent).transition(.opacity) }
             }
             .frame(minHeight: 40)
@@ -314,15 +303,12 @@ struct AddLine: View {
                 .padding(.bottom, 8)
             }
         }
-        .onAppear { if focusesAtOnce { DispatchQueue.main.async { hasFocus = true } } }
         .onChange(of: said.parts.count) { place.resized() }
-        .onChange(of: hasFocus) { before, now in if before, !now, line.isEmpty { onEnd() } }
     }
 
     private func add(_ said: [QuickAdd]) {
         place.add(said.filter { !$0.name.isEmpty || !$0.parts.isEmpty }, with: extra)
         (line, ignored) = ("", [])
-        hasFocus = true
     }
 }
 

@@ -217,6 +217,7 @@ final class AppState {
 
     private init() {
         library.appIsDark = { [weak self] in self?.window?.traitCollection.userInterfaceStyle == .dark }
+        assistant.putAway = { [weak self] in self?.close(); await self?.saved() }
         assistant.update()
     }
 

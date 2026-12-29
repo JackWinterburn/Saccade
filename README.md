@@ -13,11 +13,13 @@ Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native
 - **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners, and can be filled with colour and written in.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards, on white or black paper. Pages fill the screen from edge to edge.
 - **Type documents.** Headings, lists, to-dos, code and photos, in blocks you can drag around. Made for a keyboard, with room for handwriting too.
+- **Keep track of things.** Databases show the same items as a table, a list, a board or a calendar, on their own or inside documents.
 - **Make them yours.** Give a document an emoji and a cover, and add buttons that put in blocks you use often.
 - **Connect them.** Link one note to another, and collect a PDF's highlights in a document that leads back to each page.
 - **Point things out.** A laser pointer draws glowing lines that fade by themselves.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
 - **Use Apple Pencil.** Pressure, tilt and palm rejection come from Apple's PencilKit.
+- **Let AI help, if you want.** AI apps on your Mac can search your notes, add to them and keep databases up to date. It's off until you turn it on.
 - **Sync through your own iCloud Drive.** No account and no server.
 
 **Status:** an early version, tested in the iOS simulator and on a Mac. Apple Pencil and iCloud sync between real devices [still need checking by hand](docs/development.md#check-by-hand).
@@ -38,7 +40,7 @@ Requires iOS or iPadOS 18, or macOS 15.
 
 ## Finding and doing things
 
-Press ⌘K, or choose **More (…) > Commands**, and type a few letters. It finds notes, folders and words inside documents, and does nearly everything the buttons and menus do: make, open, rename, move, delete or export a note, change tool, go to a page, or change the theme. Type a name that isn't taken to make a document called that. The arrow keys and Return choose.
+Press ⌘K, or choose **More (…) > Commands**, and type a few letters. It finds notes, folders, databases and their items, and words inside documents and PDFs, and does nearly everything the buttons and menus do: make, open, rename, move, delete or export a note, change tool, go to a page, or change the theme. Type a name that isn't taken to make a document called that. The arrow keys and Return choose.
 
 | Keys | |
 | --- | --- |
@@ -60,6 +62,7 @@ Shortcuts work on a Mac, and with a keyboard on iPad and iPhone. **Settings > Ke
 - **New notes:** the font and width that new documents start with, and the paper and spacing of other new notes.
 - **Drawing:** drawing with a finger, neat shapes, the eraser and the laser pointer.
 - **Reading:** the reading mode, its speeds, and how words look.
+- **AI apps**, on a Mac: whether they can use Saccade, what they may see, and what they've changed.
 - **Keyboard shortcuts**, **Sync** and **About**.
 
 ## Folders
@@ -90,7 +93,7 @@ Notes are kept in a `Saccade` folder there. Each page is its own file, so editin
 
 Documents are combined block by block. If both devices changed the same paragraph, you get both versions, one after the other, to choose between.
 
-Update Saccade on every device at the same time. A version from before tables, drawings or toggles existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
+Update Saccade on every device at the same time. A version from before databases existed doesn't show them, and shows a placeholder where one is in a document. A version from before tables, drawings or toggles existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
 
 ## Pages and paper
 
@@ -120,7 +123,7 @@ Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item 
 - **Change a callout:** tap its icon to choose another, or an emoji, and a colour.
 - **Export:** **More (…)**, as a PDF or Markdown. With photos, drawings or files, Markdown comes as a zip.
 
-Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
+Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, PDFs and typed text on pages, but not inside scanned PDFs or handwriting.
 
 **Drawings.** Press the squiggle button at the top, or type `/drawing`. An Apple Pencil draws in the box straight away. With a finger or mouse, tap the box first, so that you can still scroll past it. It grows as you near the bottom, and the grip there changes its height. Press **Done** to go back to typing. The tools are the same as in a notebook or whiteboard: every pen, neat shapes, the lasso, text boxes, the laser pointer and photos. **More (…) → Paper** gives a drawing lines, a grid or dots.
 
@@ -167,6 +170,34 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 | Esc | Select the block |
 
 These work with a keyboard on iPad too, and are in the **Format** menu on a Mac.
+
+## Databases
+
+A database is a set of items to keep track of, such as coursework, books or jobs. It isn't a note: it has its own place in the sidebar, under **Databases**. Choose **New database** there, or type `/database` in a document.
+
+**Ways of showing it.** The four buttons at the top switch between a table, a list, a board and a calendar. The items are the same in each.
+
+**Adding.** Type a line and press Return. `Lab report fri #physics` makes an item called *Lab report*, due on Friday and tagged *physics*. What it understood shows underneath before you add it; tap one of those to leave it as plain words. On a board or calendar, add straight into a column or a day.
+
+**Changing.** Tap any value to change it. Drag a card to another column, an item to another day, or a row to another place. Touch and hold first on iPad and iPhone. Tap an item's name, or the arrows beside it in a table, to see everything about it. Each item can also have a page to write on, which is an ordinary document.
+
+**Fields.** A new database has a name, status, date and tags. Press **+** at the end of a table, or **More (…) > Fields…**, to add text, numbers, choices, dates, tick boxes, web links and links to notes.
+
+**Filter and sort** with the button beside the ways of showing it. An item added while something is filtered gets what it needs to show there.
+
+**In documents.** One database can be in as many documents as you like. A change in one place shows in all of them, but each keeps its own way of showing it. Taking it out of a document doesn't delete it. Exports show it as a table.
+
+Deleted items and databases go to **Recently deleted**.
+
+## AI apps and Shortcuts
+
+**On a Mac**, turn on **Settings > AI apps**. Copy the command for Claude Code, or the settings for any other app that connects to MCP servers over HTTP. The app can then search and read your notes, write documents, and add to or change databases. Saccade has to be open.
+
+- Choose which folders it can see, and whether it can make changes or use databases.
+- Only apps with your key get in, and only from that Mac. What an app reads is sent to whichever AI it uses.
+- Whatever it changes shows a bar with **Keep** and **Undo**, and is listed in the settings. It can't delete anything for good.
+
+**In Shortcuts and with Siri**, on any device: Add to Database, New Document, Add to Document and Search Saccade.
 
 ## Reading modes
 
@@ -278,10 +309,13 @@ Photos can be up to 10 MB each. The limit is `PhotoLimit.bytes` in `Saccade/Mode
 | `Saccade/Settings` | The settings screen |
 | `Saccade/Model` | Notes, storage, sync and merging |
 | `Saccade/Documents` | Typed documents, built on [Forme](https://github.com/JackWinterburn/Forme) |
+| `Saccade/Databases` | Databases, their four views, and showing them in documents |
+| `Saccade/Assistant` | AI apps, Shortcuts and Siri |
 | `Saccade/Editor` | Canvas, pages, tools, PDF export |
 | `Saccade/Shapes` | Recognising, snapping and editing shapes |
 | `Saccade/Reader` | Word extraction, pacing, the reading modes |
 | `Saccade/Library` | Library screen, folders, deleted notes |
 
 - [Architecture](docs/architecture.md): how the canvas, reader, storage and sync work, and why
+- [Databases and AI access](docs/databases.md): what is stored, and how other apps get in
 - [Development](docs/development.md): building, testing and what to check by hand

@@ -1,4 +1,4 @@
-# Databases: the plan
+# Databases and AI access
 
 A database is a set of items that can be seen as a table, a list, a board or a calendar. It lives on its own, beside the notes and not among them. Any number of documents can show it, and all of them read and write the same items.
 
@@ -28,22 +28,39 @@ A new database has Name, Status, Date and Tags. Other fields are text, number, c
 - **Choices are stored by id**, so renaming one doesn't touch the items.
 - **A block in a document** holds the database's id and how to show it there, and nothing else.
 
-## One set of actions
+Deleting a database or an item sets a mark in its file, and Recently deleted lists it. Deleting it for good empties the file but keeps the marker.
 
-`LibraryActions` is the only way that anything outside the app's own screens reads or changes the library: search, read, add, change, undo. Shortcuts and Siri use it, and so does the MCP server for AI apps. It speaks in names and plain values, such as `Status: Doing`, and says what the choices are when it's given one that doesn't exist.
+## In the app
 
+| Type | What it does |
+| --- | --- |
+| `Database`, `DatabaseItem` | What's stored, and how two copies are merged |
+| `Databases` | The library's databases, in memory and on disk. Every screen and document reads from here, so a change shows in all of them at once. |
+| `DatabaseDraft` | A database while it's being changed. Every change goes through one, in `Databases.change`, which is what lets it be undone. |
+| `Arrangement` | How one place shows the items: layout, order, filters, hidden fields, column widths |
+| `DatabasePlace` | One place that shows a database: its own screen, a document, or an item's sheet |
+| `QuickAdd` | Reads a line such as `Lab report fri #physics` |
+| `DatabaseEmbed`, `DatabaseBlock` | The block in a document |
+
+- **Undo belongs to the place.** In a document, changing an item is a step in that document's history. On a database's own screen it has a history of its own. Undoing puts back only the values that the change set, and leaves anything changed since.
+- **`LineField`** is a UIKit field, used wherever one thing is typed after another. SwiftUI's lets go of the keyboard at Return, which loses whatever is typed next.
+- **On paper** a database is always a table, with the items and fields that show in that document. Markdown gets the same table.
+
+## AI access
+
+`LibraryTools` is the only way that anything outside the app's own screens reads or changes the library. It speaks in names and plain values, such as `Status: Doing`, and says what the choices are when it's given one that doesn't exist. Two things use it:
+
+- **Shortcuts and Siri**, through `Intents`: Add to Database, New Document, Add to Document and Search Saccade.
+- **AI apps**, through `AssistantServer`, on the Mac only. It's an [MCP](https://modelcontextprotocol.io) server over HTTP at `127.0.0.1:7352/mcp`. `AssistantProtocol` lists its tools.
+
+What keeps it safe:
+
+- **It's off until it's turned on**, in **Settings > AI apps**.
+- **It answers only this computer**, and only with its key. It refuses anything sent by a web page.
+- **It sees only what's allowed:** chosen folders or all notes, databases or not, and with or without making changes.
 - **Notes are read and written as Markdown**, a block at a time, so whatever isn't being changed stays exactly as it is.
-- **Every change made this way is recorded**, with who made it and what was there before. The app shows it with Keep and Undo.
+- **Every change is recorded** in `AssistantHistory`, with which app made it and what was there before. The document or database shows it with **Keep** and **Undo**. The record stays on that Mac.
 - **Nothing can be deleted for good.** Deleting moves things to Recently deleted.
-- **It's off until it's turned on**, in Settings on the Mac. It answers only this computer, only with its key, and only about the folders chosen.
-
-## Order of work
-
-1. Drawings in documents get the same tools as notebooks. Not part of databases, and on a branch of its own.
-2. Storage, merging and the actions, with tests and no screens.
-3. Table and list, in their own section and inside documents.
-4. Board and calendar.
-5. AI access: Shortcuts, the MCP server, recorded changes, and searching the words in PDFs.
 
 ## Left out for now
 

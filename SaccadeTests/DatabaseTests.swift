@@ -1,6 +1,7 @@
 @testable import Forme
 import FormeModel
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import Saccade
@@ -315,5 +316,25 @@ struct DatabaseScreenTests {
         #expect(field.becomeFirstResponder())
         editor.focus()
         #expect(editor.view.isFirstResponder)
+    }
+
+    /// Keys pressed while the new item was being drawn used to go missing.
+    @Test func whatIsTypedStraightAfterReturnIsKept() {
+        var added: [String] = [], text = "", ended = 0
+        let line = LineField(text: Binding { text } set: { text = $0 }, prompt: "") { added += $0 } onEnd: { ended += 1 }
+        let coordinator = line.makeCoordinator(), field = UITextField()
+        field.delegate = coordinator
+        field.text = "Buy paper "
+        #expect(!coordinator.textFieldShouldReturn(field) && added == ["Buy paper"] && field.text == "" && text == "")
+        field.insertText("N")
+        coordinator.changed(field)
+        #expect(field.text == "N" && text == "N")
+        #expect(!coordinator.textField(field, shouldChangeCharactersIn: NSRange(location: 1, length: 0), replacementString: "ote\n\nAnother\n") && added == ["Buy paper", "Note", "Another"] && field.text == "")
+        #expect(coordinator.textField(field, shouldChangeCharactersIn: NSRange(location: 0, length: 0), replacementString: "one line"))
+        // Lines pasted in the middle of one keep both its ends.
+        (added, field.text) = ([], "Buy paper")
+        #expect(!coordinator.textField(field, shouldChangeCharactersIn: NSRange(location: 4, length: 0), replacementString: "pens\nInk\nblue ") && added == ["Buy pens", "Ink", "blue paper"])
+        coordinator.textFieldDidEndEditing(field)
+        #expect(ended == 1)
     }
 }
