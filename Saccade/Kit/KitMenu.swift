@@ -145,7 +145,7 @@ private struct KitMenuColumn<Items: View>: View {
                     }
                 }
                 .accessibilityHint("Back")
-                Divider().padding(.vertical, 4)
+                KitMenuLine()
                 sections(page.content)
             } else {
                 sections(items())
@@ -165,14 +165,36 @@ private struct KitMenuColumn<Items: View>: View {
     private func sections(_ content: some View) -> some View {
         Group(sections: content) { sections in
             ForEach(sections) { section in
-                if section.id != sections.first?.id { Divider().padding(.vertical, 4) }
+                if section.id != sections.first?.id { KitMenuLine() }
                 if !section.header.isEmpty {
                     section.header.kitText(.label, color: Theme.inkThree).padding(.horizontal, 10).padding(.vertical, 4).accessibilityAddTraits(.isHeader)
                 }
-                section.content
+                ForEach(section.content) { KitMenuItem(item: $0) }
                 section.footer.font(.kit(.detail)).foregroundStyle(Theme.inkThree).padding(.horizontal, 10)
             }
         }
+    }
+}
+
+/// The line between groups of rows, level with what's in them.
+private struct KitMenuLine: View {
+    var body: some View {
+        Theme.hairline.frame(height: 1).padding(.horizontal, 10).padding(.vertical, 4).accessibilityHidden(true)
+    }
+}
+
+/// Something in the list as it was written. A `Divider` can't be recoloured or told apart by its type, but nothing
+/// else is a point high, so one that is gets the menu's own line drawn in its place.
+private struct KitMenuItem: View {
+    let item: Subview
+    @State private var isLine = false
+
+    var body: some View {
+        item
+            .opacity(isLine ? 0 : 1)
+            .onGeometryChange(for: Bool.self) { $0.size.height > 0 && $0.size.height <= 1 } action: { isLine = $0 }
+            .frame(height: isLine ? 9 : nil)
+            .overlay { if isLine { KitMenuLine() } }
     }
 }
 
