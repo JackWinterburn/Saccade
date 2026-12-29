@@ -113,8 +113,10 @@ Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item 
 
 - **Add a block:** press `/` and choose, or type what you want in Markdown: `# ` for a heading, `- ` for a list, `[] ` for a to-do, `> ` for a quote.
 - **Style words:** use the bar at the bottom, or type `**bold**`, `*italic*` or `` `code` ``.
+- **Colour words or blocks:** the palette button in the same bar colours the words you've selected, or what's behind them. For a whole block, type `/red` or `/blue background`, or use its menu.
 - **Move a block:** drag the dots beside it. Anything indented beneath it comes too.
-- **Change or delete a block:** tap or click the dots.
+- **Change or delete a block:** tap or click the dots. You can also copy a link to the block there, or move it to another document with everything indented beneath it.
+- **Change a callout:** tap its icon to choose another, or an emoji, and a colour.
 - **Export:** **More (…)**, as a PDF or Markdown. With photos or drawings, Markdown comes as a zip.
 
 Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
@@ -137,6 +139,7 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 | --- | --- |
 | ⌘B ⌘I ⌘U | Bold, italic, underline |
 | ⇧⌘X ⇧⌘H ⌘E ⇧⌘K | Strikethrough, highlight, code, link |
+| ⇧⌘C | Last colour used |
 | ⌥⌘0 to ⌥⌘9 | Text, headings 1 to 3, to-do, bullets, numbers, quote, code, callout |
 | Tab ⇧Tab | Indent, outdent |
 | ⌥⌘↑ ⌥⌘↓ | Move the block |

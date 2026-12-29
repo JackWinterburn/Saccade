@@ -23,6 +23,7 @@ enum FormatMenu {
                 Entry(command: .style(.bold), shortcut: Shortcut("b", .command)), Entry(command: .style(.italic), shortcut: Shortcut("i", .command)),
                 Entry(command: .style(.underline), shortcut: Shortcut("u", .command)), Entry(command: .style(.strikethrough), shortcut: Shortcut("x", [.command, .shift])),
                 Entry(command: .style(.highlight), shortcut: Shortcut("h", [.command, .shift])), Entry(command: .style(.code), shortcut: Shortcut("e", .command)),
+                Entry(command: .lastColor, shortcut: Shortcut("c", [.command, .shift])),
                 Entry(command: .link, shortcut: Shortcut("k", [.command, .shift])),
             ],
             kinds,

@@ -4,7 +4,7 @@ import Observation
 import PDFKit
 
 enum LibraryError: LocalizedError {
-    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, trashedNote(String), folderUnavailable, ownFolder, unreadableDocument
+    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, missingFile, trashedNote(String), folderUnavailable, ownFolder, unreadableDocument
 
     var errorDescription: String? {
         switch self {
@@ -15,6 +15,7 @@ enum LibraryError: LocalizedError {
         case .notText: "That file isn’t text Saccade can read."
         case .textTooLarge(let bytes): "That file is \(bytes.formatted(.byteCount(style: .file))). Text files need to be under \(MarkdownImport.bytes.formatted(.byteCount(style: .file)))."
         case .missingNote: "That note isn’t in this library. It may have been deleted, or still be on its way from another device."
+        case .missingFile: "A picture or drawing in it isn’t on this device yet. Try again once it has arrived."
         case .trashedNote(let title): "“\(title)” is in Recently deleted. Put it back to open it."
         case .notAPhoto: "That file isn’t a photo Saccade can read."
         case .folderUnavailable: "Saccade can’t open that folder. Choose it again, or pick a different one."
