@@ -13,7 +13,7 @@ enum AppAction: String, CaseIterable {
     case select, pen, highlighter, eraser, lasso, text, laser
     case readNormally, wordByWord, followAlong
     case toggleReading, stopReading, previousSentence, nextSentence, faster, slower, highlightSentence, noteSentence
-    case outline, drawing, link, standardFont, serifFont, monoFont, smallText, fullWidth
+    case outline, drawing, link, icon, cover, standardFont, serifFont, monoFont, smallText, fullWidth
     case palette, sidebar, settings, shortcuts, sync
 
     enum Group: String, CaseIterable {
@@ -94,6 +94,8 @@ enum AppAction: String, CaseIterable {
         case .outline: Info(title: "Outline", symbol: "list.bullet.indent", group: .document, shortcut: Shortcut("o", [.command, .shift]), words: "headings contents fold")
         case .drawing: Info(title: "Add a drawing", symbol: "scribble", group: .document, words: "sketch ink handwriting insert")
         case .link: Info(title: "Link to a note", symbol: "link.badge.plus", group: .document, words: "insert reference backlink")
+        case .icon: Info(title: "Add icon", symbol: "face.smiling", group: .document, words: "page emoji change remove")
+        case .cover: Info(title: "Add cover", symbol: "photo.on.rectangle", group: .document, words: "page banner picture colour color change remove reposition")
         case .standardFont: Info(title: "Default font", symbol: "textformat", group: .document, words: "page style typeface sans")
         case .serifFont: Info(title: "Serif font", symbol: "textformat", group: .document, words: "page style typeface")
         case .monoFont: Info(title: "Mono font", symbol: "textformat", group: .document, words: "page style typeface monospaced")
@@ -121,6 +123,8 @@ enum AppAction: String, CaseIterable {
         case .favourite where app.openIsFavourite: "Remove from favourites"
         case .addPage where app.model?.doc.note.kind == .pdf: "Add note page after this one"
         case .select where app.model?.doc.note.kind == .whiteboard: "Move around"
+        case .icon where app.document?.editor.icon != nil: "Change icon"
+        case .cover where app.document?.editor.cover != nil: "Change cover"
         case .sidebar: app.browser.showsSidebar ? "Hide sidebar" : "Show sidebar"
         case .toggleReading:
             if let model = app.model, model.isReading { model.isPaused ? "Carry on reading" : "Pause reading" } else { "Start reading" }
@@ -167,7 +171,7 @@ enum AppAction: String, CaseIterable {
         case .readNormally, .wordByWord, .followAlong: return onPage && model?.canRead == true
         case .toggleReading: return model?.canRead == true && model?.readingMode != nil
         case .stopReading, .previousSentence, .nextSentence, .faster, .slower, .highlightSentence, .noteSentence: return model?.isReading == true
-        case .outline, .drawing, .link, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
+        case .outline, .drawing, .link, .icon, .cover, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
         case .sidebar: return app.fitsSidebar
         }
     }
@@ -228,6 +232,9 @@ enum AppAction: String, CaseIterable {
         case .outline: document?.showsOutline = true
         case .drawing: document?.drawings.insert()
         case .link: document?.isLinking = true
+        // Once the menu it was chosen from has gone.
+        case .icon: DispatchQueue.main.async { document?.editor.chooseIcon() }
+        case .cover: DispatchQueue.main.async { document?.editor.chooseCover() }
         case .smallText: document?.editor.pageStyle.isSmall.toggle()
         case .fullWidth: document?.editor.pageStyle.isWide.toggle()
         case .palette: app.togglePalette()

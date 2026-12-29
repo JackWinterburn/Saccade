@@ -21,6 +21,11 @@ final class TextNote {
     /// Choosing a photo to go in another's place. Apart from the one above, so that giving up on it leaves nothing behind for the next photo added.
     var replacementSource: PhotoSource?
     @ObservationIgnored private var replaced: UUID?
+    /// Choosing a picture for the cover.
+    var coverSource: PhotoSource?
+    /// The template button being changed, and choosing a photo to go in it.
+    var template: TemplateDraft?
+    var templatePhotoSource: PhotoSource?
     private(set) var isExporting = false
     @ObservationIgnored private var textDirty = false
     @ObservationIgnored private var noteDirty = false
@@ -69,6 +74,7 @@ final class TextNote {
         }
         editor.onImageData = { [weak self] data in Task { await self?.addPhoto(data) } }
         editor.onImageFile = { [weak self] source, data in Task { await self?.keep(data, as: source) } }
+        offerHeader()
     }
 
     /// Takes in changes from other devices, until it's closed.
@@ -147,6 +153,7 @@ final class TextNote {
         (textDirty, noteDirty) = (false, false)
         note.modifiedAt = Date()
         note.editedAt = note.modifiedAt
+        note.icon = document.settings.icon
         do {
             try await drawings.save()
         } catch {
