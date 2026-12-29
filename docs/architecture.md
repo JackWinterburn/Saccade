@@ -84,7 +84,10 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 - **Drawing past the bottom.** The canvas is taller than its box, so the box can grow while the pen is still down. PencilKit blanks its ink when its canvas changes size, so that waits for a pause in writing, and a picture of the ink covers it. PencilKit also says the pen has lifted shortly *before* it adds the stroke. Nothing may set `canvas.drawing` in between, or the stroke vanishes from the screen.
 - **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
 - **Replacing a photo** uses a picker of its own. With the usual one, giving up would leave the next photo added going in the old one's place.
+- **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one, or `#<block id>` for a block in a document. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
+- **Moving blocks.** `TextNote.move` writes the blocks to the other document first, with copies of their files under new names, and only then takes them away here. Undoing brings them back here and leaves the others there.
 - **Folded sections** are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
+- **Page style.** The font, small text and full width belong to each document, in Forme's `PageStyle`. `Library.pageStyle` is what new ones start with. `createDocument` writes it into them, so changing it later leaves older documents alone.
 - **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
 
 ## The sidebar and opening a note

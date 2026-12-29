@@ -56,7 +56,7 @@ Shortcuts work on a Mac, and with a keyboard on iPad and iPhone. **Settings > Ke
 **Settings** is at the bottom of the sidebar, in the library's **More (…)** menu, and on ⌘,.
 
 - **Appearance:** light or dark for the app, for documents, and for new notebooks and whiteboards, each on its own. Also the size of text in documents.
-- **New notes:** the paper and spacing that new notes start with.
+- **New notes:** the font and width that new documents start with, and the paper and spacing of other new notes.
 - **Drawing:** drawing with a finger, neat shapes, the eraser and the laser pointer.
 - **Reading:** the reading mode, its speeds, and how words look.
 - **Keyboard shortcuts**, **Sync** and **About**.
@@ -113,8 +113,10 @@ Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item 
 
 - **Add a block:** press `/` and choose, or type what you want in Markdown: `# ` for a heading, `- ` for a list, `[] ` for a to-do, `> ` for a quote.
 - **Style words:** use the bar at the bottom, or type `**bold**`, `*italic*` or `` `code` ``.
+- **Colour words or blocks:** the palette button in the same bar colours the words you've selected, or what's behind them. For a whole block, type `/red` or `/blue background`, or use its menu.
 - **Move a block:** drag the dots beside it. Anything indented beneath it comes too.
-- **Change or delete a block:** tap or click the dots.
+- **Change or delete a block:** tap or click the dots. You can also copy a link to the block there, or move it to another document with everything indented beneath it.
+- **Change a callout:** tap its icon to choose another, or an emoji, and a colour.
 - **Export:** **More (…)**, as a PDF or Markdown. With photos or drawings, Markdown comes as a zip.
 
 Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
@@ -124,6 +126,8 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 **Tables.** Type `/table`. Tab and Return move on, and add a row at the end. The table button in the bar at the bottom adds, moves and deletes rows and columns, colours cells, merges them, and adds header rows and columns. Drag a column's edge to change its width, and double-click it to go back. To select several cells, drag across them with a mouse, use Shift with a click or an arrow, or choose **Select cells** and drag the corner.
 
 **Photos.** Tap or click a photo, then drag either side to resize it, or press **…** to align it, add a caption, describe it for VoiceOver, replace it or see it full screen. Esc closes the full-screen view.
+
+**Page style.** **More (…) > Page style** has the font, small text and full width, for this document only. The number of words is at the bottom of the same menu, or of the words selected.
 
 **Folding.** The arrow beside a heading hides everything under it. The **Outline** button at the top lists the headings, to go to one or to fold them all. What you fold stays folded on that device only.
 
@@ -137,6 +141,7 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 | --- | --- |
 | ⌘B ⌘I ⌘U | Bold, italic, underline |
 | ⇧⌘X ⇧⌘H ⌘E ⇧⌘K | Strikethrough, highlight, code, link |
+| ⇧⌘C | Last colour used |
 | ⌥⌘0 to ⌥⌘9 | Text, headings 1 to 3, to-do, bullets, numbers, quote, code, callout |
 | Tab ⇧Tab | Indent, outdent |
 | ⌥⌘↑ ⌥⌘↓ | Move the block |

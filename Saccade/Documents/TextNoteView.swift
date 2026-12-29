@@ -34,6 +34,11 @@ struct TextNoteView: View {
         .sheet(isPresented: $note.isLinking) { editor.focus() } content: {
             NotePicker(library: note.library, title: "Link to note") { $0.id != note.note.id } onPick: { note.link(to: $0) } onCreate: { note.link(toNew: $0) }
         }
+        .sheet(isPresented: Binding { note.moving != nil } set: { if !$0 { note.moving = nil } }) {
+            let blocks = note.moving ?? []
+            NotePicker(library: note.library, title: "Move to document") { $0.kind.isText && $0.id != note.note.id } onPick: { target in Task { await note.move(blocks, to: target) } }
+                onCreate: { title in Task { await note.move(blocks, toNew: title) } }
+        }
         // Back to the words.
         .onChange(of: editor.state.isEditing) { _, isEditing in if isEditing { note.drawings.activate(nil) } }
         .onChange(of: scenePhase) { _, phase in if phase == .background { note.suspend() } }
@@ -58,6 +63,7 @@ struct TextNoteView: View {
                         ActionButton(.redo)
                         ActionButton(.drawing)
                     }
+                    PageStyleMenu(editor: editor, offersWidth: sizeClass == .regular)
                     NoteSection(library: note.library, note: note.note)
                     Divider()
                     Menu("Export", systemImage: "square.and.arrow.up") {
@@ -65,6 +71,8 @@ struct TextNoteView: View {
                         ActionButton(.exportMarkdown, "Markdown")
                     }
                     ActionButton(.palette, "Commands")
+                    Divider()
+                    WordCountLine(editor: editor)
                 } label: { BarIcon(symbol: "ellipsis") }
                     .accessibilityLabel("More")
             }
