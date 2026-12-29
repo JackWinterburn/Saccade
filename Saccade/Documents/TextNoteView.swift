@@ -34,6 +34,7 @@ struct TextNoteView: View {
         .sheet(isPresented: $note.isLinking) { editor.focus() } content: {
             NotePicker(library: note.library, title: "Link to note") { $0.id != note.note.id } onPick: { note.link(to: $0) } onCreate: { note.link(toNew: $0) }
         }
+        .onChange(of: AppState.shared.preferences.floatingContents) { _, floats in editor.floatsContents = floats }
         .sheet(isPresented: Binding { note.moving != nil } set: { if !$0 { note.moving = nil } }) {
             let blocks = note.moving ?? []
             NotePicker(library: note.library, title: "Move to document") { $0.kind.isText && $0.id != note.note.id } onPick: { target in Task { await note.move(blocks, to: target) } }

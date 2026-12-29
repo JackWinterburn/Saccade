@@ -138,6 +138,7 @@ private struct AppearanceSettings: View {
                 Picker("Documents", selection: $preferences.documentTheme) { choices }
                 Picker("New notebooks and whiteboards", selection: $library.paperTheme) { choices }
                 Picker("Text size in documents", selection: $preferences.documentSize) { ForEach(DocumentSize.allCases, id: \.self) { Text($0.label) } }
+                Toggle("Contents at the side of documents", isOn: $preferences.floatingContents)
             } header: { Text("Notes") } footer: {
                 Text("Notebooks and whiteboards you already have keep their paper, which you can change from a note’s More menu. PDFs keep their own colours."
                      + (documentIsOpen ? " The document you have open changes size the next time you open it." : ""))

@@ -42,6 +42,7 @@ final class TextNote {
         self.drawings = drawings
         editor = BlockEditor(document, device: library.device, theme: theme, embeds: [Drawings.kind: DrawingEmbed(drawings: drawings)])
         drawings.editor = editor
+        editor.floatsContents = AppState.shared.preferences.floatingContents
         drawings.onChange = { [weak self] in self?.touch(text: false) }
         editor.image = { disk.blockURL(id, $0) }
         editor.linkSchemes.insert(NoteLink.scheme)
@@ -204,7 +205,9 @@ final class TextNote {
     var printed: BlockDocument {
         let document = editor.document, blocks = document.blocks
         guard note.title != Note.untitledDocument, blocks.first?.text.plain.trimmingCharacters(in: .whitespaces) != note.title else { return BlockDocument(blocks, settings: document.settings) }
-        return BlockDocument([Block(.heading1, RichText(note.title))] + blocks, settings: document.settings)
+        var title = Block(.heading1, RichText(note.title))
+        title.isTitle = true
+        return BlockDocument([title] + blocks, settings: document.settings)
     }
 
     func exportPDF() async throws -> URL {
