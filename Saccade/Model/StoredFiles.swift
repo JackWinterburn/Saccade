@@ -74,7 +74,7 @@ extension LibraryDisk {
         FileManager.default.fileExists(atPath: url.path) || FileManager.default.fileExists(atPath: standIn(url).path)
     }
 
-    private nonisolated static func standIn(_ url: URL) -> URL { url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).icloud") }
+    nonisolated static func standIn(_ url: URL) -> URL { url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).icloud") }
 
     /// The names of the files in a folder, those that are still in iCloud included.
     nonisolated static func fileNames(in folder: URL) -> [String] {

@@ -72,6 +72,8 @@ final class Drawings {
     func drew(_ change: InkChange, to new: PKDrawing, in block: UUID, missed: Bool) {
         separate(block)
         guard let file = file(of: block) else { return }
+        // A synced block can be on screen twice.
+        defer { show(file, except: block) }
         set(missed ? PKDrawing(strokes: change.reversed.undone(in: (ink[file] ?? PKDrawing()).strokes)) : new, file: file)
         editor?.recordUndo("Drawing", undo: { [weak self] in self?.apply(change, to: block) }, redo: { [weak self] in self?.apply(change.reversed, to: block) })
     }
@@ -86,7 +88,9 @@ final class Drawings {
 
     /// A copied block starts out sharing its ink. Drawing on it gives it ink of its own.
     private func separate(_ block: UUID) {
-        guard let editor, let source = editor.block(block)?.source, editor.count(ofSource: source) > 1 else { return }
+        guard let editor, let source = editor.block(block)?.source else { return }
+        // So does one that came out of a synced block, which still has it.
+        guard editor.count(ofSource: source) > 1 || (disk.isShared(source) && editor.syncedID(holding: block) == nil) else { return }
         let file = UUID()
         ink[file] = Self.file(source).flatMap { ink[$0] }
         editor.change(block, undoable: false) { $0.props["source"] = .string("\(file.uuidString).ink") }
@@ -98,7 +102,14 @@ final class Drawings {
         onChange()
     }
 
-    private func show(_ file: UUID) { for view in views.allObjects where view.file == file { view.showInk() } }
+    private func show(_ file: UUID, except block: UUID? = nil) { for view in views.allObjects where view.file == file && view.id != block { view.showInk() } }
+
+    /// A file was copied under another name, which its block will have from now on.
+    func renamed(_ source: String, to name: String) {
+        guard let old = Self.file(source), let new = Self.file(name), ink[new] == nil else { return }
+        (ink[new], known[new]) = (ink[old], known[old])
+        if dirty.contains(old) { dirty.insert(new) }
+    }
 
     // MARK: Files
 
@@ -143,7 +154,7 @@ final class Drawings {
             let last = known[file]
             known[file] = data
             do {
-                try await disk.write(data, page: PageFile(page: file, kind: .ink), note: note)
+                try await disk.writeInk(data, file, note: note)
             } catch {
                 known[file] = last
                 dirty.insert(file)
@@ -221,6 +232,7 @@ final class DrawingView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelega
     private var heightBefore = 0.0
 
     var file: UUID? { Drawings.file(block.source) }
+    var id: UUID { block.id }
     private var isActive: Bool { drawings.active == block.id }
 
     init(_ block: Block, _ drawings: Drawings, _ editor: BlockEditor) {

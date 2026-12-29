@@ -136,6 +136,10 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 
 **Page style.** **More (…) > Page style** has the font, small text and full width, for this document only. The number of words is at the bottom of the same menu, or of the words selected.
 
+**Tabs.** Type `/tabs`. Each tab holds blocks of its own, with one tab on show at a time. Press **+** to add one, and press the open tab, or hold any of them, to rename, move or delete it. Drop a block on a tab to put it there. ⌃Tab goes to the next one. Which tab is open is remembered on that device only, and exports have all of them, one after another.
+
+**Synced blocks.** The same blocks in several places, in one document or many: change one and they all change. Type `/synced`, or choose **Turn into synced block** beside a block. Then copy it from its menu and paste it wherever else it should be. The menu also lists the other documents it's in. **Unsync here** makes ordinary blocks of one place and leaves the rest.
+
 **Code.** Type three backticks, and the language if you like, then Return. The buttons in the corner change the language and copy the code.
 
 **Dates and emoji.** Type `@` and a date, such as `@friday` or `@3 March`, and choose it from the list. Tap a date to change it. For an emoji, type `:` and the start of its name.

@@ -256,6 +256,25 @@ import UIKit
         #expect(reopened.editor.document.blocks.map(\.id) == text.editor.document.blocks.map(\.id))
     }
 
+    @Test func theOpenTabIsRememberedHere() async throws {
+        let library = library(), note = try await library.createDocument()
+        let text = try await TextNote.open(note, in: library)
+        defer { UserDefaults.standard.removeObject(forKey: "tabs.\(note.id.uuidString)") }
+        var tabs = Block.tabs(["Here", "There"])
+        tabs.setContents([Block(.heading1, "Hidden")], of: tabs.parts[1].id)
+        text.editor.insert(BlockTree.flatten([tabs]))
+        await text.flush()
+        let saved = try await library.disk.document(note.id)
+        text.editor.reveal(tabs.contents[1].id)
+        #expect(text.editor.openTabs == [tabs.id: tabs.parts[1].id])
+        await text.flush()
+        #expect(try await library.disk.document(note.id) == saved, "it's no change to the document")
+        #expect(library.search("Hidden").map(\.id) == [note.id] && library.search("There").map(\.id) == [note.id])
+        let again = try await TextNote.open(note, in: library)
+        #expect(again.editor.openTabs == [tabs.id: tabs.parts[1].id])
+        #expect(try PDFDocument(url: await again.exportPDF())?.string?.contains("Hidden") == true)
+    }
+
     @Test func inkFromAnotherDeviceArrives() async throws {
         let ipad = library()
         let note = try await ipad.createDocument(), here = try await TextNote.open(note, in: ipad)

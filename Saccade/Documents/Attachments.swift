@@ -104,7 +104,7 @@ extension TextNote {
             errorMessage = "A file is too large to copy and paste between devices. Copy it on the device that has it, or add the file here again."
             return
         }
-        guard !LibraryDisk.isThere(disk.photoURL(note.id, name)) else { return }
+        guard !LibraryDisk.isThere(disk.blockURL(note.id, name)) else { return }
         do {
             try await disk.copyFile(at: url, as: name, note: note.id)
             editor.media.filesChanged()

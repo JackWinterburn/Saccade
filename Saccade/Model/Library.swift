@@ -48,6 +48,9 @@ final class Library {
     /// What was last on screen on this device, read from the defaults once.
     @ObservationIgnored private var seenHere: [UUID: LastSeen?] = [:]
     @ObservationIgnored private var wordsAsOf: [UUID: Date] = [:]
+    /// The synced blocks in documents that have been read, and which each has.
+    @ObservationIgnored private(set) var synced: SyncedBlocks
+    @ObservationIgnored private var syncedIn: [UUID: Set<UUID>] = [:]
     /// Includes deleted folders; `tree` has only the ones to show.
     private var folders: [UUID: Folder] = [:] {
         didSet {
@@ -87,6 +90,7 @@ final class Library {
         self.defaults = defaults
         device = defaults.string(forKey: "deviceID") ?? String(UUID().uuidString.prefix(8))
         defaults.set(device, forKey: "deviceID")
+        synced = SyncedBlocks(device: device)
         paper = defaults.data(forKey: "paperDefaults").flatMap { try? JSONDecoder().decode(PaperDefaults.self, from: $0) } ?? PaperDefaults()
         pageStyle = PageStyle(defaults.data(forKey: "pageStyle").flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: $0) } ?? [:])
         // Before there was a setting, it was whichever had been used last.
@@ -186,6 +190,7 @@ final class Library {
         if notes.contains(where: { gone.contains($0.id) }) { notes.removeAll { gone.contains($0.id) } }
         // Before the words, which only searching needs.
         loaded = true
+        await readSynced(Set(synced.documents.keys))
         await readWords(from: disk)
     }
 
@@ -217,12 +222,57 @@ final class Library {
             // One that has yet to arrive is tried again next time.
             guard let document = try? await disk.document(note.id) else { continue }
             guard disk === self.disk, !Task.isCancelled else { return }
+            await readSynced(document.syncedIDs.filter { synced.document($0) == nil })
+            guard disk === self.disk, !Task.isCancelled else { return }
             index(document, for: note)
         }
     }
 
+    // MARK: Synced blocks
+
+    /// Reads synced blocks that are new or have changed. Every document that shows one is then up to date.
+    func readSynced(_ ids: Set<UUID>) async {
+        guard !ids.isEmpty else { return }
+        let disk = disk, synced = synced
+        var changed: Set<UUID> = []
+        for (id, file) in await disk.synced(ids) {
+            let before = synced.document(id)
+            if let file { synced.merge(id, file) } else { synced.isMissing(id) }
+            if synced.document(id)?.blocks != before?.blocks { changed.insert(id) }
+        }
+        if disk === self.disk { await indexAgain(changed) }
+    }
+
+    /// Writes down those that have changed. The caller has the store and the disk that go together, as the library may have moved.
+    func save(_ synced: SyncedBlocks, to disk: LibraryDisk) async throws {
+        let ids = synced.unsaved
+        for id in ids {
+            guard let document = synced.document(id) else { continue }
+            synced.saved(id, try await disk.save(document, synced: id))
+        }
+        if synced === self.synced { await indexAgain(ids) }
+    }
+
+    /// Documents that aren't open have their words from their own files, where a synced block's are only as new as the last save.
+    private func indexAgain(_ ids: Set<UUID>) async {
+        guard !ids.isEmpty else { return }
+        let disk = disk
+        for note in notes where syncedIn[note.id]?.isDisjoint(with: ids) == false {
+            guard let document = try? await disk.document(note.id), disk === self.disk else { continue }
+            index(document, for: note)
+        }
+    }
+
+    /// The other notes a synced block is in, by name.
+    func showing(synced id: UUID, besides note: UUID) -> [Note] {
+        active.filter { $0.id != note && syncedIn[$0.id]?.contains(id) == true }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     /// Notes what a document says and links to.
     func index(_ document: BlockDocument, for note: Note) {
+        var document = document
+        document.show { synced.document($0) }
+        syncedIn[note.id] = document.syncedIDs
         words[note.id] = document.plainText
         links[note.id] = Set(document.noteLinks.map(\.note))
         wordsAsOf[note.id] = note.modifiedAt
@@ -511,7 +561,8 @@ final class Library {
         folders = [:]
         readings = [:]
         places = [:]
-        (words, links, wordsAsOf, icons) = ([:], [:], [:], [:])
+        (words, links, wordsAsOf, syncedIn, icons) = ([:], [:], [:], [:], [:])
+        synced = SyncedBlocks(device: device)
         loaded = false
         startWatching()
     }
