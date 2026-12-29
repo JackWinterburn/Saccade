@@ -9,10 +9,23 @@ struct SaccadeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(app: app)
-                .tint(Theme.accent)
-                .onOpenURL { url in if let link = NoteLink(url.absoluteString) { app.actions.follow(link) } else if let link = DatabaseLink(url.absoluteString) { app.actions.follow(link) } else if url.isFileURL { app.actions.receive(url) } }
+            screen
+                .font(.kit(.body))
+                .tint(Theme.ink)
         }
+    }
+
+    @ViewBuilder private var screen: some View {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "kitGallery") { KitGallery() } else { root }
+        #else
+        root
+        #endif
+    }
+
+    private var root: some View {
+        RootView(app: app)
+            .onOpenURL { url in if let link = NoteLink(url.absoluteString) { app.actions.follow(link) } else if let link = DatabaseLink(url.absoluteString) { app.actions.follow(link) } else if url.isFileURL { app.actions.receive(url) } }
     }
 }
 

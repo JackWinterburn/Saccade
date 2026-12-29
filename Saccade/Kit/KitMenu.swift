@@ -92,7 +92,7 @@ extension KitMenu where MenuLabel == Label<Text, Image> {
 
 struct KitMenuPopover<Items: View>: ViewModifier {
     @Bindable var menu: KitMenuModel
-    let items: () -> Items
+    @ViewBuilder let items: () -> Items
 
     func body(content: Content) -> some View {
         content.popover(isPresented: $menu.isOpen) {
@@ -207,6 +207,8 @@ private struct KitMenuRow<RowLabel: View>: View {
             .frame(minHeight: 44)
         }
         .buttonStyle(KitMenuFill(isCurrent: menu?.current == id || isHovered))
+        // The list's style reaches this button too, and would wrap a row in a row whose choice goes nowhere.
+        .environment(\.kitIsOwnButton, true)
         .onPreferenceChange(KitHasIcon.self) { hasIcon = $0 }
         .onHover { isHovered = $0 && isEnabled }
         .id(id)
@@ -239,9 +241,14 @@ private struct KitMenuButtonStyle: PrimitiveButtonStyle {
     private struct Face: View {
         let configuration: Configuration
         @Environment(KitMenuModel.self) private var menu: KitMenuModel?
+        @Environment(\.kitIsOwnButton) private var isOwnButton
 
         var body: some View {
-            KitMenuRow(role: configuration.role, action: { menu?.choose { configuration.trigger() } }) { configuration.label }
+            if isOwnButton {
+                Button(configuration)
+            } else {
+                KitMenuRow(role: configuration.role, action: { menu?.choose { configuration.trigger() } }) { configuration.label }
+            }
         }
     }
 }
@@ -326,6 +333,8 @@ struct KitMenuChoice<Value: Hashable>: View {
 extension EnvironmentValues {
     /// Shown at the end of a menu's row.
     @Entry var kitShortcut: String?
+    /// Set on the buttons a menu or dialog draws itself, so its button style leaves them alone.
+    @Entry var kitIsOwnButton = false
 }
 
 extension View {

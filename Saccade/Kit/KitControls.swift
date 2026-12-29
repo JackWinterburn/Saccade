@@ -33,6 +33,7 @@ struct KitToggleStyle: ToggleStyle {
                 .contentShape(.rect)
             }
             .buttonStyle(KitBareStyle(radius: 10))
+            .compositingGroup()
             .opacity(isEnabled ? 1 : 0.45)
             .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
         }
@@ -127,6 +128,7 @@ struct KitSlider: View {
             .accessibilityHidden(true)
             track
         }
+        .compositingGroup()
         .opacity(isEnabled ? 1 : 0.45)
     }
 
@@ -217,6 +219,7 @@ struct KitStepper: View {
             }
         }
         .frame(minHeight: 44)
+        .compositingGroup()
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityElement()
         .accessibilityLabel(Text(title))
