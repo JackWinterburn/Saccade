@@ -13,6 +13,7 @@ Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native
 - **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners, and can be filled with colour and written in.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards, on white or black paper. Pages fill the screen from edge to edge.
 - **Type documents.** Headings, lists, to-dos, code and photos, in blocks you can drag around. Made for a keyboard, with room for handwriting too.
+- **Make them yours.** Give a document an emoji and a cover, and add buttons that put in blocks you use often.
 - **Connect them.** Link one note to another, and collect a PDF's highlights in a document that leads back to each page.
 - **Point things out.** A laser pointer draws glowing lines that fade by themselves.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.
@@ -117,7 +118,7 @@ Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item 
 - **Move a block:** drag the dots beside it. Anything indented beneath it comes too.
 - **Change or delete a block:** tap or click the dots. You can also copy a link to the block there, or move it to another document with everything indented beneath it.
 - **Change a callout:** tap its icon to choose another, or an emoji, and a colour.
-- **Export:** **More (…)**, as a PDF or Markdown. With photos or drawings, Markdown comes as a zip.
+- **Export:** **More (…)**, as a PDF or Markdown. With photos, drawings or files, Markdown comes as a zip.
 
 Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
 
@@ -128,6 +129,10 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 **Equations.** Type `$$` on an empty line, or `/equation`, then write LaTeX such as `\frac{a}{b}` and press Return. For one among the words, type `$x^2$`, or select the words and press ⌥⌘E. Tap an equation to change it. Prices such as $5 stay as they are.
 
 **Photos.** Tap or click a photo, then drag either side to resize it, or press **…** to align it, add a caption, describe it for VoiceOver, replace it or see it full screen. Esc closes the full-screen view.
+
+**Web bookmarks.** Type `/bookmark` and give an address, or paste one on an empty line and press **Show as bookmark**. The page is looked up then, and again only if you choose **Refresh**. What it said is kept in the document, so it shows offline and on your other devices. The website sees an ordinary request from your connection, with nothing about you or the document.
+
+**Files.** Type `/file`, `/pdf`, `/audio` or `/video`, or drag files in. Tap one to open it, and press **…** to share it or save a copy, or to show a PDF's pages or a player in the document. Files are copied into the document and sync with it, however large. Saccade asks first about any over 250 MB, because of the room they take on every device.
 
 **Page style.** **More (…) > Page style** has the font, small text and full width, for this document only. The number of words is at the bottom of the same menu, or of the words selected.
 

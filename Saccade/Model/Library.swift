@@ -4,7 +4,7 @@ import Observation
 import PDFKit
 
 enum LibraryError: LocalizedError {
-    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, missingFile, trashedNote(String), folderUnavailable, ownFolder, unreadableDocument
+    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, missingFile, notAFile, noRoom(Int), trashedNote(String), folderUnavailable, ownFolder, unreadableDocument
 
     var errorDescription: String? {
         switch self {
@@ -15,7 +15,9 @@ enum LibraryError: LocalizedError {
         case .notText: "That file isn’t text Saccade can read."
         case .textTooLarge(let bytes): "That file is \(bytes.formatted(.byteCount(style: .file))). Text files need to be under \(MarkdownImport.bytes.formatted(.byteCount(style: .file)))."
         case .missingNote: "That note isn’t in this library. It may have been deleted, or still be on its way from another device."
-        case .missingFile: "A picture or drawing in it isn’t on this device yet. Try again once it has arrived."
+        case .missingFile: "A picture, drawing or file in it isn’t on this device yet. Try again once it has arrived."
+        case .notAFile: "Folders can’t be added. Compress it first, and add the file that makes."
+        case .noRoom(let bytes): "It’s \(bytes.formatted(.byteCount(style: .file))), and there isn’t enough room on this device for a copy."
         case .trashedNote(let title): "“\(title)” is in Recently deleted. Put it back to open it."
         case .notAPhoto: "That file isn’t a photo Saccade can read."
         case .folderUnavailable: "Saccade can’t open that folder. Choose it again, or pick a different one."
@@ -39,6 +41,8 @@ final class Library {
     private(set) var places: [UUID: LastSeen] = [:]
     /// What each document says, for searching.
     private(set) var words: [UUID: String] = [:]
+    /// The emoji of each document that has been read, or that it has none.
+    private var icons: [UUID: String?] = [:]
     /// The notes each document links to.
     private var links: [UUID: Set<UUID>] = [:]
     /// What was last on screen on this device, read from the defaults once.
@@ -222,6 +226,14 @@ final class Library {
         words[note.id] = document.plainText
         links[note.id] = Set(document.noteLinks.map(\.note))
         wordsAsOf[note.id] = note.modifiedAt
+        // Setting it, even to the same, redraws every list of notes.
+        if icons[note.id] != .some(document.settings.icon) { icons[note.id] = .some(document.settings.icon) }
+    }
+
+    /// A document's own emoji. What it says itself goes before what its note says, which an older version of the app forgets.
+    func icon(of note: Note) -> String? {
+        if let known = icons[note.id] { return known }
+        return note.kind.isText ? note.icon : nil
     }
 
     /// The notes with a link to this one, by name.
@@ -499,7 +511,7 @@ final class Library {
         folders = [:]
         readings = [:]
         places = [:]
-        (words, links, wordsAsOf) = ([:], [:], [:])
+        (words, links, wordsAsOf, icons) = ([:], [:], [:], [:])
         loaded = false
         startWatching()
     }

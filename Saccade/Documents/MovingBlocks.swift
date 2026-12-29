@@ -27,7 +27,10 @@ extension TextNote {
     /// Undoing brings them back here and leaves the others there. To take them away again it would have to change a document
     /// that isn't open, and may have been written in since.
     func move(_ ids: [UUID], to target: Note) async {
-        let chosen = Set(ids), blocks = editor.document.blocks.filter { chosen.contains($0.id) }
+        let chosen = Set(ids)
+        /// Columns take everything in them along.
+        func moving() -> [Block] { editor.document.blocks.filter { block in chosen.contains(block.id) || block.place.map { chosen.contains($0.container) } == true } }
+        let blocks = moving()
         guard !blocks.isEmpty, target.id != note.id else { return }
         do {
             drawings.activate(nil)
@@ -37,7 +40,8 @@ extension TextNote {
             errorMessage = "Nothing was moved. \(error.localizedDescription)"
             return
         }
-        guard blocks.allSatisfy({ block in editor.block(block.id)?.hasSameContent(as: block) == true }) else {
+        let now = moving()
+        guard now.map(\.id) == blocks.map(\.id), zip(now, blocks).allSatisfy({ $0.hasSameContent(as: $1) }) else {
             errorMessage = "This changed while it was being moved, so it’s now in both documents."
             return
         }
@@ -51,14 +55,19 @@ extension TextNote {
 
     /// The same blocks with ids of their own, as the other document may have had these before, and files of their own.
     private func copies(of blocks: [Block], for target: UUID) async throws -> [Block] {
-        let outermost = blocks.map(\.indent).min() ?? 0
+        // Blocks in columns stay in them if the columns go too. Otherwise they're ordinary blocks there.
+        let ids = Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, UUID()) })
+        func home(_ block: Block) -> BlockPlace? { block.place.flatMap { place in ids[place.container].map { BlockPlace(container: $0, part: place.part) } } }
+        let outermost = blocks.filter { home($0) == nil }.map(\.indent).min() ?? 0
         var names: [String: String] = [:], result: [Block] = []
         for var block in blocks {
             for name in Set(block.props.values.flatMap(\.fileNames)) where names[name] == nil { names[name] = try await disk.copyFile(name, from: note.id, to: target) }
-            if let source = block.source, !source.contains("://"), names[source] == nil { throw LibraryError.missingFile }
+            guard block.sources.allSatisfy({ $0.contains("://") || names[$0] != nil }) else { throw LibraryError.missingFile }
             block.props = block.props.mapValues { $0.renaming(names) }
-            block.id = UUID()
-            block.indent -= outermost
+            let home = home(block)
+            block.id = ids[block.id] ?? UUID()
+            block.place = home
+            if home == nil { block.indent -= outermost }
             result.append(block)
         }
         return result

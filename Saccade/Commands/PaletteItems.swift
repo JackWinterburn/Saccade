@@ -7,6 +7,8 @@ struct PaletteItem: Identifiable {
     let id: String
     let title: String
     let symbol: String
+    /// In place of the symbol, for a document with one of its own.
+    var emoji: String?
     var tint = Theme.quiet
     var detail: String?
     var shortcut: Shortcut?
@@ -71,7 +73,7 @@ struct PaletteItems {
     // MARK: Notes and folders
 
     private func item(_ note: Note, detail: String? = nil) -> PaletteItem {
-        PaletteItem(id: note.id.uuidString, title: note.title, symbol: note.kind.symbol, detail: detail ?? app.library.tree[note.folder]?.name, isOn: note.id == app.open?.note.id, note: note) { [app] in
+        PaletteItem(id: note.id.uuidString, title: note.title, symbol: note.kind.symbol, emoji: app.library.icon(of: note), detail: detail ?? app.library.tree[note.folder]?.name, isOn: note.id == app.open?.note.id, note: note) { [app] in
             app.actions.open(note)
         }
     }
@@ -183,7 +185,8 @@ struct PaletteItems {
         }
         items += [item(.turnInto(.table), "Add a table", words: "insert grid"), item(.turnInto(.divider), "Add a divider", words: "insert line rule"),
                   item(.turnInto(.contents), "Add a table of contents", words: "insert toc outline index headings"),
-                  item(.turnInto(.equation), "Add an equation", words: "insert maths math latex formula"), item(.inlineEquation, "Add an inline equation", words: "insert maths math latex formula")]
+                  item(.turnInto(.equation), "Add an equation", words: "insert maths math latex formula"), item(.inlineEquation, "Add an inline equation", words: "insert maths math latex formula"),
+                  item(.turnInto(.template), "Add a template button", words: "insert repeat copy")]
         items += [item(.moveUp, "Move block up"), item(.moveDown, "Move block down"), item(.duplicate, "Duplicate block"),
                   item(.fold, words: "collapse heading"), item(.delete, "Delete block")]
         return items
