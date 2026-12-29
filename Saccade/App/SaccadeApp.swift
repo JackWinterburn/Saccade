@@ -95,7 +95,12 @@ enum OpenNote {
     }
 
     /// Goes to the place a link is to.
-    func show(_ link: NoteLink) { if case .pages(let model) = self { model.show(link) } }
+    func show(_ link: NoteLink) {
+        switch self {
+        case .pages(let model): model.show(link)
+        case .text(let text): text.show(link)
+        }
+    }
 
     /// Saves everything.
     func close() async {
