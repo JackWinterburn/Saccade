@@ -5,6 +5,7 @@ struct EditorView: View {
     let onClose: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.noteSlide) private var slide
     @Environment(\.notesSidebar) private var sidebar
 
     var body: some View {
@@ -21,6 +22,7 @@ struct EditorView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .padding(.trailing, slide)
             .accessibilityHidden(model.stage != nil)
             if let notice = model.notice {
                 Label(notice.text, systemImage: notice.symbol)

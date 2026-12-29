@@ -274,8 +274,40 @@ final class AppState {
         }
     }
 
-    /// Beside the library or an open note.
-    func toggleSidebar() { withAnimation { browser.showsSidebar.toggle() } }
+    /// How far an open note is from where it belongs, while the sidebar comes and goes beside it.
+    private(set) var slide: CGFloat = 0
+    /// Whether an open note makes room for the sidebar. A moment behind the sidebar itself.
+    var makesRoom: Bool { hadRoom ?? browser.showsSidebar }
+    private var hadRoom: Bool?
+    private static let slideSpring = Spring(duration: 0.3)
+    /// Where the last slide began, and when.
+    @ObservationIgnored private var slideStart: (from: CGFloat, at: Date) = (0, .distantPast)
+
+    func toggleSidebar() { withAnimation { showSidebar(!browser.showsSidebar) } }
+
+    /// Beside the library or an open note. The system's own button and swipe end up here too.
+    ///
+    /// The note takes its new width at once and slides there from where its edge was, or its words would wrap afresh all the way.
+    /// It waits for the system to have started moving the sidebar: anything changed in the middle of that is animated twice over,
+    /// and a second change stops the app.
+    func showSidebar(_ shows: Bool) {
+        guard shows != browser.showsSidebar else { return }
+        if open != nil, fitsSidebar {
+            hadRoom = makesRoom
+            Task {
+                let width = browser.sidebarWidth, moved = makesRoom != browser.showsSidebar
+                hadRoom = nil
+                guard moved else { return }
+                // It may still be on its way from the last time.
+                let left = slideStart.from * (1 - Self.slideSpring.value(target: 1, time: min(-slideStart.at.timeIntervalSinceNow, 2)))
+                let from = left + (makesRoom ? -width : width)
+                slide = from
+                slideStart = (from, .now)
+                withAnimation(.spring(Self.slideSpring)) { slide = 0 }
+            }
+        }
+        browser.showsSidebar = shows
+    }
 
     var actions: LibraryActions { LibraryActions(app: self) }
 
@@ -418,7 +450,8 @@ private struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var canShowSidebar: Bool { app.fitsSidebar && sizeClass == .regular }
-    private var showsSidebar: Bool { canShowSidebar && app.browser.showsSidebar }
+    /// Room for the sidebar, at the side of an open note.
+    private var inset: CGFloat { canShowSidebar && app.makesRoom ? app.browser.sidebarWidth : 0 }
 
     var body: some View {
         ZStack {
@@ -427,7 +460,7 @@ private struct RootView: View {
             ForEach(app.screens) { screen in
                 ZStack {
                     // Fills the edges while the note is still growing towards them.
-                    screen.content.paper.ignoresSafeArea().environment(\.colorScheme, screen.content.note.kind.isText ? documentScheme : colorScheme)
+                    screen.content.paper.padding(.trailing, app.slide).ignoresSafeArea().environment(\.colorScheme, screen.content.note.kind.isText ? documentScheme : colorScheme)
                     editor(screen.content)
                         // Ignored by layout, or the note would keep clear of the screen's edges until it stopped, then jump out to them.
                         .modifier(Growth(scale: screen.isShown || screen.anchor == nil || reducesMotion ? 1 : 0.94, anchor: screen.anchor ?? .center).ignoredByLayout())
@@ -437,7 +470,17 @@ private struct RootView: View {
                     .allowsHitTesting(screen.id == app.open?.id)
                     .accessibilityHidden(screen.id != app.open?.id)
             }
-            .padding(.leading, showsSidebar ? app.browser.sidebarWidth : 0)
+            #if targetEnvironment(macCatalyst)
+            // Lets go of the edge, where the sidebar is dragged wider or narrower.
+            .contentShape(.interaction, Rectangle().offset(x: inset > 0 ? 8 : 0))
+            #else
+            // The note covers the system's own. Just outside the note, so with no sidebar it's out of the window.
+            .overlay(alignment: .leading) { if canShowSidebar { SidebarEdge().offset(x: -1) } }
+            #endif
+            .environment(\.noteSlide, app.slide)
+            .offset(x: app.slide)
+            .padding(.leading, inset)
+            .animation(nil, value: inset)
             .environment(\.notesSidebar, canShowSidebar ? Binding { app.browser.showsSidebar } set: { _ in app.toggleSidebar() } : nil)
             .accessibilityHidden(app.showsPalette)
             if app.showsPalette { CommandPalette(app: app).transition(.opacity) }
@@ -471,6 +514,15 @@ private struct RootView: View {
         case .pages(let model): EditorView(model: model, onClose: app.actions.close)
         case .text(let note): TextNoteView(note: note, onClose: app.actions.close).environment(\.colorScheme, documentScheme)
         }
+    }
+}
+
+/// The line where the sidebar ends.
+struct SidebarEdge: View {
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        Rectangle().fill(Theme.hairline).frame(width: 1 / scale).ignoresSafeArea(edges: .vertical).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

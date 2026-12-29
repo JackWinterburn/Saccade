@@ -26,6 +26,18 @@ struct Sidebar: View {
     }
 
     var body: some View {
+        ScrollViewReader { list in
+            rows
+                // Once whatever it's in has unfolded. It moves only if the note is out of sight.
+                .task(id: open?.id) {
+                    guard let id = open?.id else { return }
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if !Task.isCancelled { withAnimation { list.scrollTo(id) } }
+                }
+        }
+    }
+
+    private var rows: some View {
         List {
             Section {
                 row(.all)
@@ -39,10 +51,12 @@ struct Sidebar: View {
                     case .note(let note, let depth): noteRow(note, depth, in: .folder(note.folder ?? note.id))
                     }
                 }
-                Button("New folder", systemImage: "folder.badge.plus") { browser.sheet = .folder(nil, parent: nil) }
-                    .foregroundStyle(Theme.accent)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(SidebarRow(target: .top, drops: browser.drops))
+                Button { browser.sheet = .folder(nil, parent: nil) } label: {
+                    Label { Text("New folder") } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(Theme.accent) }
+                }
+                .foregroundStyle(Theme.accent)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(SidebarRow(target: .top, drops: browser.drops))
             } header: {
                 Text("Folders")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,8 +157,7 @@ struct Sidebar: View {
         }
         .buttonStyle(.borderless)
         .padding(.leading, Self.indent(depth))
-        // The open note has its own way of being renamed, and can't be deleted from under someone.
-        .contextMenu { if !isOn { NoteMenu(note: note, library: library, browser: browser) { library.toggleFavourite(note.id) } delete: { library.trash(note.id) } } }
+        .contextMenu { NoteMenu(note: note, library: library, browser: browser, isOpen: isOn) { library.toggleFavourite(note.id) } delete: { library.trash(note.id) } }
         .libraryDrag(.note(note.id), browser)
         .modifier(SidebarRow(isOn: isOn, target: .place(place), drops: browser.drops))
         .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -222,14 +235,18 @@ struct NoteMenu: View {
     let note: Note
     let library: Library
     let browser: LibraryBrowser
+    /// It has its own way of being renamed then, and can't be deleted from under someone.
+    var isOpen = false
     let favourite: () -> Void
     let delete: () -> Void
 
     var body: some View {
-        Button("Rename", systemImage: "pencil") { browser.renaming = note }
+        if !isOpen { Button("Rename", systemImage: "pencil") { browser.renaming = note } }
         Button("Move to…", systemImage: "folder") { browser.sheet = .moveNotes([note.id]) }
         Button(note.favourite ? "Remove from favourites" : "Add to favourites", systemImage: note.favourite ? "star.slash" : "star", action: favourite)
-        Divider()
-        Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+        if !isOpen {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+        }
     }
 }
