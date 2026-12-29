@@ -14,6 +14,8 @@ final class TextNote {
     @ObservationIgnored let library: Library
     /// Choosing a note to link to.
     var isLinking = false
+    /// The blocks to move, while choosing a document to move them to.
+    var moving: [UUID]?
     var showsOutline = false
     var photoSource: PhotoSource?
     private(set) var isExporting = false
@@ -53,6 +55,7 @@ final class TextNote {
         }
         let link = BlockInsert("Link to note", symbol: "link", aliases: ["page", "reference", "backlink"], typed: "[[") { [weak self] _ in self?.isLinking = true }
         editor.inserts = [link, BlockInsert("Drawing", symbol: "scribble", aliases: ["handwriting", "ink", "sketch", "pencil", "whiteboard"]) { [weak drawings] _ in drawings?.insert() }]
+        editor.blockActions = blockActions
         editor.onChange = { [weak self] in
             self?.touch(text: true)
             self?.drawings.documentChanged()

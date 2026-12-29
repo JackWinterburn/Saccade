@@ -18,11 +18,13 @@ import UIKit
     }
 
     @Test func shortcutsKeepClearOfTheSystemAndOfDocuments() {
-        #expect(FormatMenu.entries.first { $0.command == .link }?.shortcut.label == "⇧⌘K", "⌘K is the palette, so links have moved")
-        #expect(FormatMenu.entries.first { $0.command == .turnInto(.code) }?.shortcut.label == "⌥⌘8" && FormatMenu.entries.first { $0.command == .turnInto(.callout) }?.shortcut.label == "⌥⌘9")
-        #expect(Set(FormatMenu.entries.map(\.shortcut)).count == FormatMenu.entries.count)
+        #expect(FormatMenu.entries.first { $0.command == .link }?.shortcut?.label == "⇧⌘K", "⌘K is the palette, so links have moved")
+        #expect(FormatMenu.entries.first { $0.command == .turnInto(.code) }?.shortcut?.label == "⌥⌘8" && FormatMenu.entries.first { $0.command == .turnInto(.callout) }?.shortcut?.label == "⌥⌘9")
+        #expect(BlockCommand.kinds.filter { kind in FormatMenu.entries.first { $0.command == .turnInto(kind) }?.shortcut == nil } == [.heading4], "⌥⌘4 is a to-do")
+        let keys = FormatMenu.entries.compactMap(\.shortcut)
+        #expect(Set(keys).count == keys.count)
         let system = ["q", "w", "h", "m", "a", "c", "v", "x", "f", "`"].map { Shortcut($0, .command) }
-        let taken = Set(FormatMenu.entries.map(\.shortcut) + system)
+        let taken = Set(keys + system)
         let ours = Set(AppAction.allCases.compactMap(\.shortcut).filter { !$0.isPlain })
         #expect(ours.isDisjoint(with: taken), "\(ours.intersection(taken).map(\.label))")
     }

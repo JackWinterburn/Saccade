@@ -13,6 +13,8 @@ struct PaletteItem: Identifiable {
     var isOn = false
     /// Other words that find it.
     var words = ""
+    /// Left out until something is typed, as there are many like it.
+    var waits = false
     /// Only for notes, which can also be renamed, moved and so on from here.
     var note: Note?
     let run: @MainActor () -> Void
@@ -42,7 +44,8 @@ struct PaletteItems {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
             let recent = notes.filter { $0.id != app.open?.note.id }.prefix(5).map { item($0) }
-            return ([PaletteSection(title: "Recent notes", items: recent)] + commands).filter { !$0.items.isEmpty }
+            let ready = commands.map { PaletteSection(title: $0.title, items: $0.items.filter { !$0.waits }) }
+            return ([PaletteSection(title: "Recent notes", items: recent)] + ready).filter { !$0.items.isEmpty }
         }
         var found = [ranked("Notes", notes.prefix(5000).map { item($0) }, query, limit: 12), ranked("Folders", places, query, limit: 6), ranked("Commands", commands.flatMap(\.items), query, limit: 12)]
         found.sort { $0.best > $1.best }
@@ -167,6 +170,12 @@ struct PaletteItems {
         }
         let styles: [FormeModel.TextStyle] = [.bold, .italic, .underline, .strikethrough, .highlight, .code]
         var items = styles.map { item(.style($0), words: "format style", isOn: editor.state.styles.contains($0)) }
+        items.append(item(.lastColor, words: "color format"))
+        items += (ColorChoice.all(background: false) + ColorChoice.all(background: true)).map { choice in
+            let isOn = choice.color != nil && (choice.isBackground ? editor.state.background : editor.state.color) == choice.color
+            let title = choice.isBackground || choice.color == nil ? choice.title : "\(choice.title) text"
+            return PaletteItem(id: "text.color.\(title)", title: title, symbol: "paintpalette", tint: choice.color.map { Color(editor.theme.color($0)) } ?? Theme.quiet, isOn: isOn, words: "colour color format", waits: true) { editor.run(.color(choice)) }
+        }
         items.append(item(.link, "Add a web link", words: "url address"))
         items += BlockCommand.kinds.map { kind in
             let name = kind == .paragraph ? "plain text" : BlockCommand.turnInto(kind).title.lowercased()
