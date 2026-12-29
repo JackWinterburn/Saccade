@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 extension EnvironmentValues {
     /// Shows and hides the sidebar beside an open note. Nil where there's no room for it.
     @Entry var notesSidebar: Binding<Bool>?
+    /// How far the note has still to go, while the sidebar comes and goes. What floats over it stretches by as much, to keep to
+    /// the window's edge.
+    @Entry var noteSlide: CGFloat = 0
 }
 
 /// The way back to the library, and the note's title. Used by every kind of note.

@@ -101,6 +101,8 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 
 There is one sidebar, `Sidebar`, in one `NavigationSplitView`. The library is never taken down: `RootView` draws an open note over the detail side of it, so the sidebar stays as it is while notes come and go. On a narrow window or an iPhone the note covers everything. While it's covered, the library is hidden and disabled, and doesn't load covers.
 
+**Showing and hiding the sidebar.** Everything goes through `AppState.showSidebar`: the system's button and swipe, the button over a note, and the shortcut. An open note takes its new width at once and then slides by the sidebar's width (`AppState.slide`), since animating the width would wrap its words afresh with every frame. The slide starts a moment after the sidebar does. The system calls the binding from inside its own animation, where a change to the note would be animated twice, and a second change made there stops the app. `noteSlide` lets the floating bars reach the window's edge meanwhile, and in Forme a cover carries on past the side of the page. Forme also keeps the line being read, or the caret, where it is whenever the page's width changes.
+
 `AppState.show` adds the next note's screen unseen, waits until it says it's drawn, and only then animates it, so an animation never waits for a file or shows a blank page. The note before it closes afterwards, and `run` waits for it to be saved before opening another. A note that can't be read leaves you where you were.
 
 Two things keep it from jumping:

@@ -22,6 +22,10 @@ struct LibraryView: View {
             Sidebar(library: library, browser: browser, actions: actions, open: open)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 >= 200 { browser.sidebarWidth = $0 } }
                 .background(BarStyle())
+                #if targetEnvironment(macCatalyst)
+                // A Mac draws no line there, and what's beside it can be the same colour.
+                .overlay(alignment: .trailing) { SidebarEdge() }
+                #endif
                 .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 360)
                 .environment(\.sidebarIsBeside, sizeClass == .regular)
                 .accessibilityHidden(isCovered && sizeClass != .regular)
@@ -38,6 +42,8 @@ struct LibraryView: View {
             // Out of sight, so nothing in it is drawn or tabbed to.
             .opacity(isCovered ? 0 : 1)
             .disabled(isCovered)
+            // More of the sidebar, for when its edge and the note's part for a moment as they move.
+            .background { if isCovered { Color(.secondarySystemBackground).ignoresSafeArea() } }
         }
         .navigationSplitViewStyle(.balanced)
         .sheet(item: $browser.sheet) { sheet in
@@ -70,7 +76,7 @@ struct LibraryView: View {
     }
 
     private var columns: Binding<NavigationSplitViewVisibility> {
-        Binding { browser.showsSidebar ? .all : .detailOnly } set: { if sizeClass == .regular { browser.showsSidebar = $0 != .detailOnly } }
+        Binding { browser.showsSidebar ? .all : .detailOnly } set: { if sizeClass == .regular { actions.app.showSidebar($0 != .detailOnly) } }
     }
 
     private func delete(_ folder: Folder, keepingNotes: Bool) {
@@ -109,7 +115,7 @@ extension EnvironmentValues {
 
 /// What SwiftUI can't say about the navigation bar this is under.
 private struct BarStyle: UIViewControllerRepresentable {
-    /// Whether to hide the bar and the screens below it from VoiceOver. Hiding a navigation stack in SwiftUI does neither.
+    /// Whether to hide the bar, and it and the screens below it from VoiceOver. Hiding a navigation stack in SwiftUI does neither.
     var isHidden = false
 
     final class Controller: UIViewController {
@@ -136,6 +142,8 @@ private struct BarStyle: UIViewControllerRepresentable {
         private func apply() {
             guard let navigationController else { return }
             navigationController.view.accessibilityElementsHidden = isHidden
+            // It's drawn over everything else on this side.
+            navigationController.navigationBar.alpha = isHidden ? 0 : 1
             #if targetEnvironment(macCatalyst)
             // Keeps the bar in the window. Otherwise it becomes the window's own toolbar, and everything below jumps whenever
             // one comes or goes.

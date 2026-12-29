@@ -7,6 +7,7 @@ struct TextNoteView: View {
     let onClose: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.noteSlide) private var slide
 
     private var editor: BlockEditor { note.editor }
 
@@ -36,6 +37,7 @@ struct TextNoteView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .padding(.trailing, slide)
             .picksPhotos(from: $note.coverSource) { await note.setCover($0) } onError: { note.errorMessage = $0 }
         }
         .picksPhotos(from: $note.photoSource) { await note.addPhoto($0) } onError: { note.errorMessage = $0 }

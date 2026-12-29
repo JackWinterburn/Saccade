@@ -113,6 +113,28 @@ import UIKit
         #expect(items("find").contains("search") && !items("find").contains("find"))
     }
 
+    /// The note keeps its room until the system has begun to move the sidebar. Changing both at once stopped the app.
+    @Test func anOpenNoteFollowsTheSidebar() async throws {
+        let app = AppState.shared, library = library(), before = (app.open, app.browser.width, app.browser.showsSidebar)
+        defer { (app.open, app.browser.width, app.browser.showsSidebar) = before }
+        app.browser.width = 1000
+        app.open = .text(try await TextNote.open(library.createDocument(), in: library))
+        app.browser.showsSidebar = true
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(app.makesRoom)
+        for shows in [false, true] {
+            app.toggleSidebar()
+            #expect(app.browser.showsSidebar == shows && app.makesRoom == !shows)
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(app.makesRoom == shows && app.slide == 0)
+        }
+        // There and back before anything has moved.
+        app.toggleSidebar()
+        app.toggleSidebar()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(app.makesRoom == app.browser.showsSidebar && app.slide == 0)
+    }
+
     @Test func preferencesAreRemembered() {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let first = Preferences(defaults: defaults)
