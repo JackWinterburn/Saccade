@@ -116,7 +116,7 @@ struct CommandPalette: View {
     private func row(_ item: PaletteItem, isChosen: Bool) -> some View {
         Button { run(item) } label: {
             HStack(spacing: 12) {
-                Image(systemName: item.symbol).font(.body).foregroundStyle(item.tint).frame(width: 24).accessibilityHidden(true)
+                Group { if let emoji = item.emoji { Text(emoji) } else { Image(systemName: item.symbol).foregroundStyle(item.tint) } }.font(.body).frame(width: 24).accessibilityHidden(true)
                 Text(item.title).foregroundStyle(Theme.ink).lineLimit(1).layoutPriority(1)
                 if let detail = item.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(1) }
                 Spacer(minLength: 4)

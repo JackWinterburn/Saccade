@@ -51,7 +51,7 @@ struct NotePicker: View {
                 List {
                     if typed.isEmpty { create }
                     ForEach(found) { note in
-                        row(note.title, note.kind.symbol, library.tree[note.folder]?.name) { onPick(note) }
+                        row(note.title, NoteIcon(note: note, library: library), library.tree[note.folder]?.name) { onPick(note) }
                     }
                     if !typed.isEmpty { create }
                 }
@@ -68,7 +68,7 @@ struct NotePicker: View {
     }
 
     @ViewBuilder private var create: some View {
-        if let newName { row("New document “\(newName)”", "plus", nil) { onCreate(newName) } }
+        if let newName { row("New document “\(newName)”", Image(systemName: "plus"), nil) { onCreate(newName) } }
     }
 
     private func pickFirst() {
@@ -76,10 +76,10 @@ struct NotePicker: View {
         dismiss()
     }
 
-    private func row(_ title: String, _ symbol: String, _ folder: String?, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, _ icon: some View, _ folder: String?, action: @escaping () -> Void) -> some View {
         Button { action(); dismiss() } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol).font(.subheadline).foregroundStyle(Theme.quiet).frame(width: 22)
+                icon.font(.subheadline).foregroundStyle(Theme.quiet).frame(width: 22)
                 Text(title).foregroundStyle(Theme.ink).lineLimit(1)
                 Spacer(minLength: 8)
                 if let folder { Text(folder).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(1) }
@@ -114,7 +114,13 @@ private struct LinkedFrom: View {
         let notes = library.linking(to: note.id)
         if !notes.isEmpty {
             Menu("Linked from", systemImage: "link") {
-                ForEach(notes) { note in Button(note.title, systemImage: note.kind.symbol) { AppState.shared.actions.open(note) } }
+                ForEach(notes) { note in
+                    Button { AppState.shared.actions.open(note) } label: {
+                        Label { Text(note.title) } icon: {
+                            if let emoji = library.icon(of: note).flatMap(UIImage.init(emoji:)) { Image(uiImage: emoji).renderingMode(.original) } else { Image(systemName: note.kind.symbol) }
+                        }
+                    }
+                }
             }
         }
     }

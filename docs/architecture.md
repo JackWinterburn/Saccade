@@ -88,6 +88,8 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 - **Folded sections** are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
 - **Contents.** Forme lists the headings in the text and beside it. `Preferences.floatingContents` is the default for the list beside it, and the switch in the outline is a document's own setting. `TextNote.printed` marks the title it adds with `isTitle`, so that the contents leave it out.
 - **Page style.** The font, small text and full width belong to each document, in Forme's `PageStyle`. `Library.pageStyle` is what new ones start with. `createDocument` writes it into them, so changing it later leaves older documents alone.
+- **Icon and cover.** Both are settings of the document, kept by Forme. A cover's picture is a file with the note's photos, and stays when the cover is changed, so that can be undone. `TextNote.flush` copies the icon into `Note.icon`, so lists show it before any document is read. `Library.icon(of:)` prefers what the document itself said when it was indexed, because older versions of the app drop it from the note.
+- **Template buttons.** `TextNote.template` is the draft being changed, with an editor of its own. Photos added there go with the note's others. Drawings in a template are shown but not drawn on, as `Drawings` belongs to one editor.
 - **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
 
 ## The sidebar and opening a note
