@@ -4,7 +4,7 @@ import Observation
 import PDFKit
 
 enum LibraryError: LocalizedError {
-    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, missingFile, notAFile, noRoom(Int), trashedNote(String), folderUnavailable, ownFolder, unreadableDocument
+    case notAPDF, lockedPDF, photoTooLarge(Int), notAPhoto, notText, textTooLarge(Int), missingNote, missingFile, notAFile, noRoom(Int), trashedNote(String), folderUnavailable, ownFolder, unreadableDocument, unreadableDatabase
 
     var errorDescription: String? {
         switch self {
@@ -21,6 +21,7 @@ enum LibraryError: LocalizedError {
         case .trashedNote(let title): "“\(title)” is in Recently deleted. Put it back to open it."
         case .notAPhoto: "That file isn’t a photo Saccade can read."
         case .folderUnavailable: "Saccade can’t open that folder. Choose it again, or pick a different one."
+        case .unreadableDatabase: "This database can’t be changed. It may have been changed by a newer version of Saccade, or still be downloading. Nothing in it has been lost."
         case .unreadableDocument: "This document can’t be opened. It may have been changed by a newer version of Saccade, or still be downloading. Nothing in it has been lost."
         case .ownFolder: "That folder is only on this device, so it can’t sync. Choose iCloud Drive in the folder list instead."
         }
@@ -51,6 +52,9 @@ final class Library {
     /// The synced blocks in documents that have been read, and which each has.
     @ObservationIgnored private(set) var synced: SyncedBlocks
     @ObservationIgnored private var syncedIn: [UUID: Set<UUID>] = [:]
+    private(set) var databases: Databases
+    /// The databases each document shows.
+    private var databasesIn: [UUID: Set<UUID>] = [:]
     /// Includes deleted folders; `tree` has only the ones to show.
     private var folders: [UUID: Folder] = [:] {
         didSet {
@@ -95,16 +99,16 @@ final class Library {
         pageStyle = PageStyle(defaults.data(forKey: "pageStyle").flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: $0) } ?? [:])
         // Before there was a setting, it was whichever had been used last.
         paperTheme = defaults.string(forKey: "paperTheme").flatMap(NoteTheme.init) ?? (defaults.bool(forKey: "darkPaper") ? .dark : .light)
-        if let (folder, scope) = Self.resolveBookmark(in: defaults) {
-            disk = LibraryDisk(root: folder)
-            scopedURL = scope
+        let chosen = Self.resolveBookmark(in: defaults), disk = chosen.map { LibraryDisk(root: $0.folder) } ?? LibraryDisk(root: localRoot, isPrivate: true)
+        self.disk = disk
+        databases = Databases(disk)
+        if let chosen {
+            scopedURL = chosen.scope
             usesChosenFolder = true
-        } else {
-            disk = LibraryDisk(root: localRoot, isPrivate: true)
-            if defaults.data(forKey: Self.bookmarkKey) != nil {
-                errorMessage = "Saccade can’t reach your sync folder, so it’s showing the notes stored on this device. Choose the folder again in Settings, under Sync."
-            }
+        } else if defaults.data(forKey: Self.bookmarkKey) != nil {
+            errorMessage = "Saccade can’t reach your sync folder, so it’s showing the notes stored on this device. Choose the folder again in Settings, under Sync."
         }
+        reportDatabaseErrors()
     }
 
     /// The notes in each place, worked out once for each change and not each time a screen asks.
@@ -115,7 +119,7 @@ final class Library {
 
     private func shelve() {
         var new = Shelves()
-        for note in notes {
+        for note in notes where note.database == nil {
             guard note.deletedAt == nil else {
                 new.trashed.append(note)
                 continue
@@ -190,6 +194,8 @@ final class Library {
         if notes.contains(where: { gone.contains($0.id) }) { notes.removeAll { gone.contains($0.id) } }
         // Before the words, which only searching needs.
         loaded = true
+        await databases.reload()
+        guard disk === self.disk, !Task.isCancelled else { return }
         await readSynced(Set(synced.documents.keys))
         await readWords(from: disk)
     }
@@ -268,6 +274,16 @@ final class Library {
         active.filter { $0.id != note && syncedIn[$0.id]?.contains(id) == true }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
+    /// The notes that show a database, by name.
+    func showing(database id: UUID) -> [Note] {
+        active.filter { databasesIn[$0.id]?.contains(id) == true }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    /// The page of a database's item, if anything has been written on it.
+    func page(of item: UUID) -> Note? { notes.first { $0.id == item && $0.database != nil } }
+
+    private func reportDatabaseErrors() { databases.onError = { [weak self] in self?.errorMessage = $0 } }
+
     /// Notes what a document says and links to.
     func index(_ document: BlockDocument, for note: Note) {
         var document = document
@@ -275,6 +291,8 @@ final class Library {
         syncedIn[note.id] = document.syncedIDs
         words[note.id] = document.plainText
         links[note.id] = Set(document.noteLinks.map(\.note))
+        let shown = document.databaseIDs
+        if databasesIn[note.id] ?? [] != shown { databasesIn[note.id] = shown }
         wordsAsOf[note.id] = note.modifiedAt
         // Setting it, even to the same, redraws every list of notes.
         if icons[note.id] != .some(document.settings.icon) { icons[note.id] = .some(document.settings.icon) }
@@ -521,6 +539,7 @@ final class Library {
             let bookmark = try picked.bookmarkData(options: Self.bookmarkCreation)
             let next = LibraryDisk(root: Self.libraryFolder(in: picked))
             try FileManager.default.createDirectory(at: next.root, withIntermediateDirectories: true)
+            await databases.flush()
             try await carryNotes(to: next)
             defaults.set(bookmark, forKey: Self.bookmarkKey)
             switchTo(next, scope: scoped ? picked : nil, chosen: true)
@@ -534,6 +553,7 @@ final class Library {
         let local = LibraryDisk(root: localRoot, isPrivate: true)
         do {
             try FileManager.default.createDirectory(at: local.root, withIntermediateDirectories: true)
+            await databases.flush()
             try await carryNotes(to: local)
             defaults.removeObject(forKey: Self.bookmarkKey)
             switchTo(local, scope: nil, chosen: false)
@@ -562,7 +582,10 @@ final class Library {
         readings = [:]
         places = [:]
         (words, links, wordsAsOf, syncedIn, icons) = ([:], [:], [:], [:], [:])
+        databasesIn = [:]
         synced = SyncedBlocks(device: device)
+        databases = Databases(next)
+        reportDatabaseErrors()
         loaded = false
         startWatching()
     }
