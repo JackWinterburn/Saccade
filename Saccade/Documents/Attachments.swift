@@ -126,7 +126,10 @@ extension TextNote {
         let blocks = blocks.map { block in
             guard let file = block.file else { return block }
             guard !file.source.isEmpty, LibraryDisk.isThere(disk.blockURL(note.id, file.source)) else {
-                return Block(.paragraph, RichText([.init("\(file.fileName) (this file wasn’t on the device)", [.italic])]), indent: block.indent)
+                var words = Block(.paragraph, RichText([.init("\(file.fileName) (this file wasn’t on the device)", [.italic])]), indent: block.indent)
+                // In the same column.
+                words.place = block.place
+                return words
             }
             if places[file.source] == nil {
                 let name = file.fileName as NSString, stem = name.deletingPathExtension, ending = name.pathExtension
