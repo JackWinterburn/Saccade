@@ -8,7 +8,7 @@ enum KitKey {
 
 /// Takes a keyboard's keys for something open over the screen, and hands the keyboard back afterwards.
 ///
-/// It only does so when there's a keyboard to take them from, so opening a menu while typing never drops the on-screen one.
+/// Opening a menu while typing never drops the on-screen keyboard.
 struct KitKeys: UIViewRepresentable {
     /// Given the keyboard back through this once whatever's open has gone.
     let keeper: KitKeyKeeper
@@ -60,12 +60,17 @@ final class KitKeyView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        guard window != nil else { return }
+        // A plain view raises no on-screen keyboard, so it can always have this one unless something is being typed
+        // into. Then only a real keyboard is worth taking it from, or the on-screen one would drop for nothing.
+        let current = UIResponder.kitFirst
+        let isTyping = current is UIKeyInput && (current as? UITextView)?.isEditable != false
         #if targetEnvironment(macCatalyst)
         let hasKeyboard = true
         #else
         let hasKeyboard = GCKeyboard.coalesced != nil
         #endif
-        if window != nil, hasKeyboard { keeper?.take(by: self) }
+        if !isTyping || hasKeyboard { keeper?.take(by: self) }
     }
 
     @objc private func pressed(_ command: UIKeyCommand) {
