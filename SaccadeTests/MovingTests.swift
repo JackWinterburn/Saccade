@@ -40,6 +40,35 @@ import UIKit
         #expect(library.linking(to: text.note.id).map(\.id) == [other.id])
     }
 
+    @Test func columnsMoveWithWhatIsInThem() async throws {
+        let library = library(), file = UUID()
+        var columns = Block.columns(2)
+        columns.setContents([Block(.bullet, "Left", indent: 1), Block(.paragraph, "Alone")], of: columns.parts[0].id)
+        columns.setContents([Block(.paragraph, "Right"), Block(Drawings.kind, props: ["source": .string("\(file.uuidString).ink"), "height": .number(260)])], of: columns.parts[1].id)
+        let target = try await library.createDocument(titled: "There", [Block(.paragraph, "Already")], in: nil)
+        let text = try await TextNote.open(library.createDocument(titled: "Here", BlockTree.flatten([Block(.paragraph, "Stays"), columns]), in: nil), in: library)
+        text.drawings.keep(ink().dataRepresentation(), as: file)
+        let whole = BlockTree.nest(text.editor.document.blocks)[1]
+
+        // One from inside comes out of them.
+        await text.move([whole.contents[1].id], to: target)
+        #expect(text.errorMessage == nil && BlockTree.nest(text.editor.document.blocks)[1].contents.map(\.text.plain) == ["Left", "Right", ""])
+        var there = try #require(try await library.disk.document(target.id)).blocks
+        #expect(there.map(\.text.plain) == ["Already", "Alone"] && there[1].place == nil)
+
+        await text.move([whole.id], to: target)
+        #expect(text.errorMessage == nil && text.editor.document.blocks.map(\.text.plain) == ["Stays"])
+        there = BlockTree.nest(try #require(try await library.disk.document(target.id)).blocks)
+        try #require(there.map(\.kind) == [.paragraph, .paragraph, .columns])
+        let moved = there[2]
+        #expect(moved.id != whole.id && moved.parts.map { moved.contents(of: $0.id).map(\.text.plain) } == [["Left"], ["Right", ""]] && moved.contents[0].indent == 1)
+        let drawing = try #require(moved.contents[2].source.flatMap(Drawings.file))
+        #expect(drawing != file && Set(moved.contents.map(\.id)).isDisjoint(with: whole.contents.map(\.id)))
+        #expect(await library.disk.ink(drawing, note: target.id) != nil)
+        text.editor.run(.undo)
+        #expect(BlockTree.nest(text.editor.document.blocks).last?.contents.count == 3)
+    }
+
     @Test func blocksMoveWithTheirFiles() async throws {
         let library = library()
         let target = try await library.createDocument(titled: "There", [Block(.paragraph, "Already"), Block()], in: nil)
