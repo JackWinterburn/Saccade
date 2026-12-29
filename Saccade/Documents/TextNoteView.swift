@@ -33,6 +33,7 @@ struct TextNoteView: View {
         .sheet(isPresented: $note.isLinking) { editor.focus() } content: {
             NotePicker(library: note.library, title: "Link to note") { $0.id != note.note.id } onPick: { note.link(to: $0) } onCreate: { note.link(toNew: $0) }
         }
+        .onChange(of: AppState.shared.preferences.floatingContents) { _, floats in editor.floatsContents = floats }
         // Back to the words.
         .onChange(of: editor.state.isEditing) { _, isEditing in if isEditing { note.drawings.activate(nil) } }
         .onChange(of: scenePhase) { _, phase in if phase == .background { note.suspend() } }

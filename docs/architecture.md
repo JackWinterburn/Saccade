@@ -84,6 +84,7 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 - **Drawing past the bottom.** The canvas is taller than its box, so the box can grow while the pen is still down. PencilKit blanks its ink when its canvas changes size, so that waits for a pause in writing, and a picture of the ink covers it. PencilKit also says the pen has lifted shortly *before* it adds the stroke. Nothing may set `canvas.drawing` in between, or the stroke vanishes from the screen.
 - **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
 - **Folded sections** are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
+- **Contents.** Forme lists the headings in the text and beside it. `Preferences.floatingContents` is the default for the list beside it, and the switch in the outline is a document's own setting. `TextNote.printed` marks the title it adds with `isTitle`, so that the contents leave it out.
 - **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
 
 ## The sidebar and opening a note
