@@ -97,6 +97,22 @@ import UIKit
         #expect(model.usesDarkPaper && !library.usesDarkPaper)
     }
 
+    /// It used to close and open again, which left it up with the keyboard back in the note.
+    @Test func searchingFromThePaletteOverANoteKeepsTheKeyboardThere() async throws {
+        let app = AppState.shared, library = library(), before = app.open
+        app.open = .text(try await TextNote.open(library.createDocument(), in: library))
+        defer { app.closePalette(); app.open = before }
+        func items(_ query: String) -> [String] { PaletteItems(app: app).sections(for: query).flatMap(\.items).map(\.id) }
+        #expect(items("find").contains("find") && !items("find").contains("search") && !items("search").contains("search"))
+        app.actions.search()
+        #expect(app.showsPalette)
+        app.actions.search()
+        #expect(app.showsPalette, "it's what does the searching")
+        app.closePalette()
+        app.open = nil
+        #expect(items("find").contains("search") && !items("find").contains("find"))
+    }
+
     @Test func preferencesAreRemembered() {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let first = Preferences(defaults: defaults)

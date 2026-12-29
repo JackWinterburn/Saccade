@@ -107,7 +107,8 @@ struct PaletteItems {
         var sections = [PaletteSection(title: "Selection", items: selection(app)), PaletteSection(title: "This folder", items: folder(app))]
         let groups: [AppAction.Group] = app.open == nil ? [.create, .go, .app] : [.reading, .document, .page, .tools, .modes, .note, .create, .go, .app]
         for group in groups {
-            var items = AppAction.all(in: group).filter { $0 != .palette && $0.isAvailable(in: app) }.map { action in
+            // Over a note, searching is what the palette is doing.
+            var items = AppAction.all(in: group).filter { $0 != .palette && ($0 != .search || app.open == nil) && $0.isAvailable(in: app) }.map { action in
                 PaletteItem(id: action.rawValue, title: action.title(in: app), symbol: action.symbol(in: app), shortcut: action.shortcut, isOn: action.isOn(in: app), words: action.info.words) { action.run(in: app) }
             }
             if group == .document { items += text(app) }

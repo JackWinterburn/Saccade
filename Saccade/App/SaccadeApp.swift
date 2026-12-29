@@ -226,7 +226,7 @@ final class AppState {
     /// Does what a shortcut or the menu bar asks.
     func perform(_ action: AppAction) {
         guard canPerform(action) else { return }
-        if action != .palette { closePalette() }
+        if action != .palette, action != .search || open == nil { closePalette() }
         action.run(in: self)
     }
 
@@ -309,7 +309,10 @@ struct LibraryActions {
 
     /// The library has a search box. Over a note, the palette does the same.
     func search() {
-        if app.open != nil { return app.togglePalette() }
+        if app.open != nil {
+            if !app.showsPalette { app.togglePalette() }
+            return
+        }
         if app.browser.place == .trash { app.browser.place = .all }
         app.browser.column = .detail
         app.browser.request = .search
