@@ -13,7 +13,7 @@ enum AppAction: String, CaseIterable {
     case select, pen, highlighter, eraser, lasso, text, laser
     case readNormally, wordByWord, followAlong
     case toggleReading, stopReading, previousSentence, nextSentence, faster, slower, highlightSentence, noteSentence
-    case outline, drawing, link, bookmark, file, icon, cover, standardFont, serifFont, monoFont, smallText, fullWidth
+    case outline, find, drawing, link, bookmark, file, icon, cover, standardFont, serifFont, monoFont, smallText, fullWidth
     case palette, sidebar, settings, shortcuts, sync
 
     enum Group: String, CaseIterable {
@@ -92,6 +92,8 @@ enum AppAction: String, CaseIterable {
         case .noteSentence: Info(title: "Add a note to this sentence", symbol: "note.text.badge.plus", group: .reading, shortcut: Shortcut("n"), words: "comment")
 
         case .outline: Info(title: "Outline", symbol: "list.bullet.indent", group: .document, shortcut: Shortcut("o", [.command, .shift]), words: "headings contents fold")
+        // The system has ⌘F for this already.
+        case .find: Info(title: "Find in document", symbol: "text.magnifyingglass", group: .document, words: "search replace words")
         case .drawing: Info(title: "Add a drawing", symbol: "scribble", group: .document, words: "sketch ink handwriting insert")
         case .link: Info(title: "Link to a note", symbol: "link.badge.plus", group: .document, words: "insert reference backlink")
         case .bookmark: Info(title: "Add a web bookmark", symbol: "bookmark", group: .document, words: "insert link card website page")
@@ -173,7 +175,7 @@ enum AppAction: String, CaseIterable {
         case .readNormally, .wordByWord, .followAlong: return onPage && model?.canRead == true
         case .toggleReading: return model?.canRead == true && model?.readingMode != nil
         case .stopReading, .previousSentence, .nextSentence, .faster, .slower, .highlightSentence, .noteSentence: return model?.isReading == true
-        case .outline, .drawing, .link, .bookmark, .file, .icon, .cover, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
+        case .outline, .find, .drawing, .link, .bookmark, .file, .icon, .cover, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
         case .sidebar: return app.fitsSidebar
         }
     }
@@ -237,6 +239,7 @@ enum AppAction: String, CaseIterable {
         case .bookmark: document?.editor.run(.insert(.bookmark))
         case .file: document?.editor.run(.insert(.file))
         // Once the menu it was chosen from has gone.
+        case .find: DispatchQueue.main.async { document?.editor.find() }
         case .icon: DispatchQueue.main.async { document?.editor.chooseIcon() }
         case .cover: DispatchQueue.main.async { document?.editor.chooseCover() }
         case .smallText: document?.editor.pageStyle.isSmall.toggle()

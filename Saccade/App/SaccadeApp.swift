@@ -28,6 +28,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         if command.action == #selector(runFormat(_:)) { FormatMenu.validate(command) } else if command.action == #selector(runAction(_:)) { MenuBar.validate(command) }
     }
 
+    /// What ⌘F looks through when nothing with the keyboard has its own: the document on screen, or the library.
+    private var search: AppAction? { [.find, .search].first { ($0 == .find || AppState.shared.open == nil) && AppState.shared.canPerform($0) } }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(find(_:)) ? search != nil : super.canPerformAction(action, withSender: sender)
+    }
+
+    override func find(_ sender: Any?) { if let search { AppState.shared.perform(search) } }
+
     @objc func runFormat(_ sender: UICommand) { FormatMenu.run(sender) }
     @objc func runAction(_ sender: UICommand) { if let action = MenuBar.action(of: sender) { AppState.shared.perform(action) } }
 }
@@ -226,7 +235,7 @@ final class AppState {
     /// Does what a shortcut or the menu bar asks.
     func perform(_ action: AppAction) {
         guard canPerform(action) else { return }
-        if action != .palette { closePalette() }
+        if action != .palette, action != .search || open == nil { closePalette() }
         action.run(in: self)
     }
 
@@ -309,7 +318,10 @@ struct LibraryActions {
 
     /// The library has a search box. Over a note, the palette does the same.
     func search() {
-        if app.open != nil { return app.togglePalette() }
+        if app.open != nil {
+            if !app.showsPalette { app.togglePalette() }
+            return
+        }
         if app.browser.place == .trash { app.browser.place = .all }
         app.browser.column = .detail
         app.browser.request = .search
