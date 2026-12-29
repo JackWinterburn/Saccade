@@ -13,7 +13,6 @@ private struct SearchField: View {
                 .textFieldStyle(.plain)
                 .focused(focused)
                 .autocorrectionDisabled()
-                .onKeyPress(.escape) { (text, focused.wrappedValue) = ("", false); return .handled }
             Image(systemName: "xmark.circle.fill")
                 .foregroundStyle(Theme.quiet)
                 .opacity(text.isEmpty ? 0 : 1)
@@ -67,7 +66,14 @@ struct PlaceView: View {
                 Welcome(actions: actions)
             } else {
                 #if targetEnvironment(macCatalyst)
-                shelf.background { Button("Search") { searches = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) } // the system's search field is drawn wrongly in a bar that's part of the window, so the toolbar has our own
+                shelf.background {
+                    Group {
+                        Button("Search") { searches = true }.keyboardShortcut("f")
+                        // Left to the field, Esc would give up the keyboard but keep the search.
+                        if searches { Button("Clear search") { (query, searches) = ("", false) }.keyboardShortcut(.escape, modifiers: []) }
+                    }
+                    .opacity(0).accessibilityHidden(true)
+                } // the system's search field is drawn wrongly in a bar that's part of the window, so the toolbar has our own
                 #else
                 shelf.searchable(text: $query, isPresented: $showsSearch, prompt: "Search all notes")
                     .background { Button("Search") { showsSearch = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }

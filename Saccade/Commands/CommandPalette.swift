@@ -44,6 +44,8 @@ struct CommandPalette: View {
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { app.closePalette() }
+        // On a Mac the text field takes Esc for itself and only gives up the keyboard. A shortcut comes before it.
+        .background { Button("Close") { app.closePalette() }.keyboardShortcut(.escape, modifiers: []).opacity(0).accessibilityHidden(true) }
         .onAppear { isFocused = true }
         .onChange(of: query) {
             sections = items.sections(for: query)
