@@ -70,6 +70,8 @@ final class Preferences {
     /// Typed documents have no paper of their own, so this applies to all of them at once.
     var documentTheme: NoteTheme { didSet { defaults.set(documentTheme.rawValue, forKey: "documentTheme") } }
     var documentSize: DocumentSize { didSet { defaults.set(documentSize.rawValue, forKey: "documentSize") } }
+    /// Whether documents list their headings beside them, unless one has a setting of its own.
+    var floatingContents: Bool { didSet { defaults.set(floatingContents, forKey: "floatingContents") } }
     var sort: NoteSort { didSet { defaults.set(sort.rawValue, forKey: "noteSort") } }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -79,6 +81,7 @@ final class Preferences {
         theme = defaults.string(forKey: "appTheme").flatMap(AppTheme.init) ?? .system
         documentTheme = defaults.string(forKey: "documentTheme").flatMap(NoteTheme.init) ?? .app
         documentSize = DocumentSize(rawValue: defaults.double(forKey: "documentSize")) ?? .standard
+        floatingContents = defaults.object(forKey: "floatingContents") as? Bool ?? true
         sort = defaults.string(forKey: "noteSort").flatMap(NoteSort.init) ?? .edited
     }
 }
