@@ -49,7 +49,7 @@ struct PaletteItems {
             let ready = commands.map { PaletteSection(title: $0.title, items: $0.items.filter { !$0.waits }) }
             return ([PaletteSection(title: "Recent notes", items: recent)] + ready).filter { !$0.items.isEmpty }
         }
-        var found = [ranked("Notes", notes.prefix(5000).map { item($0) }, query, limit: 12), ranked("Folders", places, query, limit: 6), ranked("Commands", commands.flatMap(\.items), query, limit: 12)]
+        var found = [ranked("Notes", notes.prefix(5000).map { item($0) }, query, limit: 12), ranked("Folders", places, query, limit: 6), ranked("Databases", databases, query, limit: 6), ranked("Items", items, query, limit: 8), ranked("Commands", commands.flatMap(\.items), query, limit: 12)]
         found.sort { $0.best > $1.best }
         var sections = found.map(\.section)
         if let page = pageItem(query) { sections.insert(PaletteSection(title: "Pages", items: [page]), at: 0) }
@@ -80,7 +80,8 @@ struct PaletteItems {
 
     private func inside(_ query: String, except named: Set<UUID>) -> [PaletteItem] {
         guard query.count > 1 else { return [] }
-        return notes.lazy.filter { !named.contains($0.id) }
+        let wanted = SearchText(query)
+        return notes.lazy.filter { !named.contains($0.id) && app.library.says($0.id, wanted) }
             .compactMap { note in app.library.words[note.id].flatMap { PaletteMatch.snippet(query, in: $0) }.map { item(note, detail: $0) } }
             .prefix(8).map(\.self)
     }
@@ -90,6 +91,20 @@ struct PaletteItems {
             let parent = app.library.tree.path(to: row.id).dropLast().last?.name
             return PaletteItem(id: row.id.uuidString, title: row.folder.name, symbol: "folder.fill", tint: row.folder.color.color, detail: parent, words: "folder") { [app] in
                 app.actions.go(to: .folder(row.id))
+            }
+        }
+    }
+
+    private var databases: [PaletteItem] {
+        app.library.databases.active.map { database in
+            PaletteItem(id: database.id.uuidString, title: database.title, symbol: Place.database(database.id).symbol, tint: Theme.accent, words: "database") { [app] in app.actions.go(to: .database(database.id)) }
+        }
+    }
+
+    private var items: [PaletteItem] {
+        app.library.databases.active.flatMap { database in
+            app.library.databases.items(in: database.id).values.lazy.filter { !$0.isDeleted && !$0.name.isEmpty }.prefix(5000).map { item in
+                PaletteItem(id: item.id.uuidString, title: item.title, symbol: "circle.dotted", detail: database.title) { [app] in app.actions.show(item.id, in: database.id) }
             }
         }
     }
@@ -121,6 +136,10 @@ struct PaletteItems {
     }
 
     private static func selection(_ app: AppState) -> [PaletteItem] {
+        if let drawings = app.document?.drawings {
+            guard let canvas = drawings.canvas else { return [] }
+            return drawings.shapes != nil ? shapes(canvas) : canvas.hasInkSelection ? ink(canvas) : []
+        }
         guard let model = app.model, !model.isReading, let canvas = model.canvas else { return [] }
         if model.selection != nil {
             return MarkColor.allCases.map { color in
@@ -137,22 +156,27 @@ struct PaletteItems {
             ]
         }
         if model.shapes != nil {
-            return [
-                PaletteItem(id: "shape.duplicate", title: "Duplicate the shape", symbol: "plus.square.on.square") { canvas.duplicateShapes() },
-                PaletteItem(id: "shape.separate", title: "Separate shapes", symbol: "square.on.square.dashed", words: "ungroup") { canvas.separateShapes() },
-                PaletteItem(id: "shape.join", title: "Join shapes", symbol: "square.on.square", words: "group") { canvas.joinShapes() },
-                PaletteItem(id: "shape.delete", title: "Delete the shape", symbol: "trash") { canvas.deleteShapes() },
-            ]
+            return shapes(canvas)
         }
-        if canvas.hasInkSelection {
-            return [
-                PaletteItem(id: "ink.duplicate", title: "Duplicate the ink", symbol: "plus.square.on.square", shortcut: Shortcut("d", .command)) { canvas.duplicate(nil) },
-                PaletteItem(id: "ink.copy", title: "Copy the ink", symbol: "doc.on.doc", shortcut: Shortcut("c", .command)) { canvas.copy(nil) },
-                PaletteItem(id: "ink.cut", title: "Cut the ink", symbol: "scissors", shortcut: Shortcut("x", .command)) { canvas.cut(nil) },
-                PaletteItem(id: "ink.delete", title: "Delete the ink", symbol: "trash", shortcut: Shortcut(UIKeyCommand.inputDelete)) { canvas.delete(nil) },
-            ]
-        }
-        return []
+        return canvas.hasInkSelection ? ink(canvas) : []
+    }
+
+    private static func shapes(_ canvas: any InkEditing) -> [PaletteItem] {
+        [
+            PaletteItem(id: "shape.duplicate", title: "Duplicate the shape", symbol: "plus.square.on.square") { canvas.shapes.duplicate() },
+            PaletteItem(id: "shape.separate", title: "Separate shapes", symbol: "square.on.square.dashed", words: "ungroup") { canvas.shapes.separate() },
+            PaletteItem(id: "shape.join", title: "Join shapes", symbol: "square.on.square", words: "group") { canvas.shapes.join() },
+            PaletteItem(id: "shape.delete", title: "Delete the shape", symbol: "trash") { canvas.shapes.delete() },
+        ]
+    }
+
+    private static func ink(_ canvas: any InkEditing & UIResponder) -> [PaletteItem] {
+        [
+            PaletteItem(id: "ink.duplicate", title: "Duplicate the ink", symbol: "plus.square.on.square", shortcut: Shortcut("d", .command)) { canvas.duplicate(nil) },
+            PaletteItem(id: "ink.copy", title: "Copy the ink", symbol: "doc.on.doc", shortcut: Shortcut("c", .command)) { canvas.copy(nil) },
+            PaletteItem(id: "ink.cut", title: "Cut the ink", symbol: "scissors", shortcut: Shortcut("x", .command)) { canvas.cut(nil) },
+            PaletteItem(id: "ink.delete", title: "Delete the ink", symbol: "trash", shortcut: Shortcut(UIKeyCommand.inputDelete)) { canvas.delete(nil) },
+        ]
     }
 
     private static func folder(_ app: AppState) -> [PaletteItem] {

@@ -62,6 +62,7 @@ struct Sidebar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(DropMark(drops: browser.drops, target: .top))
             }
+            databases
             Section {
                 row(.trash)
                 Button { AppState.shared.showSettings() } label: {
@@ -87,12 +88,26 @@ struct Sidebar: View {
         .onChange(of: library.tree) { reveal() }
     }
 
+    private var databases: some View {
+        Section {
+            ForEach(library.databases.active) { database in row(.database(database.id)).contextMenu { DatabaseMenu(id: database.id) } }
+            Button { actions.newDatabase() } label: {
+                Label { Text("New database") } icon: { Image(systemName: "plus").foregroundStyle(Theme.accent) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(Theme.accent)
+            .listRowBackground(Color.clear)
+        } header: { Text("Databases") }
+    }
+
     // MARK: Places
 
     private func row(_ place: Place, unfolds: Bool = false) -> some View {
         HStack(spacing: 4) {
             PlaceRow(place: place, library: library, isOn: isOn(place)) { actions.go(to: place) } title: {
-                Label { Text(place.title(in: library)) } icon: { Image(systemName: place.symbol).foregroundStyle(Theme.accent) }
+                Label { Text(place.title(in: library)).lineLimit(1) } icon: { Image(systemName: place.symbol).foregroundStyle(Theme.accent) }
             }
             if unfolds, !library.notes(in: place).isEmpty { chevron(place, place.title(in: library)) }
         }
@@ -217,7 +232,7 @@ private struct PlaceRow<Title: View>: View {
     @Environment(\.sidebarIsBeside) private var isBeside
 
     var body: some View {
-        let count = library.notes(in: place).count, isOn = isOn && isBeside
+        let count = library.count(in: place), isOn = isOn && isBeside
         Button(action: go) {
             HStack {
                 title.foregroundStyle(Theme.ink).fontWeight(isOn ? .semibold : .regular)
@@ -227,6 +242,29 @@ private struct PlaceRow<Title: View>: View {
             .contentShape(.rect)
         }
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+private extension Library {
+    func count(in place: Place) -> Int {
+        switch place {
+        case .database(let id): databases.items(in: id).values.count { !$0.isDeleted }
+        case .trash: trashed.count + databases.deleted.count + databases.deletedItems.count
+        default: notes(in: place).count
+        }
+    }
+}
+
+struct DatabaseMenu: View {
+    let id: UUID
+
+    var body: some View {
+        Button("Rename", systemImage: "pencil") {
+            AppState.shared.browser.namingDatabase = id
+            AppState.shared.actions.go(to: .database(id))
+        }
+        Divider()
+        Button("Delete", systemImage: "trash", role: .destructive) { AppState.shared.actions.delete(database: id) }
     }
 }
 

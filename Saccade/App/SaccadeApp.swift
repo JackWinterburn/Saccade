@@ -11,7 +11,7 @@ struct SaccadeApp: App {
         WindowGroup {
             RootView(app: app)
                 .tint(Theme.accent)
-                .onOpenURL { url in if let link = NoteLink(url.absoluteString) { app.actions.follow(link) } else if url.isFileURL { app.actions.receive(url) } }
+                .onOpenURL { url in if let link = NoteLink(url.absoluteString) { app.actions.follow(link) } else if let link = DatabaseLink(url.absoluteString) { app.actions.follow(link) } else if url.isFileURL { app.actions.receive(url) } }
         }
     }
 }
@@ -126,6 +126,9 @@ final class AppState {
     let library = Library()
     let browser = LibraryBrowser()
     let preferences = Preferences()
+    @ObservationIgnored private(set) lazy var assistant = Assistant(history: AssistantHistory(.applicationSupportDirectory.appending(path: "Assistant/changes.json"))) { [unowned self] access, name, history in
+        LibraryTools(library: library, access: access, by: name, history: history, openDocument: { [weak self] in self?.document }, openNote: { [weak self] in self?.open?.note.id })
+    }
     var open: OpenNote?
     var isOpening = false {
         didSet {
@@ -187,7 +190,7 @@ final class AppState {
         isSlow = false
         withAnimation(.smooth(duration: 0.36)) {
             change(next) { $0.isShown = true }
-            browser.unfold(around: next.note, in: library.tree)
+            if next.note.database == nil { browser.unfold(around: next.note, in: library.tree) }
         } completion: { [self] in
             screens.removeAll { $0.id != open?.id && $0.isShown }
             if open?.id == next.id { settled = true }
@@ -214,13 +217,30 @@ final class AppState {
 
     private init() {
         library.appIsDark = { [weak self] in self?.window?.traitCollection.userInterfaceStyle == .dark }
+        assistant.putAway = { [weak self] in self?.close(); await self?.saved() }
+        assistant.update()
     }
 
     var model: EditorModel? { if case .pages(let model) = open { model } else { nil } }
     var document: TextNote? { if case .text(let text) = open { text } else { nil } }
 
+    /// The tools in use: those of a page, or of a drawing in a document.
+    var inkTools: ToolState? { model?.tools ?? document.flatMap { $0.drawings.active == nil ? nil : $0.drawings.tools } }
+
     /// The document with the caret in it.
     var writing: BlockEditor? { document.flatMap { $0.editor.state.isEditing ? $0.editor : nil } }
+
+    /// Where to go back to from an item's page that was opened from a document.
+    @ObservationIgnored fileprivate var cameFrom: UUID?
+    /// What can be undone on the screen of each database.
+    @ObservationIgnored private var histories: [UUID: StepHistory] = [:]
+    func history(of database: UUID) -> StepHistory {
+        let history = histories[database] ?? StepHistory()
+        histories[database] = history
+        return history
+    }
+    /// That of the database on screen.
+    var history: StepHistory? { if open == nil, case .database(let id) = browser.place { history(of: id) } else { nil } }
 
     /// The library knows about stars and folders before the open note does.
     var openIsFavourite: Bool { open.map { open in library.notes.first { $0.id == open.note.id }?.favourite ?? open.note.favourite } ?? false }
@@ -341,11 +361,50 @@ struct LibraryActions {
     }
     func open(_ note: Note) { run { note } }
 
+    func newDatabase() {
+        let id = UUID()
+        app.library.databases.create("", id: id)
+        app.browser.namingDatabase = id
+        go(to: .database(id))
+    }
+
+    /// Asked about first by whoever calls this, if there's anything to lose. It can be put back either way.
+    func delete(database id: UUID) {
+        app.library.databases.change(id, "Delete Database") { $0.setDeleted(true) }
+        if app.browser.place == .database(id) { app.browser.place = .all }
+    }
+
+    func follow(_ link: DatabaseLink) {
+        let library = app.library
+        Task {
+            // The app may have been started by the link.
+            for _ in 0..<50 where !library.databases.isLoaded { try? await Task.sleep(for: .milliseconds(100)) }
+            guard library.databases[link.database]?.isDeleted == false else { return library.errorMessage = LibraryError.missingDatabase.localizedDescription }
+            if let item = link.item { show(item, in: link.database) } else { go(to: .database(link.database)) }
+        }
+    }
+
+    /// Shows an item in its database.
+    func show(_ item: UUID, in database: UUID) {
+        app.browser.showingItem = item
+        go(to: .database(database))
+    }
+
+    /// Opens the page of a database's item. There's nothing on disk until something is written on it.
+    func open(_ item: DatabaseItem, of database: UUID) {
+        let from = app.open?.note
+        run(from: from?.database == nil ? from?.id : app.cameFrom) {
+            var page = app.library.page(of: item.id) ?? Note(id: item.id, title: item.title, kind: .document, pages: [])
+            (page.title, page.database, page.deletedAt) = (item.title, database, nil)
+            return page
+        }
+    }
+
     /// Shows a place in the library, closing any note over it.
     func go(to place: Place) {
         app.browser.place = place
         app.browser.column = .detail
-        if app.open != nil { close() }
+        if app.open != nil { app.close() }
     }
 
     /// The library has a search box. Over a note, the palette does the same.
@@ -367,6 +426,11 @@ struct LibraryActions {
     /// Puts the open note in Recently deleted, once what was written in it is saved.
     func deleteOpen() {
         guard let id = app.open?.note.id, !app.isOpening else { return }
+        if let database = app.open?.note.database {
+            close()
+            app.library.databases.change(database, "Delete Item") { $0.delete([id]) }
+            return
+        }
         close()
         Task {
             await app.saved()
@@ -416,11 +480,13 @@ struct LibraryActions {
         importFile(url, into: nil)
     }
 
-    /// Back to the library.
-    func close() { app.close() }
+    /// Back to the library, or from an item's page to the document it was opened from.
+    func close() {
+        if app.open?.note.database != nil, let from = app.cameFrom, let note = app.library.active.first(where: { $0.id == from }) { open(note) } else { app.close() }
+    }
 
     /// Opens a note, in place of any that's open already.
-    private func run(to link: NoteLink? = nil, _ make: @escaping () async throws -> Note) {
+    private func run(to link: NoteLink? = nil, from: UUID? = nil, _ make: @escaping () async throws -> Note) {
         guard !app.isOpening else { return }
         app.isOpening = true
         Task {
@@ -430,6 +496,7 @@ struct LibraryActions {
                 if note.id != app.open?.note.id {
                     let next: OpenNote = note.kind.isText ? .text(try await TextNote.open(note, in: app.library))
                         : .pages(EditorModel(doc: try await NoteDocument.open(note, in: app.library), library: app.library))
+                    app.cameFrom = from
                     await app.show(next)
                 }
                 if let link { app.open?.show(link) }

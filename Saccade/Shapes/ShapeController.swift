@@ -22,7 +22,7 @@ final class ShapeController {
     /// What it needs from the canvas it works on.
     struct Host {
         let canvas: PKCanvasView
-        let doc: NoteDocument
+        let pages: any InkPages
         let page: (CGFloat) -> UUID
         /// Puts ink on the canvas as one step to undo. `saves` is false while a drag is only borrowing it.
         let setInk: ([PKStroke], _ saves: Bool) -> Void
@@ -32,7 +32,7 @@ final class ShapeController {
     }
 
     private let host: Host
-    private let preview = ShapePreview()
+    let preview = ShapePreview()
     private(set) var editor: ShapeEditor?
 
     private var canvas: PKCanvasView { host.canvas }
@@ -194,7 +194,7 @@ final class ShapeController {
     // MARK: What's on the canvas
 
     private func placed() -> [PlacedShape] {
-        PlacedShape.find(in: canvas.drawing.strokes, records: host.doc.contents.values.flatMap(\.shapes))
+        PlacedShape.find(in: canvas.drawing.strokes, records: host.pages.contents.values.flatMap(\.shapes))
     }
 
     /// Only within a page: a shape can't belong to two.
@@ -228,7 +228,7 @@ final class ShapeController {
     @discardableResult
     private func commit(_ shapes: [PlacedShape], replacing old: [Int64], in strokes: [PKStroke], joints: [CGPoint]) -> [Int64] {
         var strokes = strokes, records: [Shape] = []
-        let others = PlacedShape.find(in: strokes, records: host.doc.contents.values.flatMap(\.shapes)).filter { !old.contains($0.record.id) }
+        let others = PlacedShape.find(in: strokes, records: host.pages.contents.values.flatMap(\.shapes)).filter { !old.contains($0.record.id) }
         for (index, shape) in shapes.enumerated() {
             let id = newID(), stroke = shape.style.stroke(shape.geometry, id: id)
             var record = shape.record
@@ -245,17 +245,16 @@ final class ShapeController {
         let met = Set(others.filter { other in other.geometry.anchors.contains { anchor in joints.contains { $0.distance(to: anchor) < 0.75 } } }.map(\.record.group))
         let page = host.page(shapes.first?.geometry.bounds.midY ?? 0)
 
-        let undo = host.doc.undoManager
-        undo.beginUndoGrouping()
-        for (other, content) in host.doc.contents where other != page && content.shapes.contains(where: { met.contains($0.group) }) {
-            host.doc.edit(other) { Self.regroup(&$0.shapes, met, as: group) }
+        host.pages.grouped {
+            for (other, content) in host.pages.contents where other != page && content.shapes.contains(where: { met.contains($0.group) }) {
+                host.pages.edit(other) { Self.regroup(&$0.shapes, met, as: group) }
+            }
+            host.pages.edit(page) { content in
+                Self.regroup(&content.shapes, met, as: group)
+                content.shapes += records
+            }
+            host.setInk(strokes, true)
         }
-        host.doc.edit(page) { content in
-            Self.regroup(&content.shapes, met, as: group)
-            content.shapes += records
-        }
-        host.setInk(strokes, true)
-        undo.endUndoGrouping()
         fadePreview()
         return records.map(\.id)
     }
@@ -353,7 +352,7 @@ final class ShapeController {
 
     /// Finds them all again, after the ink or the note has changed.
     func refreshDecor() {
-        let records = host.doc.contents.values.flatMap(\.shapes).filter { $0.fill != nil || $0.text?.isEmpty == false }
+        let records = host.pages.contents.values.flatMap(\.shapes).filter { $0.fill != nil || $0.text?.isEmpty == false }
         decor = records.isEmpty ? [] : PlacedShape.find(in: returned(), records: records)
         redrawDecor()
     }
@@ -426,7 +425,7 @@ final class ShapeController {
         guard let editor, !isTyping, !editor.shapes[0].geometry.isOpen else { return }
         settle()
         let page = host.page(editor.shapes[0].geometry.bounds.midY)
-        editor.beginTyping(isDark: host.doc.note.pages.first { $0.id == page }?.isDark == true)
+        editor.beginTyping(isDark: host.pages.isDark(page))
         redrawDecor()
         report()
     }
@@ -443,7 +442,7 @@ final class ShapeController {
     /// Words from shapes whose outline the eraser has just broken, with where they were on the canvas. The shape is only
     /// ink after that, but nobody meant to rub out what it said.
     func freedText(from old: [PKStroke], to new: [PKStroke]) -> [(text: String, size: CGFloat, frame: CGRect)] {
-        let records = host.doc.contents.values.flatMap(\.shapes).filter { $0.text?.isEmpty == false }
+        let records = host.pages.contents.values.flatMap(\.shapes).filter { $0.text?.isEmpty == false }
         guard !records.isEmpty else { return [] }
         let whole = Set(PlacedShape.find(in: new, records: records).map(\.record.id))
         return PlacedShape.find(in: old, records: records).filter { !whole.contains($0.record.id) }.map { shape in
@@ -558,14 +557,13 @@ final class ShapeController {
     }
 
     private func editRecords(_ ids: Set<Int64>, _ change: (inout Shape) -> Void) {
-        let undo = host.doc.undoManager
-        undo.beginUndoGrouping()
-        for (page, content) in host.doc.contents where content.shapes.contains(where: { ids.contains($0.id) }) {
-            host.doc.edit(page) { content in
-                for index in content.shapes.indices where ids.contains(content.shapes[index].id) { change(&content.shapes[index]) }
+        host.pages.grouped {
+            for (page, content) in host.pages.contents where content.shapes.contains(where: { ids.contains($0.id) }) {
+                host.pages.edit(page) { content in
+                    for index in content.shapes.indices where ids.contains(content.shapes[index].id) { change(&content.shapes[index]) }
+                }
             }
         }
-        undo.endUndoGrouping()
     }
 
     func duplicate() {
@@ -598,7 +596,7 @@ final class ShapeController {
             return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: Array(stroke.path), creationDate: Shape.date(id)),
                             transform: stroke.transform, mask: stroke.mask, randomSeed: stroke.randomSeed)
         }
-        if let first = result.first, !copies.isEmpty { host.doc.edit(host.page(first.renderBounds.midY)) { $0.shapes += copies } }
+        if let first = result.first, !copies.isEmpty { host.pages.edit(host.page(first.renderBounds.midY)) { $0.shapes += copies } }
         return result
     }
 

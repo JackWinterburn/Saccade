@@ -52,8 +52,9 @@ import UIKit
         #expect(library.search("heron").map(\.id) == [note.id])
     }
 
-    /// The document has the keyboard when a photo is opened, and would keep Esc for itself.
-    @Test(arguments: [false, true]) func escClosesAPhotoSeenFullScreen(onceOpen: Bool) async throws {
+    /// The document has the keyboard when a photo is opened, and would keep Esc for itself. One at a time, as there's only one
+    /// keyboard to have.
+    @Test(.serialized, arguments: [false, true]) func escClosesAPhotoSeenFullScreen(onceOpen: Bool) async throws {
         let library = library(), text = try await TextNote.open(library.createDocument(), in: library)
         await text.addPhoto(photo())
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -341,6 +342,96 @@ import UIKit
         #expect(strokes(block, in: text) == 2 && canvas.drawing.strokes.count == 2)
     }
 
+    // MARK: Everything else in a drawing
+
+    /// Shown in a window, as things can only be selected there.
+    private func shown(_ block: Block, in note: TextNote) -> (view: DrawingView, window: UIWindow) {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 720, height: 1000)), view = DrawingView(block, note.drawings, note.editor)
+        view.frame = CGRect(x: 0, y: 0, width: 720, height: 260)
+        window.addSubview(view)
+        window.isHidden = false
+        view.layoutIfNeeded()
+        return (view, window)
+    }
+
+    private func current(_ block: Block, in note: TextNote) throws -> Block { try #require(note.editor.block(block.id)) }
+
+    @Test func shapesInADrawingCanBeChangedCopiedAndUndone() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        text.drawings.insert()
+        let block = try #require(text.editor.document.blocks.first { $0.kind == Drawings.kind })
+        let square = ShapeGeometry(kind: .polygon, points: [CGPoint(x: 40, y: 40), CGPoint(x: 140, y: 40), CGPoint(x: 140, y: 140), CGPoint(x: 40, y: 140)])
+        let record = Shape(id: 812_345_678_901, geometry: square), stroke = ShapeStyle(PKInkingTool(.pen, color: .black, width: 3)).stroke(square, id: record.id)
+        text.drawings.drew(InkChange(start: 0, old: [], new: [stroke]), to: PKDrawing(strokes: [stroke]), content: (PageContent(), PageContent(shapes: [record])), in: block.id, missed: false)
+        #expect(try current(block, in: text).drawn.shapes == [record])
+
+        let (view, window) = shown(try current(block, in: text), in: text)
+        defer { window.isHidden = true }
+        view.shapes.select(record.id)
+        #expect(text.drawings.shapes != nil && text.drawings.canvas === view)
+        view.shapes.setFill(ShapeFill(hex: "FF0000"), all: true)
+        view.shapes.settle()
+        #expect(try current(block, in: text).drawn.shapes.contains { $0.fill?.hex == "FF0000" })
+        view.shapes.duplicate()
+        text.undo()
+        #expect(text.drawings.shapes == nil && strokes(block, in: text) == 1, "a copy is one step, with its ink")
+        text.redo()
+        #expect(strokes(block, in: text) == 2)
+        text.undo()
+        text.undo()
+        #expect(try current(block, in: text).drawn.shapes.allSatisfy { $0.fill == nil } && strokes(block, in: text) == 1)
+        text.undo()
+        #expect(try current(block, in: text).drawn == PageContent() && strokes(block, in: text) == 0, "ink and shape go together")
+    }
+
+    @Test func photosAndWordsInADrawingAreKeptAndPrinted() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        text.drawings.insert()
+        let block = try #require(text.editor.document.blocks.first { $0.kind == Drawings.kind })
+        let (view, window) = shown(block, in: text)
+        defer { window.isHidden = true }
+        let count = text.editor.document.blocks.count
+        await text.addPhoto(photo())
+        #expect(text.editor.document.blocks.count == count, "it goes on the drawing being drawn on")
+        #expect(text.drawings.editingItem?.kind == .photo)
+        view.endEditing()
+        let kept = try current(block, in: text), name = try #require(kept.drawn.items.first?.photo)
+        #expect(kept.files.contains(name) && text.drawings.editingItem == nil)
+
+        let label = Item(kind: .text, frame: CGRect(x: 40, y: 60, width: 200, height: 30), text: "a label", fontSize: 17)
+        view.edit(block.id) { $0.items.append(label) }
+        text.drawings.setPaper { $0.setPaper(.grid) }
+        #expect(try current(block, in: text).drawingPage().paper == .grid)
+        #expect(try PDFDocument(url: await text.exportPDF())?.string?.contains("a label") == true)
+
+        await text.flush()
+        #expect(await Thumbnails.shared.cover(text.note, in: library.disk) != nil)
+        let again = self.library(library.disk.root)
+        await again.reload()
+        let reopened = try await TextNote.open(try #require(again.notes.first), in: again)
+        #expect(try current(block, in: reopened).drawn.items == current(block, in: text).drawn.items)
+        for _ in 0..<2 { text.undo() }
+        #expect(try current(block, in: text).drawn.items.map(\.kind) == [.photo] && current(block, in: text).drawingPage().paper == .plain)
+    }
+
+    @Test func everyToolWorksInADrawing() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        text.drawings.insert()
+        let first = try #require(text.editor.document.blocks.first { $0.kind == Drawings.kind })
+        text.drawings.tools.tool = .laser
+        text.editor.insert([Block(Drawings.kind, props: ["source": .string("other.ink")])])
+        let other = try #require(text.editor.document.blocks.last { $0.kind == Drawings.kind })
+        text.drawings.activate(other.id)
+        #expect(text.drawings.tools.tool == .laser, "it's kept from one drawing to the next")
+        text.drawings.activate(nil)
+        #expect(text.drawings.tools.tool == .pen, "or a Pencil would do nothing on one that hasn't been chosen")
+        text.drawings.activate(first.id)
+        #expect(text.drawings.active == first.id)
+    }
+
     /// Narrow, wide and narrow again, as when the sidebar comes and goes.
     @Test func allOfADrawingShowsAtAnyWidth() async throws {
         let library = library()
@@ -357,7 +448,8 @@ import UIKit
         defer { window.isHidden = true }
         let view = DrawingView(block, text.drawings, text.editor)
         window.addSubview(view)
-        for width in [340.0, 720, 490] {
+        // Never past the edge of the screen, where PencilKit draws nothing.
+        for width in [0.45, 0.95, 0.65].map({ ($0 * scene.screen.bounds.width).rounded() }) {
             view.frame = CGRect(x: 0, y: 0, width: width, height: 260 * width / 720)
             view.layoutIfNeeded()
             var dark = 0

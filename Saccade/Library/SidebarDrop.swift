@@ -20,6 +20,7 @@ extension Library {
             case .unsorted: return tree[note.folder] != nil
             case .trash: return note.deletedAt == nil
             case .folder(let folder): return tree[folder] != nil && note.folder != folder
+            case .database: return false
             }
         case .folder(let id):
             guard tree[id] != nil else { return false }
@@ -28,7 +29,7 @@ extension Library {
             case .top, .place(.unsorted): return home != nil
             case .place(.folder(let folder)): return tree[folder] != nil && home != folder && canMove(folder: id, to: folder)
             case .place(.trash): return true
-            case .place(.all), .place(.favourites): return false
+            case .place(.all), .place(.favourites), .place(.database): return false
             }
         }
     }

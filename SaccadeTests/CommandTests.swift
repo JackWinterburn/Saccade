@@ -97,42 +97,45 @@ import UIKit
         #expect(model.usesDarkPaper && !library.usesDarkPaper)
     }
 
-    /// It used to close and open again, which left it up with the keyboard back in the note.
-    @Test func searchingFromThePaletteOverANoteKeepsTheKeyboardThere() async throws {
-        let app = AppState.shared, library = library(), before = app.open
-        app.open = .text(try await TextNote.open(library.createDocument(), in: library))
-        defer { app.closePalette(); app.open = before }
-        func items(_ query: String) -> [String] { PaletteItems(app: app).sections(for: query).flatMap(\.items).map(\.id) }
-        #expect(items("find").contains("find") && !items("find").contains("search") && !items("search").contains("search"))
-        app.actions.search()
-        #expect(app.showsPalette)
-        app.actions.search()
-        #expect(app.showsPalette, "it's what does the searching")
-        app.closePalette()
-        app.open = nil
-        #expect(items("find").contains("search") && !items("find").contains("find"))
-    }
-
-    /// The note keeps its room until the system has begun to move the sidebar. Changing both at once stopped the app.
-    @Test func anOpenNoteFollowsTheSidebar() async throws {
-        let app = AppState.shared, library = library(), before = (app.open, app.browser.width, app.browser.showsSidebar)
-        defer { (app.open, app.browser.width, app.browser.showsSidebar) = before }
-        app.browser.width = 1000
-        app.open = .text(try await TextNote.open(library.createDocument(), in: library))
-        app.browser.showsSidebar = true
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(app.makesRoom)
-        for shows in [false, true] {
-            app.toggleSidebar()
-            #expect(app.browser.showsSidebar == shows && app.makesRoom == !shows)
-            try await Task.sleep(for: .milliseconds(600))
-            #expect(app.makesRoom == shows && app.slide == 0)
+    /// These change what the app itself has open, so they take turns.
+    @MainActor @Suite(.serialized) struct SharedAppTests {
+        /// It used to close and open again, which left it up with the keyboard back in the note.
+        @Test func searchingFromThePaletteOverANoteKeepsTheKeyboardThere() async throws {
+            let app = AppState.shared, library = CommandTests().library(), before = app.open
+            app.open = .text(try await TextNote.open(library.createDocument(), in: library))
+            defer { app.closePalette(); app.open = before }
+            func items(_ query: String) -> [String] { PaletteItems(app: app).sections(for: query).flatMap(\.items).map(\.id) }
+            #expect(items("find").contains("find") && !items("find").contains("search") && !items("search").contains("search"))
+            app.actions.search()
+            #expect(app.showsPalette)
+            app.actions.search()
+            #expect(app.showsPalette, "it's what does the searching")
+            app.closePalette()
+            app.open = nil
+            #expect(items("find").contains("search") && !items("find").contains("find"))
         }
-        // There and back before anything has moved.
-        app.toggleSidebar()
-        app.toggleSidebar()
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(app.makesRoom == app.browser.showsSidebar && app.slide == 0)
+
+        /// The note keeps its room until the system has begun to move the sidebar. Changing both at once stopped the app.
+        @Test func anOpenNoteFollowsTheSidebar() async throws {
+            let app = AppState.shared, library = CommandTests().library(), before = (app.open, app.browser.width, app.browser.showsSidebar)
+            defer { (app.open, app.browser.width, app.browser.showsSidebar) = before }
+            app.browser.width = 1000
+            app.open = .text(try await TextNote.open(library.createDocument(), in: library))
+            app.browser.showsSidebar = true
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(app.makesRoom)
+            for shows in [false, true] {
+                app.toggleSidebar()
+                #expect(app.browser.showsSidebar == shows && app.makesRoom == !shows)
+                try await Task.sleep(for: .milliseconds(600))
+                #expect(app.makesRoom == shows && app.slide == 0)
+            }
+            // There and back before anything has moved.
+            app.toggleSidebar()
+            app.toggleSidebar()
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(app.makesRoom == app.browser.showsSidebar && app.slide == 0)
+        }
     }
 
     @Test func preferencesAreRemembered() {

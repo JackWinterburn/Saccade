@@ -16,8 +16,9 @@ actor Thumbnails {
     /// What the note's card last showed, which may be out of date.
     nonisolated static func lastShown(_ id: UUID) -> CGImage? { shown.object(forKey: id as NSUUID) }
 
-    func cover(_ note: Note, in disk: LibraryDisk) async -> CGImage? {
-        let image = await load(note, in: disk)
+    /// - Parameter keeps: Whether it stays right until the note is changed.
+    func cover(_ note: Note, in disk: LibraryDisk, keeps: Bool = true) async -> CGImage? {
+        let image = keeps ? await load(note, in: disk) : await draw(note, in: disk)
         if let image { Self.shown.setObject(image, forKey: note.id as NSUUID) }
         return image
     }
@@ -26,7 +27,7 @@ actor Thumbnails {
         let stamp = Int(note.lastEdited.timeIntervalSince1970 * 1000)
         let url = folder.appending(path: "\(note.id.uuidString)-\(stamp).jpg")
         if let cached = UIImage(contentsOfFile: url.path)?.cgImage { return cached }
-        guard let image = await note.kind.isText ? drawText(note, in: disk) : drawPage(note, in: disk) else { return nil }
+        guard let image = await draw(note, in: disk) else { return nil }
 
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(note.id.uuidString) {
@@ -36,6 +37,8 @@ actor Thumbnails {
         return image
     }
 
+    private func draw(_ note: Note, in disk: LibraryDisk) async -> CGImage? { await note.kind.isText ? drawText(note, in: disk) : drawPage(note, in: disk) }
+
     /// The top of a document, as it would print.
     private func drawText(_ note: Note, in disk: LibraryDisk) async -> CGImage? {
         guard let document = try? await disk.document(note.id) else { return nil }
@@ -43,7 +46,7 @@ actor Thumbnails {
         let top = BlockDocument(Array(document.blocks.prefix(40)), settings: document.settings)
         return await MainActor.run {
             let page = CGSize(width: 480, height: 632), margin: CGFloat = 44
-            return BlockRenderer(top, width: page.width - margin * 2, embeds: [Drawings.kind: DrawingEmbed(drawings: nil)]) { disk.blockURL(note.id, $0) }.picture(size: page, margin: margin, scale: 520 / page.width).cgImage
+            return BlockRenderer(top, width: page.width - margin * 2, embeds: [Drawings.kind: DrawingEmbed(drawings: nil), .database: PrintedDatabase(library: AppState.shared.library)]) { disk.blockURL(note.id, $0) }.picture(size: page, margin: margin, scale: 520 / page.width).cgImage
         }
     }
 

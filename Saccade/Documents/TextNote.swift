@@ -1,7 +1,7 @@
 import Forme
 import Observation
 import PencilKit
-import UIKit
+import SwiftUI
 
 /// An open document: the editor's words, written back as they change.
 @MainActor @Observable
@@ -20,6 +20,12 @@ final class TextNote {
     /// The blocks to move, while choosing a document to move them to.
     var moving: [UUID]?
     var showsOutline = false
+    /// Choosing a database to put in.
+    var addsDatabase = false
+    /// The item this is the page of, if it's one.
+    @ObservationIgnored private(set) var item: DatabasePlace?
+    @ObservationIgnored private var fields: UIViewController?
+    @ObservationIgnored let databases: DocumentDatabases
     var photoSource: PhotoSource?
     /// Choosing a photo to go in another's place. Apart from the one above, so that giving up on it leaves nothing behind for the next photo added.
     var replacementSource: PhotoSource?
@@ -56,7 +62,9 @@ final class TextNote {
         theme.size = AppState.shared.preferences.documentSize.rawValue
         let disk = disk, id = note.id, drawings = Drawings(disk, note: id)
         self.drawings = drawings
-        editor = BlockEditor(document, device: library.device, theme: theme, embeds: [Drawings.kind: DrawingEmbed(drawings: drawings)], synced: synced)
+        databases = DocumentDatabases(library)
+        editor = BlockEditor(document, device: library.device, theme: theme, embeds: [Drawings.kind: DrawingEmbed(drawings: drawings), .database: DatabaseEmbed(databases: databases)], synced: synced)
+        databases.editor = editor
         // One that was pasted, and isn't in any document that has been read.
         synced.onNeeds = { [weak library] id in Task { await library?.readSynced([id]) } }
         editor.syncedActions = { [weak library] synced in
@@ -89,7 +97,8 @@ final class TextNote {
             if open.isEmpty { UserDefaults.standard.removeObject(forKey: tabsKey) } else { UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: open), forKey: tabsKey) }
         }
         let link = BlockInsert("Link to note", symbol: "link", aliases: ["page", "reference", "backlink"], typed: "[[") { [weak self] _ in self?.isLinking = true }
-        editor.inserts = [link, BlockInsert("Drawing", symbol: "scribble", aliases: ["handwriting", "ink", "sketch", "pencil", "whiteboard"]) { [weak drawings] _ in drawings?.insert() }]
+        editor.inserts = [link, BlockInsert("Drawing", symbol: "scribble", aliases: ["handwriting", "ink", "sketch", "pencil", "whiteboard"]) { [weak drawings] _ in drawings?.insert() },
+                          BlockInsert("Database", symbol: "tablecells", aliases: ["table", "board", "kanban", "list", "calendar", "tracker", "tasks"]) { [weak self] _ in self?.addsDatabase = true }]
         editor.blockActions = blockActions
         editor.onChange = { [weak self] in
             self?.touch(text: true)
@@ -103,6 +112,7 @@ final class TextNote {
         editor.onImageFile = { [weak self] source, data in Task { await self?.keep(data, as: source) } }
         setUpMedia()
         offerHeader()
+        if let database = note.database { showFields(of: database) }
     }
 
     /// Takes in changes from other devices, until it's closed.
@@ -112,6 +122,7 @@ final class TextNote {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title != note.title else { return }
         note.title = title
+        if let item, let field = item.database?[Field.name] { return item.set(.string(title), field, of: note.id) }
         touch(text: false)
     }
 
@@ -120,6 +131,54 @@ final class TextNote {
         note.file(like: other)
         library.save(note)
     }
+
+    func undo() {
+        drawings.finish()
+        editor.run(.undo)
+    }
+
+    func redo() {
+        drawings.finish()
+        editor.run(.redo)
+    }
+
+    // MARK: Databases
+
+    func add(database id: UUID) {
+        editor.insert([.database(id, shown: nil)])
+    }
+
+    /// Makes the database as well as putting it in, and stays here.
+    func add(newDatabase name: String) {
+        let id = UUID()
+        library.databases.create(name, id: id)
+        add(database: id)
+    }
+
+    /// The item's own fields above the words, as this is its page.
+    private func showFields(of database: UUID) {
+        let id = note.id, place = DatabasePlace(database, in: library, isInline: true)
+        item = place
+        place.recordUndo = { [weak self] name, undo, redo in self?.editor.recordUndo(name, undo: undo, redo: redo) }
+        let host = UIHostingController(rootView: FieldRows(place: place, id: id).modifier(DatabaseSheets(place: place)).tint(Theme.accent))
+        host.view.backgroundColor = .clear
+        host.safeAreaRegions = []
+        fields = host
+        editor.headerView = (HeldView(host), { width in host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height.rounded(.up) })
+        library.databases.watch(id) { [weak self] changed in
+            guard changed == database else { return }
+            // Its name is the page's too, wherever it was changed.
+            DispatchQueue.main.async { self?.follow(place) }
+        }
+    }
+
+    private func follow(_ place: DatabasePlace) {
+        editor.headerViewChanged()
+        guard let item = place.item(note.id), item.title != note.title else { return }
+        note.title = item.title
+    }
+
+    private func stopFollowingItem() { if item != nil { library.databases.stopWatching(note.id) } }
 
     // MARK: Links
 
@@ -137,7 +196,8 @@ final class TextNote {
     func addPhoto(_ data: Data) async {
         do {
             let photo = try await disk.addPhoto(data, note: note.id)
-            editor.insertImage(photo.name, size: photo.size)
+            // Onto the drawing, if there's one being drawn on.
+            if let canvas = drawings.canvas { canvas.insertPhoto(named: photo.name, size: photo.size) } else { editor.insertImage(photo.name, size: photo.size) }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -163,6 +223,12 @@ final class TextNote {
             try await disk.writePhoto(data, name: name, note: note.id)
             editor.media.filesChanged()
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Takes on what something other than this screen has done to the document.
+    func take(_ document: BlockDocument) {
+        editor.merge(document)
+        touch(text: true)
     }
 
     // MARK: Saving
@@ -247,9 +313,12 @@ final class TextNote {
 
     func close() async {
         library.onExternalChange = nil
+        databases.stop()
+        stopFollowingItem()
         editor.media.stop()
         editor.endEditing()
         await flush()
+        await library.databases.flush()
     }
 
     /// Saves without closing, when the app goes to the background.
@@ -257,6 +326,7 @@ final class TextNote {
         let task = UIApplication.shared.beginBackgroundTask()
         Task {
             await flush()
+            await library.databases.flush()
             UIApplication.shared.endBackgroundTask(task)
         }
     }
@@ -295,7 +365,7 @@ final class TextNote {
         // Drawings are read from their files.
         try await drawings.save()
         let url = Exporter.file(note.title, "pdf"), page = BlockRenderer.a4
-        try BlockRenderer(printed, width: page.width - 112, embeds: [Drawings.kind: DrawingEmbed(drawings: nil)], image: editor.image).pdf(title: note.title, page: page).write(to: url)
+        try BlockRenderer(printed, width: page.width - 112, embeds: [Drawings.kind: DrawingEmbed(drawings: nil), .database: PrintedDatabase(library: library)], image: editor.image).pdf(title: note.title, page: page).write(to: url)
         return url
     }
 
@@ -305,9 +375,9 @@ final class TextNote {
         // Nothing else reads ink, so drawings go as pictures.
         var pictures: [String: Data] = [:]
         let (whole, places) = exported(printed.blocks)
-        let blocks = whole.map { block in
+        let blocks = whole.flatMap { $0.kind == .database ? PrintedDatabase(library: library).blocks($0) : [$0] }.map { block in
             guard block.kind == Drawings.kind, let source = block.source, let file = Drawings.file(source), let data = try? Data(contentsOf: disk.blockURL(note.id, source)),
-                  let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink) else { return block }
+                  let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink, photo: { disk.blockURL(note.id, $0) }) else { return block }
             let name = "\(file.uuidString).png"
             pictures[name] = picture
             var image = Block.image(name, width: DrawingEmbed.width, height: DrawingEmbed.height(block))

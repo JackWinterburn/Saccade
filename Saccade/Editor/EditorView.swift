@@ -108,9 +108,9 @@ struct EditorView: View {
                 if model.isFollowing {
                     FollowBar(model: model)
                 } else if let item = model.editingItem {
-                    ItemBar(model: model, item: item)
+                    ItemBar(ink: model.canvas, item: item)
                 } else if let shapes = model.shapes {
-                    ShapeBar(model: model, shapes: shapes)
+                    ShapeBar(ink: model.canvas, shapes: shapes)
                 } else if let mark = model.activeMark {
                     MarkBar(model: model, reference: mark)
                 } else if model.selection != nil {
@@ -176,18 +176,19 @@ private struct MarkBar: View {
     }
 }
 
-private struct ItemBar: View {
-    let model: EditorModel
+/// For a photo or text box in hand.
+struct ItemBar: View {
+    let ink: (any InkEditing)?
     let item: Item
 
     var body: some View {
         HStack(spacing: 2) {
             if item.kind == .text {
-                BarButton("Smaller text", "textformat.size.smaller") { model.canvas?.changeFontSize(by: -2) }
-                BarButton("Larger text", "textformat.size.larger") { model.canvas?.changeFontSize(by: 2) }
+                BarButton("Smaller text", "textformat.size.smaller") { ink?.changeFontSize(by: -2) }
+                BarButton("Larger text", "textformat.size.larger") { ink?.changeFontSize(by: 2) }
             }
-            BarButton(item.kind == .text ? "Delete text box" : "Delete photo", "trash") { model.canvas?.deleteEditedItem() }
-            Button { model.canvas?.endEditing() } label: {
+            BarButton(item.kind == .text ? "Delete text box" : "Delete photo", "trash") { ink?.deleteEditedItem() }
+            Button { ink?.endEditing() } label: {
                 Text("Done").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent).padding(.horizontal, 14).frame(height: 40).contentShape(.rect)
             }
             .buttonStyle(.plain)

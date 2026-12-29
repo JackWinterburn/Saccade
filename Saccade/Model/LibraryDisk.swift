@@ -18,6 +18,8 @@ import PencilKit
 ///     synced/<id>.json               a synced block, which any number of documents show
 ///     synced/ink/<id>.ink            a drawing in one
 ///     synced/photos/<file>           a picture or any other file in one
+///     databases/<id>/database.json   a database: its name, its fields and how it's shown
+///     databases/<id>/items/<id>.json one of its items. What's written on the item's page is a note with the same id
 ///
 /// Notes don't move on disk when they change folder; `note.json` says which one they're in. Each page and each folder is its own file, so edits to different ones on different devices never collide. All access is
 /// coordinated, which is what makes the folder safe inside iCloud Drive.
@@ -29,6 +31,8 @@ actor LibraryDisk {
 
     private var known: [UUID: (stamp: Stamp, stored: Stored)] = [:]
     private var syncedAsOf: [UUID: Stamp] = [:]
+    /// The files of databases, by path.
+    var databasesAsOf: [String: Stamp] = [:]
 
     /// Whether only this app ever touches the folder. Then nothing has to be waited for before reading, as it does with iCloud.
     let isPrivate: Bool
@@ -65,7 +69,7 @@ actor LibraryDisk {
     }
 
     /// Tells whether files have changed without opening them.
-    private struct Stamp: Equatable {
+    struct Stamp: Equatable {
         var dates: [Date?] = [], sizes: [Int?] = []
     }
 
@@ -132,6 +136,7 @@ actor LibraryDisk {
 
     func delete(_ id: UUID) throws {
         try keepShared(from: id)
+        try? FileManager.default.removeItem(at: Self.keptWords(id))
         var failure: Error?
         var coordinationError: NSError?
         NSFileCoordinator(filePresenter: presenter)
@@ -359,7 +364,7 @@ actor LibraryDisk {
     func absorb(_ other: LibraryDisk, included: IncludedVersions) async throws -> (included: IncludedVersions, unreadable: Int) {
         var included = included
         // Before the documents that show them.
-        var unreadable = try await absorbSynced(from: other)
+        var unreadable = try await absorbSynced(from: other) + absorbDatabases(from: other)
         let ours = Dictionary(folders().map { ($0.id, $0.modifiedAt) }) { first, _ in first }
         for folder in await other.folders() where folder.modifiedAt > ours[folder.id] ?? .distantPast { try save(folder) }
         for id in await other.noteIDs() {
@@ -424,12 +429,12 @@ actor LibraryDisk {
 
     // MARK: Coordinated primitives
 
-    private func decode<T: Decodable>(_ type: T.Type, at url: URL) -> T? {
+    func decode<T: Decodable>(_ type: T.Type, at url: URL) -> T? {
         guard let data = try? read(url) else { return nil }
         return try? Self.decoder.decode(type, from: data)
     }
 
-    private func read(_ url: URL) throws -> Data {
+    func read(_ url: URL) throws -> Data {
         // Asking for one that isn't there takes as long as reading it, and most notes lack some.
         guard Self.isThere(url) else { throw CocoaError(.fileReadNoSuchFile) }
         // Files are only ever replaced whole, so there's always a complete one to read.
@@ -448,7 +453,7 @@ actor LibraryDisk {
         return try result.get()
     }
 
-    private func write(_ data: Data, to url: URL) throws {
+    func write(_ data: Data, to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var failure: Error?
         var coordinationError: NSError?
@@ -461,7 +466,7 @@ actor LibraryDisk {
 
     /// When two devices edited the same page offline, iCloud keeps both versions. Fold them together so that
     /// neither device's work is lost.
-    private func resolveConflicts(at url: URL, merge: (Data, Data) -> Data?) {
+    func resolveConflicts(at url: URL, merge: (Data, Data) -> Data?) {
         guard let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: url), !versions.isEmpty,
               var merged = try? read(url) else { return }
         for version in versions {

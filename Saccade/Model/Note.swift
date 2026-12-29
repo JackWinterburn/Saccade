@@ -123,6 +123,8 @@ struct Note: Codable, Identifiable, Hashable, Sendable {
     var pages: [Page]
     /// A document's emoji, copied from its settings, so a list of notes can show it before any of them have been read.
     var icon: String?
+    /// Set on the page of a database's item, which has the item's id. It's opened from there, and isn't in the library's lists.
+    var database: UUID?
 
     var lastEdited: Date { editedAt ?? modifiedAt }
 

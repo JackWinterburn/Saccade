@@ -270,6 +270,7 @@ struct NewButtons: View {
         ActionButton(.newDocument, "Document")
         ActionButton(.newWhiteboard, "Whiteboard")
         ActionButton(.newFolder, "Folder")
+        ActionButton(.newDatabase, "Database")
         Divider()
         ActionButton(.importFile)
     }
@@ -331,6 +332,9 @@ private struct NoteCard: View {
         }
     }
 
+    /// When a cover has to be drawn again.
+    private struct Version: Hashable { let edited: Date, showsDatabases: Bool }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Rectangle().fill(.white)
@@ -366,36 +370,63 @@ private struct NoteCard: View {
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .task(id: isCovered ? nil : note.lastEdited) { if !isCovered { cover = await Thumbnails.shared.cover(note, in: library.disk) ?? cover } }
+        .task(id: isCovered ? nil : Version(edited: note.lastEdited, showsDatabases: library.databases.isLoaded && library.showsDatabases(note))) {
+            if !isCovered { cover = await Thumbnails.shared.cover(note, in: library.disk, keeps: !library.showsDatabases(note)) ?? cover }
+        }
     }
 }
 
 private struct TrashList: View {
     let library: Library
-    @State private var deleting: Note?
+    @State private var deleting: Deleted?
+
+    /// Anything that can be put back.
+    private struct Deleted: Identifiable {
+        let id: UUID
+        let title: String
+        let home: String
+        let at: Date
+        let restore: () -> Void
+        let erase: () async -> Void
+    }
+
+    private var all: [Deleted] {
+        let databases = library.databases
+        let notes = library.trashed.map { note in
+            Deleted(id: note.id, title: [library.icon(of: note), note.title].compactMap(\.self).joined(separator: " "), home: "Goes back to \(library.tree[note.folder]?.name ?? "Unsorted")", at: note.deletedAt ?? note.modifiedAt) { library.restore(note.id) } erase: { await library.deleteForever(note.id) }
+        }
+        let whole = databases.deleted.map { database in
+            Deleted(id: database.id, title: database.title, home: "Goes back to Databases", at: database.deletedAt.value ?? .distantPast) { databases.change(database.id, "Restore") { $0.setDeleted(false) } } erase: { await library.erase(database: database.id) }
+        }
+        let items = databases.deletedItems.map { found in
+            Deleted(id: found.item.id, title: found.item.title, home: "Goes back to \(found.database.title)", at: found.at) { databases.change(found.database.id, "Restore") { $0.restore([found.item.id]) } } erase: { await library.erase(database: found.database.id, items: [found.item.id]) }
+        }
+        return (notes + whole + items).sorted { $0.at > $1.at }
+    }
 
     var body: some View {
+        let all = all
         Group {
-            if library.trashed.isEmpty {
-                ContentUnavailableView("No deleted notes", systemImage: "trash", description: Text("Notes you delete stay here until you remove them for good."))
+            if all.isEmpty {
+                ContentUnavailableView("Nothing deleted", systemImage: "trash", description: Text("What you delete stays here until you remove it for good."))
             } else {
-                List(library.trashed) { note in
+                List(all) { one in
                     HStack(spacing: 18) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text([library.icon(of: note), note.title].compactMap(\.self).joined(separator: " ")).accessibilityLabel(note.title)
-                            Text("Goes back to \(library.tree[note.folder]?.name ?? "Unsorted")").font(.caption).foregroundStyle(Theme.quiet)
+                            Text(one.title)
+                            Text(one.home).font(.caption).foregroundStyle(Theme.quiet)
                         }
                         Spacer()
-                        Button("Restore") { library.restore(note.id) }
-                        Button("Delete", role: .destructive) { deleting = note }
+                        Button("Restore", action: one.restore)
+                        Button("Delete", role: .destructive) { deleting = one }
                     }
                     .buttonStyle(.borderless)
                 }
-                .animation(.smooth(duration: 0.35), value: library.trashed.count)
+                .animation(.smooth(duration: 0.35), value: all.count)
             }
         }
-        .alert("Delete “\(deleting?.title ?? "")” for good?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { note in
-            Button("Delete for good", role: .destructive) { Task { await library.deleteForever(note.id) } }
+        .alert("Delete “\(deleting?.title ?? "")” for good?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { one in
+            Button("Delete for good", role: .destructive) { Task { await one.erase() } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("It’s removed from every device that shares this library. This can’t be undone.") }
     }

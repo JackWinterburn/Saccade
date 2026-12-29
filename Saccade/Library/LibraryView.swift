@@ -31,7 +31,9 @@ struct LibraryView: View {
                 .accessibilityHidden(isCovered && sizeClass != .regular)
         } detail: {
             NavigationStack(path: $path) {
-                PlaceView(place: root, library: library, browser: browser, actions: actions)
+                Group {
+                    if case .database(let id) = root { DatabaseScreen(id: id, library: library, browser: browser) } else { PlaceView(place: root, library: library, browser: browser, actions: actions) }
+                }
                     .id(root)
                     .background(BarStyle(isHidden: isCovered))
                     .navigationDestination(for: UUID.self) { id in
@@ -70,6 +72,7 @@ struct LibraryView: View {
         .onChange(of: browser.place, initial: true) { follow() }
         .onChange(of: library.tree) { follow() }
         .onChange(of: library.loaded) { follow() }
+        .onChange(of: library.databases.active.map(\.id)) { follow() }
         .onChange(of: path) { _, path in
             if let last = path.last { browser.place = .folder(last) } else if case .folder = browser.place { browser.place = .all }
         }
@@ -89,6 +92,7 @@ struct LibraryView: View {
 
     /// Brings the screens in line with the place. Each folder is pushed on top of the one it's in, so Back goes up a level.
     private func follow() {
+        if case .database(let id) = browser.place, library.databases.isLoaded, library.databases[id]?.isDeleted != false { return browser.place = .all }
         guard case .folder(let id) = browser.place else {
             root = browser.place
             path = []

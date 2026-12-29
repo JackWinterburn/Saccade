@@ -2,39 +2,50 @@ import SwiftUI
 
 /// What can be done to the selected shapes.
 struct ShapeBar: View {
-    let model: EditorModel
+    let ink: (any InkEditing)?
     let shapes: ShapeSelection
+    /// Whether the ink changes with the system's appearance, as it does in a document.
+    var isDrawing = false
+    /// Called when the colours open, and once they've closed.
+    var onSettings: (Bool) -> Void = { _ in }
     @State private var showsStyle = false
     /// Joined shapes are usually different things, such as the boxes of a diagram, so one at a time unless asked.
     @State private var changesAll = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private var canvas: CanvasController? { model.canvas }
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var controller: ShapeController? { ink?.shapes }
+    private var look: UIUserInterfaceStyle { isDrawing && colorScheme == .dark ? .dark : .light }
 
     var body: some View {
         HStack(spacing: 2) {
-            Button { showsStyle = true } label: { styleIcon }
+            Button {
+                onSettings(true)
+                showsStyle = true
+            } label: { styleIcon }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Colours and thickness")
                 .accessibilityIdentifier("shapeStyle")
                 .popover(isPresented: $showsStyle) { style.presentationCompactAdaptation(.popover) }
             if shapes.isTyping {
-                BarButton("Smaller text", "textformat.size.smaller") { canvas?.changeShapeTextSize(by: -2) }
-                BarButton("Larger text", "textformat.size.larger") { canvas?.changeShapeTextSize(by: 2) }
+                BarButton("Smaller text", "textformat.size.smaller") { controller?.changeTextSize(by: -2) }
+                BarButton("Larger text", "textformat.size.larger") { controller?.changeTextSize(by: 2) }
             } else {
-                if !shapes.isOpen { BarButton(shapes.hasText ? "Edit text" : "Add text", "character.textbox") { canvas?.typeInShape() } }
-                if shapes.count > 1 { labelled("Separate", "square.on.square.dashed") { canvas?.separateShapes() } }
-                if shapes.canJoin { labelled("Join", "link") { canvas?.joinShapes() } }
-                BarButton("Duplicate", "plus.square.on.square") { canvas?.duplicateShapes() }
-                BarButton("Delete", "trash") { canvas?.deleteShapes() }
+                if !shapes.isOpen { BarButton(shapes.hasText ? "Edit text" : "Add text", "character.textbox") { controller?.beginTyping() } }
+                if shapes.count > 1 { labelled("Separate", "square.on.square.dashed") { controller?.separate() } }
+                if shapes.canJoin { labelled("Join", "link") { controller?.join() } }
+                BarButton("Duplicate", "plus.square.on.square") { controller?.duplicate() }
+                BarButton("Delete", "trash") { controller?.delete() }
             }
-            Button { canvas?.endEditing() } label: {
+            Button { ink?.endEditing() } label: {
                 Text("Done").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent).padding(.horizontal, 14).frame(height: 40).contentShape(.rect)
             }
             .buttonStyle(.plain)
         }
         .padding(4)
         .floatingBar()
+        .onChange(of: showsStyle) { _, shows in if !shows { onSettings(false) } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(shapes.name) selected")
     }
@@ -42,7 +53,7 @@ struct ShapeBar: View {
     /// The shape's own colours, so the button shows what it changes.
     private var styleIcon: some View {
         Circle().fill(shapes.fill.map { Color(UIColor(hex: $0.hex)).opacity($0.strength) } ?? .clear)
-            .overlay(Circle().strokeBorder(Color(UIColor(hex: shapes.outline)), lineWidth: 3))
+            .overlay(Circle().strokeBorder(Color(UIColor(hex: InkColor.converted(shapes.outline, from: .light, to: look))), lineWidth: 3))
             .background(Circle().fill(.white).padding(-1))
             .overlay(Circle().strokeBorder(Color.gray.opacity(0.5), lineWidth: 0.5).padding(-1))
             .frame(width: 22, height: 22)
@@ -84,19 +95,19 @@ struct ShapeBar: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Fill").foregroundStyle(Theme.quiet)
                     HStack(spacing: 2) {
-                        Button { canvas?.setShapeFill(nil, all: changesAll) } label: { NoSwatch(isOn: shapes.fill == nil) }
+                        Button { controller?.setFill(nil, all: changesAll) } label: { NoSwatch(isOn: shapes.fill == nil) }
                             .buttonStyle(.plain)
                             .accessibilityLabel("No fill")
                             .accessibilityAddTraits(shapes.fill == nil ? .isSelected : [])
                         ColorRow(hex: shapes.fill?.hex, presets: Self.fills) { hex in
-                            canvas?.setShapeFill(ShapeFill(hex: hex, strength: shapes.fill?.strength ?? ShapeFill(hex: hex).strength), all: changesAll)
+                            controller?.setFill(ShapeFill(hex: hex, strength: shapes.fill?.strength ?? ShapeFill(hex: hex).strength), all: changesAll)
                         }
                     }
                 }
                 // Always there, or picking the first colour would move the others out from under the finger.
                 LabeledContent("Strength") {
                     Slider(value: Binding { shapes.fill?.strength ?? ShapeFill(hex: "").strength } set: { strength in
-                        if let fill = shapes.fill { canvas?.setShapeFill(ShapeFill(hex: fill.hex, strength: strength), all: changesAll) }
+                        if let fill = shapes.fill { controller?.setFill(ShapeFill(hex: fill.hex, strength: strength), all: changesAll) }
                     }, in: 0.1...1)
                     .frame(width: 200)
                 }
@@ -106,10 +117,10 @@ struct ShapeBar: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Outline").foregroundStyle(Theme.quiet)
-                ColorRow(hex: shapes.outline, presets: ToolState.penColors) { canvas?.setShapeOutline($0, all: changesAll) }
+                ColorRow(hex: shapes.outline, presets: isDrawing ? ToolState.penColors.filter { $0 != InkColor.white } : ToolState.penColors, style: look) { controller?.setOutline($0, all: changesAll) }
             }
             LabeledContent("Thickness") {
-                Slider(value: Binding { min(max(shapes.thickness, 1), 24) } set: { canvas?.setShapeThickness($0, all: changesAll) }, in: 1...24).frame(width: 200)
+                Slider(value: Binding { min(max(shapes.thickness, 1), 24) } set: { controller?.setThickness($0, all: changesAll) }, in: 1...24).frame(width: 200)
             }
         }
         .font(.subheadline)

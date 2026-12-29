@@ -17,6 +17,7 @@ struct TextNoteView: View {
                 .picksPhotos(from: $note.replacementSource) { await note.replacePhoto($0) } onError: { note.errorMessage = $0 }
             VStack(spacing: 0) {
                 topBar
+                AssistantNotice(AppState.shared.assistant, of: note.note.id).padding(.top, 8)
                 if let adding = note.adding {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -29,8 +30,12 @@ struct TextNoteView: View {
                     .accessibilityElement(children: .combine)
                 }
                 Spacer(minLength: 0)
-                if note.drawings.active != nil {
-                    ToolPalette(tools: note.drawings.tools, isBoard: false, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }
+                if let item = note.drawings.editingItem {
+                    ItemBar(ink: note.drawings.canvas, item: item)
+                } else if let shapes = note.drawings.shapes {
+                    ShapeBar(ink: note.drawings.canvas, shapes: shapes, isDrawing: true, onSettings: note.drawings.choosing)
+                } else if note.drawings.active != nil {
+                    ToolPalette(tools: note.drawings.tools, isBoard: true, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }
                 } else {
                     FormatBar(editor).padding(4).clipShape(.capsule).floatingBar()
                 }
@@ -48,6 +53,7 @@ struct TextNoteView: View {
         .sheet(isPresented: $note.isLinking) { editor.focus() } content: {
             NotePicker(library: note.library, title: "Link to note") { $0.id != note.note.id } onPick: { note.link(to: $0) } onCreate: { note.link(toNew: $0) }
         }
+        .sheet(isPresented: $note.addsDatabase) { editor.focus() } content: { DatabasePicker(library: note.library) { note.add(database: $0) } onCreate: { note.add(newDatabase: $0) } }
         .sheet(item: $note.template) { draft in
             TemplateEditor(draft)
                 .picksPhotos(from: $note.templatePhotoSource) { await note.addPhoto($0, to: draft) } onError: { note.errorMessage = $0 }
@@ -70,8 +76,8 @@ struct TextNoteView: View {
             TitleBar(title: note.note.title, rename: note.rename, onDone: {}, onBack: onClose)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                BarButton("Undo", "arrow.uturn.backward") { editor.run(.undo) }.disabled(!editor.state.canUndo)
-                if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { editor.run(.redo) }.disabled(!editor.state.canRedo) }
+                BarButton("Undo", "arrow.uturn.backward") { note.undo() }.disabled(!editor.state.canUndo)
+                if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { note.redo() }.disabled(!editor.state.canRedo) }
                 PhotoMenu(source: $note.photoSource)
                 if sizeClass == .regular { BarButton("Add a drawing", "scribble") { note.drawings.insert() } }
                 BarButton("Outline", "list.bullet.indent") { note.showsOutline = true }
@@ -81,10 +87,12 @@ struct TextNoteView: View {
                         ActionButton(.redo)
                         ActionButton(.drawing)
                     }
+                    ActionButton(.database)
+                    if note.drawings.active != nil { ActionButton(.paper) }
                     ActionButton(.icon)
                     ActionButton(.cover)
                     PageStyleMenu(editor: editor, offersWidth: sizeClass == .regular)
-                    NoteSection(library: note.library, note: note.note)
+                    if note.item == nil { NoteSection(library: note.library, note: note.note) }
                     Divider()
                     Menu("Export", systemImage: "square.and.arrow.up") {
                         ActionButton(.exportPDF, "PDF")
@@ -95,6 +103,8 @@ struct TextNoteView: View {
                     WordCountLine(editor: editor)
                 } label: { BarIcon(symbol: "ellipsis") }
                     .accessibilityLabel("More")
+                    .popover(isPresented: Binding { note.drawings.choosesPaper } set: { note.drawings.choosesPaper = $0 }) { DrawingPaper(drawings: note.drawings, library: note.library).presentationCompactAdaptation(.popover) }
+                    .onChange(of: note.drawings.choosesPaper) { _, chooses in note.drawings.choosing(chooses) }
             }
             .buttonStyle(.plain)
             .padding(4)

@@ -47,6 +47,8 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 | `SyncedTests.swift` | Synced blocks: changes in every document that shows one, their pictures and drawings, moving, two devices, files that are missing or broken |
 | `MediaTests.swift` | Fetching pages for bookmarks, without a network; adding, moving, pasting, syncing and exporting files |
 | `CommandTests.swift` | Shortcuts that clash, with each other or the system; which commands are available; what the palette finds and in what order; preferences |
+| `DatabaseTests.swift` | Fields and values, reading a typed line, filters and order, merging two devices, undo, databases in documents, their screens, printing |
+| `AssistantTests.swift` | What AI apps can see and change, undoing it, the server and its key, searching PDFs |
 | `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
 
 The PDFs in `SaccadeTests/Fixtures` were generated for this project.
@@ -82,6 +84,11 @@ The simulator can't cover these. Try them on real devices after changing the can
 - [ ] A file added on one device, opened on another through iCloud Drive before and after it has arrived
 - [ ] Adding a video from Photos that's only in iCloud
 - [ ] Saving an exported PDF on the Mac
+- [ ] Adding several items to a database in a row, typed quickly with autocorrect on. The simulator types too fast for its own autocorrect, which drops words, in Reminders too.
+- [ ] Dragging cards, rows and calendar items on the Mac
+- [ ] The same database changed on two devices while offline
+- [ ] Adding to a database with Siri and in Shortcuts
+- [ ] Connecting an AI app from **Settings > AI apps** on the Mac, asking it to change a note that's open, and undoing that
 
 The simulator can send two-finger taps, but not three-finger taps, Pencil input or a palm.
 
