@@ -13,6 +13,10 @@ final class InkCanvas: PKCanvasView {
         }
         set { super.accessibilityFrame = newValue }
     }
+
+    /// Returns whether it did something. Otherwise VoiceOver sends a tap, which the pen takes for a dot.
+    var onActivate: (() -> Bool)?
+    override func accessibilityActivate() -> Bool { onActivate?() ?? super.accessibilityActivate() }
 }
 
 extension PKStroke {

@@ -72,6 +72,11 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         canvas.isAccessibilityElement = true
         canvas.accessibilityLabel = "Drawing"
         canvas.accessibilityIdentifier = "drawing"
+        canvas.onActivate = { [weak self] in
+            guard let self, !isActive, message.isHidden else { return false }
+            self.drawings.activate(self.block.id)
+            return true
+        }
         addSubview(canvas)
         message.text = "Waiting for this drawing"
         message.font = .preferredFont(forTextStyle: .footnote)
@@ -335,6 +340,9 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         }
         // A Pencil can always start drawing. A finger or a mouse has to choose the drawing first, as it might only be scrolling.
         canvas.drawingPolicy = draws ? .anyInput : .pencilOnly
+        // PencilKit counts a mouse as a Pencil, so the click that chooses a drawing would leave a dot on it.
+        let types: [UITouch.TouchType] = draws ? [.pencil, .direct, .indirectPointer] : [.pencil]
+        canvas.drawingGestureRecognizer.allowedTouchTypes = types.map { $0.rawValue as NSNumber }
     }
     private var appliedTool: Tool?
 
