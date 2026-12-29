@@ -13,6 +13,7 @@ struct TextNoteView: View {
     var body: some View {
         ZStack {
             BlockEditorView(editor, insets: UIEdgeInsets(top: 72, left: 0, bottom: 64, right: 0))
+                .picksPhotos(from: $note.replacementSource) { await note.replacePhoto($0) } onError: { note.errorMessage = $0 }
             VStack(spacing: 0) {
                 topBar
                 Spacer(minLength: 0)
