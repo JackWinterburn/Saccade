@@ -79,7 +79,8 @@ extension Library {
     func append(_ new: [Block], to target: Note) async throws {
         var document = try await disk.document(target.id) ?? BlockDocument()
         var blocks = document.blocks
-        while blocks.last?.isBlank == true { blocks.removeLast() }
+        // One in a column keeps the column open.
+        while let last = blocks.last, last.isBlank, last.place == nil { blocks.removeLast() }
         document.update(to: blocks + new, by: device)
         let saved = try await disk.save(document, for: target.id)
         var note = notes.first { $0.id == target.id } ?? target

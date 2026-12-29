@@ -242,7 +242,10 @@ final class TextNote {
                   let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink) else { return block }
             let name = "\(file.uuidString).png"
             pictures[name] = picture
-            return Block.image(name, width: DrawingEmbed.width, height: DrawingEmbed.height(block))
+            var image = Block.image(name, width: DrawingEmbed.width, height: DrawingEmbed.height(block))
+            // In the same column.
+            image.place = block.place
+            return image
         }
         let sources = Set(blocks.filter { $0.kind == .image }.compactMap(\.source))
         let photos = sources.map(editor.image).compactMap(\.self).filter { FileManager.default.fileExists(atPath: $0.path) }
