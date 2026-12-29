@@ -6,6 +6,10 @@ struct LibraryView: View {
     let library: Library
     @Bindable var browser: LibraryBrowser
     let actions: LibraryActions
+    /// The note on top of all this, if one is open.
+    let open: Note?
+    /// The note has finished appearing, and nothing here but the sidebar can be seen.
+    let isCovered: Bool
     @State private var column = NavigationSplitViewColumn.detail
     @State private var newTitle = ""
     /// The first notes screen, and the folders opened on top of it. They follow `browser.place`, and Back changes it.
@@ -15,20 +19,28 @@ struct LibraryView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $browser.columns, preferredCompactColumn: $column) {
-            Sidebar(library: library, browser: browser, column: $column)
+        NavigationSplitView(columnVisibility: columns, preferredCompactColumn: $column) {
+            Sidebar(library: library, browser: browser, actions: actions, open: open, column: $column)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 >= 200 { browser.sidebarWidth = $0 } }
+                .background(BarStyle())
                 .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 360)
                 .environment(\.sidebarIsBeside, sizeClass == .regular)
+                .accessibilityHidden(isCovered && sizeClass != .regular)
         } detail: {
             NavigationStack(path: $path) {
                 PlaceView(place: root, library: library, browser: browser, actions: actions)
                     .id(root)
+                    .background(BarStyle(isHidden: isCovered))
                     .navigationDestination(for: UUID.self) { id in
                         PlaceView(place: .folder(id), library: library, browser: browser, actions: actions)
                     }
             }
+            .environment(\.libraryIsCovered, isCovered)
+            // Out of sight, so nothing in it is drawn or tabbed to.
+            .opacity(isCovered ? 0 : 1)
+            .disabled(isCovered)
         }
-        .onDisappear { browser.columns = .automatic }
+        .navigationSplitViewStyle(.balanced)
         .sheet(item: $browser.sheet) { sheet in
             switch sheet {
             case .folder(let folder, let parent): FolderEditor(library: library, folder: folder, parent: parent)
@@ -56,6 +68,10 @@ struct LibraryView: View {
         .onChange(of: path) { _, path in
             if let last = path.last { browser.place = .folder(last) } else if case .folder = browser.place { browser.place = .all }
         }
+    }
+
+    private var columns: Binding<NavigationSplitViewVisibility> {
+        Binding { browser.showsSidebar ? .all : .detailOnly } set: { if sizeClass == .regular { browser.showsSidebar = $0 != .detailOnly } }
     }
 
     private func delete(_ folder: Folder, keepingNotes: Bool) {
@@ -87,129 +103,48 @@ struct LibraryView: View {
     }
 }
 
-// MARK: - Sidebar
-
-private extension EnvironmentValues {
-    /// Whether the notes are in view beside the sidebar. Its own size class is always compact, so it can't tell.
-    @Entry var sidebarIsBeside = false
+extension EnvironmentValues {
+    /// A note is on top of the library, so there's no need to keep its pictures up to date.
+    @Entry var libraryIsCovered = false
 }
 
-private struct Sidebar: View {
-    let library: Library
-    let browser: LibraryBrowser
-    @Binding var column: NavigationSplitViewColumn
-    @State private var expanded: Set<UUID> = []
+/// What SwiftUI can't say about the navigation bar this is under.
+private struct BarStyle: UIViewControllerRepresentable {
+    /// Whether to hide the bar and the screens below it from VoiceOver. Hiding a navigation stack in SwiftUI does neither.
+    var isHidden = false
 
-    var body: some View {
-        List {
-            Section {
-                row(.all)
-                row(.favourites)
-                row(.unsorted)
-            }
-            Section("Folders") {
-                ForEach(folderRows(under: nil, depth: 0), content: folderRow)
-                Button("New folder", systemImage: "folder.badge.plus") { browser.sheet = .folder(nil, parent: nil) }
-                    .foregroundStyle(Theme.accent)
-            }
-            Section { row(.trash) }
+    final class Controller: UIViewController {
+        var isHidden = false { didSet { apply() } }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            apply()
         }
-        .listStyle(.sidebar)
-        .navigationTitle("Saccade")
-        .onChange(of: browser.place, initial: true) { reveal() }
-        .onChange(of: library.tree) { reveal() }
-    }
 
-    private func row(_ place: Place) -> some View {
-        PlaceRow(place: place, library: library, browser: browser, column: $column) {
-            Label { Text(place.title(in: library)) } icon: { Image(systemName: place.symbol).foregroundStyle(Theme.accent) }
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            apply()
         }
-        .modifier(UnsortedDrop(library: library, isOn: place == .unsorted))
-        .modifier(RowHighlight(place: place, browser: browser))
-    }
 
-    /// The folders that aren't inside a closed one.
-    private func folderRows(under id: UUID?, depth: Int) -> [FolderTree.Row] {
-        library.tree.children(of: id).flatMap { folder in
-            [FolderTree.Row(folder: folder, depth: depth)] + (expanded.contains(folder.id) ? folderRows(under: folder.id, depth: depth + 1) : [])
+        #if targetEnvironment(macCatalyst)
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            // The app's name would be written over the bar, and over an open page.
+            view.window?.windowScene?.titlebar?.titleVisibility = .hidden
+        }
+        #endif
+
+        private func apply() {
+            guard let navigationController else { return }
+            navigationController.view.accessibilityElementsHidden = isHidden
+            #if targetEnvironment(macCatalyst)
+            // Keeps the bar in the window. Otherwise it becomes the window's own toolbar, and everything below jumps whenever
+            // one comes or goes.
+            navigationController.navigationBar.preferredBehavioralStyle = .pad
+            #endif
         }
     }
 
-    private func folderRow(_ row: FolderTree.Row) -> some View {
-        let folder = row.folder, isOpen = expanded.contains(folder.id)
-        return HStack(spacing: 4) {
-            PlaceRow(place: .folder(folder.id), library: library, browser: browser, column: $column) {
-                Label { Text(folder.name).lineLimit(1) } icon: { Image(systemName: "folder.fill").foregroundStyle(folder.color.color) }
-            }
-            if !library.tree.children(of: folder.id).isEmpty {
-                Button { withAnimation(.snappy(duration: 0.2)) { expanded.formSymmetricDifference([folder.id]) } } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 32, height: 32)
-                        .contentShape(.rect)
-                }
-                .accessibilityLabel(isOpen ? "Close \(folder.name)" : "Open \(folder.name)")
-            }
-        }
-        .buttonStyle(.borderless) // so each button in the row gets only its own taps
-        .padding(.leading, CGFloat(min(row.depth, 6)) * 20)
-        .contextMenu { FolderMenu(folder: folder, library: library, browser: browser) }
-        .draggable(LibraryItem.folder(folder.id))
-        .libraryDrop(library, into: folder.id)
-        .modifier(RowHighlight(place: .folder(folder.id), browser: browser))
-    }
-
-    /// Opens the folders around the one on screen, so it can always be seen.
-    private func reveal() {
-        if case .folder(let id) = browser.place { expanded.formUnion(library.tree.path(to: id).dropLast().map(\.id)) }
-    }
-}
-
-private struct UnsortedDrop: ViewModifier {
-    let library: Library
-    let isOn: Bool
-
-    func body(content: Content) -> some View { if isOn { content.libraryDrop(library, into: nil) } else { content } }
-}
-
-/// Goes on the outside of a row; a list ignores backgrounds set any deeper.
-private struct RowHighlight: ViewModifier {
-    let place: Place
-    let browser: LibraryBrowser
-    @Environment(\.sidebarIsBeside) private var isBeside
-
-    func body(content: Content) -> some View {
-        content.listRowBackground(RoundedRectangle(cornerRadius: 10).fill(browser.place == place && isBeside ? Theme.accent.opacity(0.15) : .clear))
-    }
-}
-
-/// `List(selection:)` would do this, but a split view empties the notes side's stack of folders whenever that changes.
-private struct PlaceRow<Title: View>: View {
-    let place: Place
-    let library: Library
-    let browser: LibraryBrowser
-    @Binding var column: NavigationSplitViewColumn
-    @ViewBuilder let title: Title
-    @Environment(\.sidebarIsBeside) private var isBeside
-
-    /// On iPhone the sidebar is a screen of its own, so nothing in it is open yet.
-    private var isOn: Bool { browser.place == place && isBeside }
-
-    var body: some View {
-        let count = library.notes(in: place).count
-        Button {
-            browser.place = place
-            column = .detail
-        } label: {
-            HStack {
-                title.foregroundStyle(Theme.ink).fontWeight(isOn ? .semibold : .regular)
-                Spacer(minLength: 8)
-                if count > 0 { Text("\(count)").monospacedDigit().foregroundStyle(Theme.quiet) }
-            }
-            .contentShape(.rect)
-        }
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.isHidden = isHidden }
 }

@@ -2,6 +2,11 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension EnvironmentValues {
+    /// Shows and hides the sidebar beside an open note. Nil where there's no room for it.
+    @Entry var notesSidebar: Binding<Bool>?
+}
+
 /// The way back to the library, and the note's title. Used by every kind of note.
 struct TitleBar: View {
     let title: String
@@ -21,9 +26,8 @@ struct TitleBar: View {
                 isFocused = false
                 onBack()
             }
-            if let sidebar {
-                BarButton(sidebar.wrappedValue ? "Hide notes" : "Show notes", "sidebar.left") { sidebar.wrappedValue.toggle() }.padding(.trailing, 6)
-            }
+            // Once it's there, it has a button of its own.
+            if let sidebar, !sidebar.wrappedValue { BarButton("Show sidebar", "sidebar.left") { sidebar.wrappedValue = true }.padding(.trailing, 6) }
             TextField("Title", text: $typed)
                 .textFieldStyle(.plain)
                 .font(.subheadline.weight(.semibold))

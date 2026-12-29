@@ -95,7 +95,7 @@ import UIKit
     /// As the view does when the pen lifts.
     private func draw(_ stroke: PKStroke, on block: Block, in note: TextNote) throws {
         let file = try #require(Drawings.file(note.editor.block(block.id)?.source)), old = try #require(note.drawings.drawing(file))
-        note.drawings.drew(from: old, to: PKDrawing(strokes: old.strokes + [stroke]), in: block.id)
+        note.drawings.drew(InkChange(start: old.strokes.count, old: [], new: [stroke]), to: PKDrawing(strokes: old.strokes + [stroke]), in: block.id, missed: false)
     }
 
     private func strokes(_ block: Block?, in note: TextNote) -> Int? {
@@ -177,6 +177,96 @@ import UIKit
         await there.flush()
         await here.reloadFromDisk()
         #expect(strokes(block, in: here) == 1)
+    }
+
+    @Test func inkThatCameWhileThePenWasDownIsKept() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        text.drawings.insert()
+        let block = try #require(text.editor.document.blocks.first { $0.kind == Drawings.kind }), file = try #require(Drawings.file(block.source))
+        try draw(stroke(), on: block, in: text)
+        try draw(stroke(y: 60), on: block, in: text)
+        // The canvas had only the first when this one was begun.
+        let mine = stroke(y: 90), seen = try #require(text.drawings.drawing(file)).strokes[0]
+        text.drawings.drew(InkChange(start: 1, old: [], new: [mine]), to: PKDrawing(strokes: [seen, mine]), in: block.id, missed: true)
+        #expect(strokes(block, in: text) == 3)
+        text.editor.run(.undo)
+        #expect(strokes(block, in: text) == 2)
+    }
+
+    @Test func aStrokeStaysOnTheCanvasAndMakesRoom() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        text.drawings.insert()
+        let block = try #require(text.editor.document.blocks.first { $0.kind == Drawings.kind })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 720, height: 1000)), view = DrawingView(block, text.drawings, text.editor)
+        view.frame = CGRect(x: 0, y: 0, width: 720, height: 260)
+        window.addSubview(view)
+        window.isHidden = false
+        view.layoutIfNeeded()
+        let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+        #expect(canvas.frame.height > view.bounds.height, "there's room to draw past the bottom before the box has grown")
+
+        // PencilKit says that the pen has lifted before it adds the stroke.
+        view.canvasViewDidBeginUsingTool(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        view.showInk()
+        canvas.drawing = PKDrawing(strokes: [stroke(y: 250)])
+        for _ in 0..<40 where strokes(block, in: text) != 1 { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(strokes(block, in: text) == 1 && canvas.drawing.strokes.count == 1)
+        let height = DrawingEmbed.height(try #require(text.editor.block(block.id)))
+        #expect(height >= 250 + DrawingEmbed.room)
+
+        // Neither growing nor another stroke straight afterwards takes any away.
+        view.show(try #require(text.editor.block(block.id)))
+        view.frame.size.height = height
+        view.layoutIfNeeded()
+        view.canvasViewDidBeginUsingTool(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes + [stroke(y: 120)])
+        for _ in 0..<40 where strokes(block, in: text) != 2 { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(strokes(block, in: text) == 2 && canvas.drawing.strokes.count == 2)
+    }
+
+    /// Narrow, wide and narrow again, as when the sidebar comes and goes.
+    @Test func allOfADrawingShowsAtAnyWidth() async throws {
+        let library = library()
+        let text = try await TextNote.open(library.createDocument(), in: library)
+        text.drawings.insert()
+        let block = try #require(text.editor.document.blocks.first { $0.kind == Drawings.kind })
+        let points = (0..<20).map { PKStrokePoint(location: CGPoint(x: 660, y: 40 + Double($0) * 8), timeOffset: Double($0) / 60, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: 1) }
+        try draw(PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now)), on: block, in: text)
+        text.drawings.activate(nil)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first), window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        window.backgroundColor = .white
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let view = DrawingView(block, text.drawings, text.editor)
+        window.addSubview(view)
+        for width in [340.0, 720, 490] {
+            view.frame = CGRect(x: 0, y: 0, width: width, height: 260 * width / 720)
+            view.layoutIfNeeded()
+            var dark = 0
+            // After the picture that covers a change of size has gone.
+            for _ in 0..<12 {
+                try await Task.sleep(for: .milliseconds(150))
+                let settings = UIGraphicsImageRendererFormat()
+                settings.scale = 1
+                let part = CGRect(x: width * 0.88, y: 8, width: width * 0.08, height: 260 * width / 720 - 40)
+                let image = UIGraphicsImageRenderer(bounds: part, format: settings).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+                dark = try darkness(#require(image.cgImage))
+                if dark > 20, view.subviews.first(where: { $0 is PKCanvasView })?.alpha == 1 { break }
+            }
+            #expect(dark > 20, "the right-hand side shows at \(width) across")
+        }
+    }
+
+    @Test func penSwatchesShowTheInkAsItLooks() {
+        var white: CGFloat = 0
+        UIColor(hex: InkColor.converted("#000000", from: .light, to: .dark)).getWhite(&white, alpha: nil)
+        #expect(white > 0.8, "black ink is white on black")
+        #expect(InkColor.converted("#000000", from: .light, to: .light) == "#000000")
     }
 
     @Test func aDocumentFromANewerVersionIsLeftAlone() async throws {
@@ -278,5 +368,51 @@ import UIKit
         let again = try await library.importFile(try await text.exportMarkdown())
         let same = try #require(try await library.disk.document(again.id)).blocks
         #expect(again.title == "My trip" && same.count == blocks.count && zip(same, blocks).allSatisfy { $0.hasSameContent(as: $1) })
+    }
+}
+
+@MainActor struct LibraryReadingTests {
+    private func library(_ root: URL = .temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)) -> Library {
+        Library(localRoot: root, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    }
+
+    @Test func changesMadeElsewhereAreNoticed() async throws {
+        let here = library(), note = try await here.createDocument()
+        await here.reload()
+        await here.reload()
+        #expect(here.notes.count == 1)
+        // Another device renames it, then puts another beside it, then takes the first away.
+        let there = LibraryDisk(root: here.disk.root)
+        var renamed = note
+        renamed.title = "Renamed"
+        renamed.modifiedAt = Date(timeIntervalSinceNow: 5)
+        try await there.save(renamed)
+        await here.reload()
+        #expect(here.notes.map(\.title) == ["Renamed"])
+        let other = library(here.disk.root)
+        _ = try await other.createNotebook()
+        await here.reload()
+        #expect(here.notes.count == 2)
+        try await there.delete(note.id)
+        await here.reload()
+        #expect(here.notes.count == 1 && here.notes.first?.id != note.id)
+    }
+
+    @Test func aFileThatIsNotThereIsNotAnError() async throws {
+        for disk in [LibraryDisk(root: library().disk.root), LibraryDisk(root: library().disk.root, isPrivate: true)] {
+            let id = UUID()
+            #expect(try await disk.document(id) == nil)
+            #expect(await disk.reading(id) == nil)
+            #expect(await disk.ink(UUID(), note: id) == nil)
+        }
+    }
+
+    @Test func placesFollowEveryChange() async throws {
+        let library = library()
+        let first = try await library.createDocument()
+        _ = try await library.createNotebook()
+        #expect(library.active.count == 2 && library.notes(in: .unsorted).count == 2)
+        library.trash(first.id)
+        #expect(library.active.count == 1 && library.notes(in: .unsorted).count == 1 && library.notes(in: .trash).count == 1)
     }
 }

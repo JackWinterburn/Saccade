@@ -85,6 +85,37 @@ struct FolderTreeTests {
         #expect(library.notes(in: keeping ? .folder(outer.id) : .unsorted).map(\.id) == [note.id])
     }
 
+    @Test func onlyDropsThatWouldChangeSomethingAreTaken() async throws {
+        let library = Library(localRoot: folder())
+        let work = library.createFolder("Work", color: .orange, in: nil), client = library.createFolder("Client", in: work.id)
+        let filed = try await library.createNotebook(in: work.id), loose = try await library.createNotebook()
+        func canDrop(_ item: LibraryItem, _ target: DropTarget) -> Bool { library.canDrop(item, on: target) }
+
+        #expect(canDrop(.note(loose.id), .place(.folder(client.id))))
+        #expect(!canDrop(.note(filed.id), .place(.folder(work.id))))
+        #expect(canDrop(.note(filed.id), .place(.unsorted)) && !canDrop(.note(loose.id), .place(.unsorted)))
+        #expect(canDrop(.note(loose.id), .place(.favourites)) && canDrop(.note(loose.id), .place(.trash)))
+        #expect(!canDrop(.note(loose.id), .place(.all)) && !canDrop(.note(loose.id), .top))
+
+        #expect(!canDrop(.folder(work.id), .place(.folder(work.id))) && !canDrop(.folder(work.id), .place(.folder(client.id))))
+        #expect(canDrop(.folder(client.id), .top) && !canDrop(.folder(client.id), .place(.folder(work.id))))
+        #expect(!canDrop(.folder(work.id), .top) && !canDrop(.folder(work.id), .place(.favourites)))
+        #expect(canDrop(.folder(work.id), .place(.trash)))
+    }
+
+    /// An open note holds a copy of its own, and saving that mustn't put it back where it was.
+    @Test func anOpenNoteStaysWhereItWasMoved() async throws {
+        let library = Library(localRoot: folder())
+        let work = library.createFolder("Work", color: .orange, in: nil)
+        let notebook = try await library.createNotebook(), document = try await NoteDocument.open(notebook, in: library)
+        library.move([notebook.id], to: work.id)
+        document.file(like: try #require(library.notes.first { $0.id == notebook.id }))
+        document.rename("Written on since")
+        await document.flush()
+        let saved = try #require(library.notes.first { $0.id == notebook.id })
+        #expect(saved.folder == work.id && saved.title == "Written on since")
+    }
+
     @Test func filingKeepsANotesDate() async throws {
         let library = Library(localRoot: folder())
         let work = library.createFolder("Work", in: nil), note = try await library.createNotebook()

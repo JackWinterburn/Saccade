@@ -31,7 +31,8 @@ enum PhotoLimit {
 
 @MainActor @Observable
 final class Library {
-    private(set) var notes: [Note] = []
+    private(set) var notes: [Note] = [] { didSet { shelve() } }
+    private var shelves = Shelves()
     private(set) var readings: [UUID: ReadingState] = [:]
     /// Where PDFs were last open at, on any device.
     private(set) var places: [UUID: LastSeen] = [:]
@@ -39,9 +40,17 @@ final class Library {
     private(set) var words: [UUID: String] = [:]
     /// The notes each document links to.
     private var links: [UUID: Set<UUID>] = [:]
+    /// What was last on screen on this device, read from the defaults once.
+    @ObservationIgnored private var seenHere: [UUID: LastSeen?] = [:]
     @ObservationIgnored private var wordsAsOf: [UUID: Date] = [:]
     /// Includes deleted folders; `tree` has only the ones to show.
-    private var folders: [UUID: Folder] = [:] { didSet { if folders != oldValue { tree = FolderTree(Array(folders.values)) } } }
+    private var folders: [UUID: Folder] = [:] {
+        didSet {
+            guard folders != oldValue else { return }
+            tree = FolderTree(Array(folders.values))
+            shelve()
+        }
+    }
     private(set) var tree = FolderTree()
     private(set) var loaded = false
     private(set) var disk: LibraryDisk
@@ -74,23 +83,43 @@ final class Library {
             scopedURL = scope
             usesChosenFolder = true
         } else {
-            disk = LibraryDisk(root: localRoot)
+            disk = LibraryDisk(root: localRoot, isPrivate: true)
             if defaults.data(forKey: Self.bookmarkKey) != nil {
                 errorMessage = "Saccade can’t reach your sync folder, so it’s showing the notes stored on this device. Choose the folder again in Sync."
             }
         }
     }
 
-    var active: [Note] { notes.filter { $0.deletedAt == nil } }
-    var trashed: [Note] { notes.filter { $0.deletedAt != nil } }
+    /// The notes in each place, worked out once for each change and not each time a screen asks.
+    private struct Shelves {
+        var active: [Note] = [], trashed: [Note] = [], favourites: [Note] = [], unsorted: [Note] = []
+        var folders: [UUID: [Note]] = [:]
+    }
+
+    private func shelve() {
+        var new = Shelves()
+        for note in notes {
+            guard note.deletedAt == nil else {
+                new.trashed.append(note)
+                continue
+            }
+            new.active.append(note)
+            if note.favourite { new.favourites.append(note) }
+            if let folder = tree[note.folder] { new.folders[folder.id, default: []].append(note) } else { new.unsorted.append(note) }
+        }
+        shelves = new
+    }
+
+    var active: [Note] { shelves.active }
+    var trashed: [Note] { shelves.trashed }
 
     func notes(in place: Place) -> [Note] {
         switch place {
         case .all: active
-        case .favourites: active.filter(\.favourite)
-        case .unsorted: active.filter { tree[$0.folder] == nil }
+        case .favourites: shelves.favourites
+        case .unsorted: shelves.unsorted
         case .trash: trashed
-        case .folder(let id): active.filter { $0.folder == id }
+        case .folder(let id): shelves.folders[id] ?? []
         }
     }
 
@@ -125,25 +154,48 @@ final class Library {
 
     func reload() async {
         let disk = disk
-        let latest = await disk.folders()
+        let before = Set(notes.map(\.id)), latest = await disk.folders()
         guard disk === self.disk, !Task.isCancelled else { return }
+        var folders = folders
         for folder in latest where folder.modifiedAt >= folders[folder.id]?.modifiedAt ?? .distantPast { folders[folder.id] = folder }
+        self.folders = folders
         let ids = await disk.noteIDs()
-        for id in ids {
-            guard let note = await disk.note(id) else { continue }
-            let reading = await disk.reading(id), place = await disk.place(id)
+        var rest = ids[...]
+        while !rest.isEmpty {
+            // A batch at a time: all at once would wait for the slowest to arrive from iCloud, and one by one would redraw for each.
+            let (batch, count) = await disk.read(rest)
             guard disk === self.disk, !Task.isCancelled else { return }
-            if let place, place.date > places[id]?.date ?? .distantPast { places[id] = place }
-            // A local edit may not have reached the disk yet; never step back to an older version.
-            if let known = notes.first(where: { $0.id == id }), known.modifiedAt > note.modifiedAt { continue }
-            store(note)
-            if let reading { readings[id] = reading }
+            rest = rest.dropFirst(count)
+            take(batch)
         }
-        await readWords(from: disk)
-        guard disk === self.disk, !Task.isCancelled else { return }
-        let present = Set(ids)
-        notes.removeAll { !present.contains($0.id) }
+        // Any made here since the list was read aren't on it.
+        let gone = before.subtracting(ids)
+        if notes.contains(where: { gone.contains($0.id) }) { notes.removeAll { gone.contains($0.id) } }
+        // Before the words, which only searching needs.
         loaded = true
+        await readWords(from: disk)
+    }
+
+    private func take(_ batch: [LibraryDisk.Stored]) {
+        var notes = notes, readings = readings, places = places
+        var positions = Dictionary(notes.enumerated().map { ($1.id, $0) }) { first, _ in first }
+        for stored in batch {
+            let note = stored.note
+            if let place = stored.place, place.date > places[note.id]?.date ?? .distantPast { places[note.id] = place }
+            if let position = positions[note.id] {
+                // A local edit may not have reached the disk yet; never step back to an older version.
+                if notes[position].modifiedAt > note.modifiedAt { continue }
+                notes[position] = note
+            } else {
+                positions[note.id] = notes.count
+                notes.append(note)
+            }
+            if let reading = stored.reading { readings[note.id] = reading }
+        }
+        // Setting them, even to the same, redraws everything that shows them.
+        if notes != self.notes { self.notes = notes }
+        if readings != self.readings { self.readings = readings }
+        if places != self.places { self.places = places }
     }
 
     /// Reads only the documents that have changed since they were last read.
@@ -263,7 +315,8 @@ final class Library {
 
     /// What was last on screen in a note. For a PDF that may have been on another device.
     func lastSeen(_ id: UUID) -> LastSeen? {
-        let here = defaults.data(forKey: "lastSeen.\(id.uuidString)").flatMap { try? JSONDecoder().decode(LastSeen.self, from: $0) }
+        if seenHere[id] == nil { seenHere[id] = .some(defaults.data(forKey: "lastSeen.\(id.uuidString)").flatMap { try? JSONDecoder().decode(LastSeen.self, from: $0) }) }
+        let here = seenHere[id] ?? nil
         return [here, places[id]].compactMap(\.self).max { $0.date < $1.date }
     }
 
@@ -271,6 +324,7 @@ final class Library {
     func setLastSeen(_ page: UUID, down: CGFloat, reading: UUID? = nil, in id: UUID) {
         let place = LastSeen(page: page, down: down, date: Date(), reading: reading)
         defaults.set(try? JSONEncoder().encode(place), forKey: "lastSeen.\(id.uuidString)")
+        seenHere[id] = place
         guard notes.first(where: { $0.id == id })?.kind == .pdf else { return }
         places[id] = place
         Task { try? await disk.save(place, for: id) }
@@ -408,7 +462,7 @@ final class Library {
     }
 
     func useThisDevice() async {
-        let local = LibraryDisk(root: localRoot)
+        let local = LibraryDisk(root: localRoot, isPrivate: true)
         do {
             try FileManager.default.createDirectory(at: local.root, withIntermediateDirectories: true)
             try await carryNotes(to: local)

@@ -135,6 +135,12 @@ final class NoteDocument {
         scheduleSave()
     }
 
+    /// The library moved or starred it. This has a copy of its own, which would put it back when it's next saved.
+    func file(like other: Note) {
+        note.file(like: other)
+        library.save(note)
+    }
+
     func addPhoto(_ data: Data) async throws -> (name: String, size: CGSize) {
         try await disk.addPhoto(data, note: note.id)
     }

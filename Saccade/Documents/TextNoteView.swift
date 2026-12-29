@@ -15,13 +15,12 @@ struct TextNoteView: View {
 
     var body: some View {
         ZStack {
-            // Not the keyboard, which the words have to stay above.
-            BlockEditorView(editor, insets: UIEdgeInsets(top: 72, left: 0, bottom: 64, right: 0)).ignoresSafeArea(.container)
+            BlockEditorView(editor, insets: UIEdgeInsets(top: 72, left: 0, bottom: 64, right: 0))
             VStack(spacing: 0) {
                 topBar
                 Spacer(minLength: 0)
                 if note.drawings.active != nil {
-                    ToolPalette(tools: note.drawings.tools, isBoard: false, isDrawing: true) { note.drawings.activate(nil) }
+                    ToolPalette(tools: note.drawings.tools, isBoard: false, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }
                 } else {
                     FormatBar(editor).padding(4).clipShape(.capsule).floatingBar()
                 }

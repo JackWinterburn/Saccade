@@ -61,6 +61,8 @@ final class EditorModel {
     }
 
     @ObservationIgnored weak var canvas: CanvasController?
+    /// A page is on screen, and not only its outline.
+    @ObservationIgnored var isDrawn = false
     @ObservationIgnored private var starting = false
     @ObservationIgnored private var isReady = false
     /// Where to go once the canvas has its size, having followed a link here.

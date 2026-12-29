@@ -39,15 +39,21 @@ Requires iOS or iPadOS 18, or macOS 15.
 
 Folders hold notebooks, documents, whiteboards, PDFs and other folders. Make one from **+ > Folder** or the sidebar, and touch and hold it to rename, colour, move or delete it. Anything you haven't filed is under **Unsorted**.
 
-To file a note, drag it onto a folder, or touch and hold it and choose **Move to…**. To file several, choose **More (…) > Select notes**. New notes go in the folder you are looking at.
+To file a note, drag it onto a folder, here or in the sidebar, or touch and hold it and choose **Move to…**. To file several, choose **More (…) > Select notes**. New notes go in the folder you are looking at.
 
 Deleting a folder asks whether to keep the notes inside.
 
-## The list beside a note
+## The sidebar
 
-On an iPad or Mac, the button next to the note's title shows or hides a list of all your notes, in their folders and in order of name. Choose one to open it in place of the one you have open. The box at the top searches titles and the words in documents. On a Mac, ⌃⌘S does the same as the button.
+On an iPad or Mac, the library's sidebar stays beside a note while you work on it. The arrows next to **Favourites**, **Unsorted** and each folder show the notes inside, in order of name. Choose a note to open it in place of the one you have open, or choose a place to go back to the library there.
 
-It's there from the start in a wide window, and hidden in a narrower one until you ask for it. Under 700 points wide, and on iPhone, there's no room for it.
+Drag notes and folders within the sidebar to move them. On an iPad, touch and hold one first, then drag before its menu opens.
+
+- Drop something on a folder, or on a note inside it, to put it in that folder. Hold it over a closed folder to open it.
+- Drop a note on **Unsorted** to take it out of its folder, or a folder on **Folders** or **New folder** to bring it to the top level.
+- Drop a note on **Favourites** to add it, or anything on **Recently deleted** to delete it. A folder with something in it asks first. The note you have open can be moved but not deleted.
+
+The button in the top corner, or ⌃⌘S on a Mac, shows and hides it. It's there from the start in a wide window, and hidden in a narrower one until you ask for it. Under 700 points wide, and on iPhone, there's no room for it beside a note.
 
 ## Sync
 

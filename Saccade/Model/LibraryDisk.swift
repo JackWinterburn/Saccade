@@ -24,8 +24,14 @@ actor LibraryDisk {
     private let queue = DispatchSerialQueue(label: "saccade.library-disk")
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    init(root: URL) {
+    private var known: [UUID: (stamp: Stamp, stored: Stored)] = [:]
+
+    /// Whether only this app ever touches the folder. Then nothing has to be waited for before reading, as it does with iCloud.
+    private let isPrivate: Bool
+
+    init(root: URL, isPrivate: Bool = false) {
         self.root = root
+        self.isPrivate = isPrivate
         presenter = LibraryPresenter(root: root)
     }
 
@@ -44,6 +50,53 @@ actor LibraryDisk {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         return names.compactMap(UUID.init(uuidString:))
+    }
+
+    /// What the library shows of a note.
+    struct Stored: Sendable {
+        var note: Note
+        var reading: ReadingState?
+        var place: LastSeen?
+    }
+
+    /// Tells whether files have changed without opening them.
+    private struct Stamp: Equatable {
+        var dates: [Date?] = [], sizes: [Int?] = []
+    }
+
+    /// Reads notes from the front of a list until a moment has passed, and says how many it got through.
+    func read(_ ids: ArraySlice<UUID>, for moment: Duration = .milliseconds(120)) -> (notes: [Stored], count: Int) {
+        let start = ContinuousClock.now
+        var result: [Stored] = [], count = 0
+        for id in ids {
+            count += 1
+            if let stored = stored(id) { result.append(stored) }
+            if ContinuousClock.now - start > moment { break }
+        }
+        return (result, count)
+    }
+
+    private func stored(_ id: UUID) -> Stored? {
+        let stamp = stamp(id)
+        if let stamp, let known = known[id], known.stamp == stamp { return known.stored }
+        known[id] = nil
+        guard let note = note(id) else { return nil }
+        let stored = Stored(note: note, reading: reading(id), place: place(id))
+        // Taken before reading, so a change that came meanwhile is noticed next time.
+        if let stamp { known[id] = (stamp, stored) }
+        return stored
+    }
+
+    /// Nil if there are two versions to bring together, which has to be done by reading them.
+    private func stamp(_ id: UUID) -> Stamp? {
+        var stamp = Stamp()
+        for name in ["note.json", "reading.json", "place.json"] {
+            let values = try? folder(id).appending(path: name).resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .ubiquitousItemHasUnresolvedConflictsKey])
+            if values?.ubiquitousItemHasUnresolvedConflicts == true { return nil }
+            stamp.dates.append(values?.contentModificationDate)
+            stamp.sizes.append(values?.fileSize)
+        }
+        return stamp
     }
 
     func note(_ id: UUID) -> Note? {
@@ -168,7 +221,7 @@ actor LibraryDisk {
     }
 
     func importPDF(from source: URL, note id: UUID) throws {
-        let data = try read(source)
+        let data = try Self.read(source, presenter: presenter)
         try write(data, to: pdfURL(id))
     }
 
@@ -252,7 +305,19 @@ actor LibraryDisk {
         return try? Self.decoder.decode(type, from: data)
     }
 
-    private func read(_ url: URL) throws -> Data { try Self.read(url, presenter: presenter) }
+    private func read(_ url: URL) throws -> Data {
+        // Asking for one that isn't there takes as long as reading it, and most notes lack some.
+        guard isThere(url) else { throw CocoaError(.fileReadNoSuchFile) }
+        // Files are only ever replaced whole, so there's always a complete one to read.
+        return isPrivate ? try Data(contentsOf: url, options: .mappedIfSafe) : try Self.read(url, presenter: presenter)
+    }
+
+    /// Here, or in iCloud with only a stand-in here so far.
+    private func isThere(_ url: URL) -> Bool {
+        let files = FileManager.default
+        return files.fileExists(atPath: url.path)
+            || files.fileExists(atPath: url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).icloud").path)
+    }
 
     /// Blocks until the file is available locally, downloading it from iCloud when needed.
     nonisolated static func read(_ url: URL, presenter: NSFilePresenter? = nil) throws -> Data {

@@ -1,5 +1,33 @@
 import SwiftUI
 
+#if targetEnvironment(macCatalyst)
+private struct SearchField: View {
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+
+    var body: some View {
+        // No buttons: the toolbar would make the whole thing into one.
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.quiet).accessibilityHidden(true)
+            TextField("Search all notes", text: $text)
+                .textFieldStyle(.plain)
+                .focused(focused)
+                .autocorrectionDisabled()
+                .onKeyPress(.escape) { (text, focused.wrappedValue) = ("", false); return .handled }
+            Image(systemName: "xmark.circle.fill")
+                .foregroundStyle(Theme.quiet)
+                .opacity(text.isEmpty ? 0 : 1)
+                .onTapGesture { text = "" }
+                .accessibilityLabel("Clear search")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHidden(text.isEmpty)
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 230, height: 32)
+    }
+}
+#endif
+
 /// The notes and folders in one place.
 struct PlaceView: View {
     let place: Place
@@ -8,6 +36,7 @@ struct PlaceView: View {
     let actions: LibraryActions
     @State private var kind: NoteKind?
     @State private var query = ""
+    @FocusState private var searches: Bool
     /// The notes ticked so far, while choosing several.
     @State private var chosen: Set<UUID>?
     /// Shrinking away, before the rest close up around the gap.
@@ -38,7 +67,11 @@ struct PlaceView: View {
             } else if library.loaded, library.active.isEmpty, library.tree.isEmpty {
                 Welcome(actions: actions)
             } else {
+                #if targetEnvironment(macCatalyst)
+                shelf.background { Button("Search") { searches = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) } // the system's search field is drawn wrongly in a bar that's part of the window, so the toolbar has our own
+                #else
                 shelf.searchable(text: $query, prompt: "Search all notes")
+                #endif
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -86,13 +119,17 @@ struct PlaceView: View {
                     Button("Folder", systemImage: "folder.badge.plus") { actions.newFolder() }
                 }
             }
+            #if targetEnvironment(macCatalyst)
+            if !library.active.isEmpty || !library.tree.isEmpty { ToolbarItem(placement: .primaryAction) { SearchField(text: $query, focused: $searches) } }
+            #endif
         }
     }
 
     // MARK: Contents
 
     private var shelf: some View {
-        ScrollView {
+        let notes = notes, folders = folders
+        return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let kind {
                     Button { self.kind = nil } label: {
@@ -108,7 +145,7 @@ struct PlaceView: View {
                             Button { browser.place = .folder(folder.id) } label: { FolderTile(folder: folder, library: library) }
                                 .buttonStyle(.plain)
                                 .contextMenu { FolderMenu(folder: folder, library: library, browser: browser) }
-                                .draggable(LibraryItem.folder(folder.id))
+                                .libraryDrag(.folder(folder.id), browser)
                                 .libraryDrop(library, into: folder.id)
                         }
                     }
@@ -152,8 +189,9 @@ struct PlaceView: View {
                     .opacity(isLeaving ? 0 : 1)
             }
                 .buttonStyle(.plain)
+                .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { browser.tapped = $0.location })
                 .contextMenu { menu(for: note) }
-                .draggable(LibraryItem.note(note.id))
+                .libraryDrag(.note(note.id), browser)
         }
     }
 
@@ -170,14 +208,10 @@ struct PlaceView: View {
         }
     }
 
-    @ViewBuilder private func menu(for note: Note) -> some View {
-        Button("Rename", systemImage: "pencil") { browser.renaming = note }
-        Button("Move to…", systemImage: "folder") { browser.sheet = .moveNotes([note.id]) }
-        Button(note.favourite ? "Remove from favourites" : "Add to favourites", systemImage: note.favourite ? "star.slash" : "star") {
+    private func menu(for note: Note) -> some View {
+        NoteMenu(note: note, library: library, browser: browser) {
             if place == .favourites { takeAway([note.id], fromMenu: true) { library.toggleFavourite(note.id) } } else { library.toggleFavourite(note.id) }
-        }
-        Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) { takeAway([note.id], fromMenu: true) { library.trash(note.id) } }
+        } delete: { takeAway([note.id], fromMenu: true) { library.trash(note.id) } }
     }
 
     @ViewBuilder private var empty: some View {
@@ -268,6 +302,7 @@ private struct NoteCard: View {
     let folder: Folder?
     let library: Library
     @State private var cover: CGImage?
+    @Environment(\.libraryIsCovered) private var isCovered
 
     private var progress: Double? { library.progress(through: note) }
 
@@ -313,7 +348,7 @@ private struct NoteCard: View {
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .task(id: note.lastEdited) { cover = await Thumbnails.shared.cover(note, in: library.disk) ?? cover }
+        .task(id: isCovered ? nil : note.lastEdited) { if !isCovered { cover = await Thumbnails.shared.cover(note, in: library.disk) ?? cover } }
     }
 }
 

@@ -137,18 +137,22 @@ private struct NoSwatch: View {
 struct ColorRow: View {
     let hex: String?
     let presets: [String]
+    /// How the ink will look, where it changes with the system's appearance. Colours are kept as they are in light mode.
+    var style = UIUserInterfaceStyle.light
     let pick: (String) -> Void
+
+    private func shown(_ hex: String) -> String { InkColor.converted(hex, from: .light, to: style) }
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(presets, id: \.self) { preset in
-                Button { pick(preset) } label: { Swatch(hex: preset, isOn: hex == preset) }
+                Button { pick(preset) } label: { Swatch(hex: shown(preset), isOn: hex == preset) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(UIColor(hex: preset).accessibilityName)
+                    .accessibilityLabel(UIColor(hex: shown(preset)).accessibilityName)
                     .accessibilityAddTraits(hex == preset ? .isSelected : [])
             }
             Spacer(minLength: 0)
-            ColorPicker("Custom colour", selection: Binding { Color(UIColor(hex: hex ?? "FFFFFF")) } set: { pick(UIColor($0).hex) }, supportsOpacity: false)
+            ColorPicker("Custom colour", selection: Binding { Color(UIColor(hex: hex.map(shown) ?? "FFFFFF")) } set: { pick(InkColor.converted(UIColor($0).hex, from: style, to: .light)) }, supportsOpacity: false)
                 .labelsHidden()
         }
     }

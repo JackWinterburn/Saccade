@@ -66,6 +66,12 @@ final class TextNote {
         touch(text: false)
     }
 
+    /// The library moved or starred it. This has a copy of its own, which would put it back when it's next saved.
+    func file(like other: Note) {
+        note.file(like: other)
+        library.save(note)
+    }
+
     // MARK: Links
 
     func link(to note: Note) { editor.insertLink(NoteLink(note: note.id).address, title: note.title) }

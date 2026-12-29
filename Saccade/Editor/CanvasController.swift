@@ -134,7 +134,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     override var undoManager: UndoManager? { doc.undoManager }
 
     /// The clock and battery sit on the paper, so they go by its colour and not by the system's dark mode.
-    /// Beside the list of notes they sit on both, and `EditorView` puts the list's colour behind them.
+    /// Beside the sidebar they sit on both, and left alone the system suits each to what's under it.
     override var preferredStatusBarStyle: UIStatusBarStyle { model.stage != nil || besideNotes ? .default : model.topIsDark ? .lightContent : .darkContent }
     var besideNotes = false { didSet { if besideNotes != oldValue { setNeedsStatusBarAppearanceUpdate() } } }
     override var canBecomeFirstResponder: Bool { true }
@@ -144,19 +144,6 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
-        showWindowTitle(false)
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        showWindowTitle(true)
-    }
-
-    /// On Mac, the page runs to the very top of the window, where the app's name would be written over it.
-    private func showWindowTitle(_ shown: Bool) {
-        #if targetEnvironment(macCatalyst)
-        view.window?.windowScene?.titlebar?.titleVisibility = shown ? .visible : .hidden
-        #endif
     }
 
     /// Re-applies the tool whenever any of its settings change.
@@ -198,14 +185,17 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let insets = view.safeAreaInsets
+        let insets = safeArea
         guard laidOut?.size != view.bounds.size || laidOut?.insets != insets else { return }
         relayout(first: laidOut == nil)
         laidOut = (view.bounds.size, insets)
     }
 
+    /// The view's own changes with every frame while the note is scaled in or out.
+    var safeArea = UIEdgeInsets.zero { didSet { if safeArea != oldValue { viewIfLoaded?.setNeedsLayout() } } }
+
     private var baseInsets: UIEdgeInsets {
-        let safe = view.safeAreaInsets
+        let safe = safeArea
         return UIEdgeInsets(top: safe.top + (isBoard ? 0 : 62), left: 0, bottom: max(safe.bottom + 92, keyboardHeight + 60), right: 0)
     }
 
@@ -286,6 +276,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             canvas.contentOffset = clamped(CGPoint(x: anchor.x * canvas.zoomScale - canvas.bounds.width / 2,
                                                    y: anchor.y * canvas.zoomScale - canvas.contentInset.top))
         } else if isBoard {
+            model.isDrawn = true
             let page = doc.note.pages[0]
             let used = PageRenderer.snapshotRect(page, doc.content(page.id), doc.drawings[page.id])
             canvas.contentOffset = clamped(CGPoint(x: used.midX * canvas.zoomScale - canvas.bounds.width / 2,
@@ -342,6 +333,10 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             pageView.show(doc.content(pages[index].id))
             pageView.liftedItem = editor?.item.id
             pageViews[index] = pageView
+            pageView.onDrawn = { [weak self] in
+                guard let self, layout.indices(in: visible).contains(index) else { return }
+                model.isDrawn = true
+            }
             sharpen(index)
             showDecor(index)
         }
@@ -1222,12 +1217,19 @@ private final class BoardGrid: UIView {
 struct CanvasView: UIViewControllerRepresentable {
     let model: EditorModel
     var besideNotes = false
+    let safeArea: EdgeInsets
 
     func makeUIViewController(context: Context) -> CanvasController {
         let controller = CanvasController(model: model)
+        controller.safeArea = insets
         model.canvas = controller
         return controller
     }
 
-    func updateUIViewController(_ controller: CanvasController, context: Context) { controller.besideNotes = besideNotes }
+    func updateUIViewController(_ controller: CanvasController, context: Context) {
+        controller.besideNotes = besideNotes
+        controller.safeArea = insets
+    }
+
+    private var insets: UIEdgeInsets { UIEdgeInsets(top: safeArea.top, left: safeArea.leading, bottom: safeArea.bottom, right: safeArea.trailing) }
 }

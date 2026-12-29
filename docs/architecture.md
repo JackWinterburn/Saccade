@@ -79,15 +79,25 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 `Library.words` holds the text of each document for search. PDFs and handwriting aren't searched.
 
 - **Drawings.** `DrawingEmbed` is a Forme block of Saccade's own. The block holds a height and the name of an ink file, which sits with the ink of ordinary pages, so sync merges its strokes in the same way. Every drawing is 720 points wide on paper and scaled to fit, so it looks the same on a phone. `Drawings` holds the ink of the open document. If a block is duplicated, both share a file until one is drawn on, which then gets a copy.
+- **Drawing past the bottom.** The canvas is taller than its box, so the box can grow while the pen is still down. PencilKit blanks its ink when its canvas changes size, so that waits for a pause in writing, and a picture of the ink covers it. PencilKit also says the pen has lifted shortly *before* it adds the stroke. Nothing may set `canvas.drawing` in between, or the stroke vanishes from the screen.
 - **Links.** `NoteLink` is an ordinary link in the text, `saccade://note/<id>`, with a page and highlight if it leads to one. `Library.links` is worked out from the documents themselves with the search words, so **Linked from** needs no file and can't fall out of step.
 - **Folded sections** are kept in user defaults, not in the document, so that folding on one device doesn't change what another shows.
 - **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
 
-## The list beside a note
+## The sidebar and opening a note
 
-`NotesSidebar` is a plain list beside the editor in `RootView`, not a `NavigationSplitView`, because the library has one of those already and the editor replaces it. `LibraryActions` opens the next note before closing the last, so one that can't be read leaves you where you were.
+There is one sidebar, `Sidebar`, in one `NavigationSplitView`. The library is never taken down: `RootView` draws an open note over the detail side of it, so the sidebar stays as it is while notes come and go. On a narrow window or an iPhone the note covers everything. While it's covered, the library is hidden and disabled, and doesn't load covers.
 
-It's drawn over the edge of the page, and the editor isn't clipped. Clipping it puts it in a container the size of the safe area, and everything inside is then told there is no safe area.
+`AppState.show` adds the next note's screen unseen, waits until it says it's drawn, and only then animates it, so an animation never waits for a file or shows a blank page. The note before it closes afterwards, and `run` waits for it to be saved before opening another. A note that can't be read leaves you where you were.
+
+Two things keep it from jumping:
+
+- `Growth` scales what's drawn without changing the layout. UIKit still changes `safeAreaInsets` for a view that's scaled, so both editors are given the safe area by a `GeometryReader` outside them.
+- On a Mac, the navigation bar uses the iPad's style. The Mac's own puts the search box and buttons in the window's toolbar, which moves the whole window's contents when it goes. The system's search box draws wrongly there, so `SearchField` takes its place.
+
+**Scrolling.** The system decides what a wheel or trackpad scrolls when the scrolling begins, and keeps to it until there's a pause. Nothing done to that view changes it, not even removing it. As the library is still there under a note, clicking a note in the middle of a scroll would leave the hidden library scrolling and the note stuck. `ScrollHandover` listens to scrolling on the window. When nothing that got a scroll is still using it, it moves whatever is under the pointer.
+
+**Dragging.** A SwiftUI list keeps drops from `onDrop` and `dropDestination`, both on its rows and on itself. `SidebarDrops` therefore takes over as drop delegate of the collection view behind the list, which it finds from `DropMark`, a clear view behind each row that also says where the row is. SwiftUI may put its own delegate back, so it's checked again whenever something is picked up. `Library.canDrop` decides what may go where. An open note has its own copy of `Note`, so moving it goes through `OpenNote.file(like:)`, or its next save would put it back.
 
 ## Reading modes
 
@@ -136,7 +146,7 @@ The page last on screen is kept in user defaults. PDFs also save it to `place.js
 
 Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choose, and iCloud Drive moves the files.
 
-- **Safe access.** `LibraryDisk` makes its reads and writes of note files through `NSFileCoordinator`. `LibraryPresenter` hears about outside changes, and the open note reloads any page it has no unsaved edits on.
+- **Safe access.** `LibraryDisk` makes its reads and writes of note files through `NSFileCoordinator`. The app's own folder is the exception for reading: nothing else touches it, files are only replaced whole, and coordinating takes over a millisecond a file. Notes whose files have the same date and size as last time aren't read again. `LibraryPresenter` hears about outside changes, and the open note reloads any page it has no unsaved edits on.
 - **Conflicts.** When iCloud reports two versions of a file, `Merge` combines them: strokes by creation date, items, highlights and shapes by id, and page lists by keeping every page. Because it is a union, something erased on one device can come back if the same page was edited on another while offline. That is deliberate: it never loses work.
 - **Documents.** Merged block by block, by version instead of as a union, so deleted blocks stay deleted. If both devices changed the same block, both copies are kept. Forme's [design notes](https://github.com/JackWinterburn/Forme/blob/main/docs/design.md#merging) have the rules.
 - **Folders.** The later change to a folder wins. A deleted folder leaves a marker behind, so a device that was offline can't bring it back. If two devices each move one folder into the other, both show at the top level. A note's folder is merged separately from its contents (`filedAt`), so writing on one device doesn't undo filing on another.

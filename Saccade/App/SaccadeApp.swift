@@ -46,7 +46,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         switch action {
         // These belong to the library, so they wait until the open note is closed.
         case #selector(newFolder), #selector(showSync): return app.open == nil
-        case #selector(toggleSidebar(_:)): return app.fitsNotes
+        case #selector(toggleSidebar(_:)): return app.fitsSidebar
         default: return super.canPerformAction(action, withSender: sender)
         }
     }
@@ -74,11 +74,45 @@ enum OpenNote {
         }
     }
 
+    var id: ObjectIdentifier {
+        switch self {
+        case .pages(let model): ObjectIdentifier(model)
+        case .text(let text): ObjectIdentifier(text)
+        }
+    }
+
+    /// What the note is written on.
+    var paper: Color {
+        switch self {
+        case .pages(let model): Color(model.doc.note.pages.last?.paperColor ?? .systemBackground)
+        case .text: Color(.systemBackground)
+        }
+    }
+
+    /// Waits until there's something to see, but never for long.
+    func drawn() async {
+        for turn in 0..<18 {
+            try? await Task.sleep(for: .milliseconds(16))
+            switch self {
+            case .pages(let model): if model.isDrawn { return }
+            // Laid out the first time round, and on screen the next.
+            case .text: if turn > 1 { return }
+            }
+        }
+    }
+
     /// Takes in changes from other devices from here on.
     func listen() {
         switch self {
         case .pages(let model): model.listen()
         case .text(let text): text.listen()
+        }
+    }
+
+    func file(like other: Note) {
+        switch self {
+        case .pages(let model): model.doc.file(like: other)
+        case .text(let text): text.file(like: other)
         }
     }
 
@@ -100,32 +134,89 @@ final class AppState {
     let library = Library()
     let browser = LibraryBrowser()
     var open: OpenNote?
-    var isOpening = false
+    var isOpening = false {
+        didSet {
+            slowTask?.cancel()
+            guard isOpening else { return isSlow = false }
+            // Most open at once, and a spinner that comes and goes would only flicker.
+            slowTask = Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                if !Task.isCancelled { withAnimation { isSlow = open == nil } }
+            }
+        }
+    }
+    private(set) var isSlow = false
+    @ObservationIgnored private var slowTask: Task<Void, Never>?
     var picksFile = false
     var showsSync = false
     /// A file that arrived from another app while a note was open.
     var addedTitle: String?
-    /// Whether the list of notes is beside the open one. Until someone chooses, it's there when there's plenty of room.
-    var showsNotes: Bool {
-        get { chosenNotes ?? (width >= 1000) }
-        set {
-            chosenNotes = newValue
-            UserDefaults.standard.set(newValue, forKey: "showsNotes")
-        }
-    }
-    private var chosenNotes = UserDefaults.standard.object(forKey: "showsNotes") as? Bool
-    /// Of the window.
-    var width: CGFloat = 0
-    /// With less than this, the note would be left with no more room than on a phone.
-    var fitsNotes: Bool { width >= 700 }
+    /// The list of notes would leave the open one no more room than on a phone.
+    var fitsSidebar: Bool { browser.width >= 700 }
 
-    /// The list beside the open note, or the library's own.
-    func toggleSidebar() {
-        guard open == nil else { return showsNotes.toggle() }
-        // Until someone chooses, the system shows it on a Mac, and on an iPad held sideways.
-        let isShown = browser.columns == .automatic ? ProcessInfo.processInfo.isMacCatalystApp || width >= 1000 : browser.columns != .detailOnly
-        withAnimation { browser.columns = isShown ? .detailOnly : .all }
+    /// What's drawn over the library: the open note, and for a moment the one before it.
+    private(set) var screens: [Screen] = []
+    /// The last note closed, on its way to disk.
+    @ObservationIgnored private var saving: Task<Void, Never>?
+
+    /// One note on screen.
+    struct Screen: Identifiable {
+        let content: OpenNote
+        /// Where it opens out of and closes into. Nil when there's another note under it.
+        var anchor: UnitPoint?
+        var isShown = false
+        let id: ObjectIdentifier
+
+        @MainActor init(_ content: OpenNote) { (self.content, id) = (content, content.id) }
     }
+
+    /// Nothing of the library can be seen but its sidebar.
+    var isCovered: Bool { open != nil && screens.last?.isShown == true && settled }
+    private var settled = false
+
+    /// Puts a note on screen, in place of any that's open already.
+    fileprivate func show(_ next: OpenNote) async {
+        let last = open
+        var screen = Screen(next)
+        if last == nil {
+            let left = fitsSidebar && browser.showsSidebar ? browser.sidebarWidth : 0
+            screen.anchor = browser.tapped.map { UnitPoint(x: max($0.x - left, 0) / max(browser.width - left, 1), y: $0.y / max(height, 1)) } ?? .center
+        }
+        browser.tapped = nil
+        screens.append(screen)
+        open = next
+        // Built and drawn before it's seen, so it never appears blank and the animation has nothing to wait for.
+        await next.drawn()
+        isSlow = false
+        withAnimation(.smooth(duration: 0.36)) {
+            change(next) { $0.isShown = true }
+            browser.unfold(around: next.note, in: library.tree)
+        } completion: { [self] in
+            screens.removeAll { $0.id != open?.id && $0.isShown }
+            if open?.id == next.id { settled = true }
+        }
+        await last?.close()
+        next.listen()
+    }
+
+    /// Back to the library, at once. What was written is saved on the way.
+    func close() {
+        guard !isOpening, let last = open else { return }
+        settled = false
+        saving = Task { await last.close() }
+        open = nil
+        withAnimation(.smooth(duration: 0.3)) { change(last) { $0.isShown = false } } completion: { [self] in screens.removeAll { $0.id == last.id } }
+    }
+
+    private func change(_ note: OpenNote, _ edit: (inout Screen) -> Void) { if let index = screens.firstIndex(where: { $0.id == note.id }) { edit(&screens[index]) } }
+
+    /// Waits for what was last written to be on disk, where opening a note reads from.
+    fileprivate func saved() async { await saving?.value }
+
+    var height: CGFloat = 0
+
+    /// Beside the library or an open note.
+    func toggleSidebar() { withAnimation { browser.showsSidebar.toggle() } }
 
     var actions: LibraryActions { LibraryActions(app: self) }
 
@@ -158,6 +249,27 @@ struct LibraryActions {
     }
     func open(_ note: Note) { run { note } }
 
+    func canDrop(_ item: LibraryItem, on target: DropTarget) -> Bool {
+        // The open note can be moved, but not deleted from under someone.
+        if case .note(let id) = item, id == app.open?.note.id, target == .place(.trash) { return false }
+        return app.library.canDrop(item, on: target)
+    }
+
+    /// Moves something dropped in the sidebar.
+    func drop(_ item: LibraryItem, on target: DropTarget) {
+        let library = app.library
+        switch (item, target) {
+        case (.note(let id), .place(.favourites)): library.toggleFavourite(id)
+        case (.note(let id), .place(.trash)): library.trash(id)
+        case (.folder(let id), .place(.trash)): if let folder = library.tree[id] { app.browser.delete(folder, from: library) }
+        case (_, .place(.folder(let id))): _ = library.drop([item], into: id)
+        default: _ = library.drop([item], into: nil)
+        }
+        guard case .note(let id) = item, let open = app.open, open.note.id == id, let note = library.notes.first(where: { $0.id == id }) else { return }
+        open.file(like: note)
+        app.browser.unfold(around: note, in: library.tree)
+    }
+
     func follow(_ link: NoteLink) {
         let library = app.library
         run(to: link) {
@@ -177,15 +289,7 @@ struct LibraryActions {
     }
 
     /// Back to the library.
-    func close() {
-        guard !app.isOpening else { return }
-        app.isOpening = true
-        Task {
-            await app.open?.close()
-            app.open = nil
-            app.isOpening = false
-        }
-    }
+    func close() { app.close() }
 
     /// Opens a note, in place of any that's open already.
     private func run(to link: NoteLink? = nil, _ make: @escaping () async throws -> Note) {
@@ -193,14 +297,12 @@ struct LibraryActions {
         app.isOpening = true
         Task {
             do {
+                await app.saved()
                 let note = try await make()
                 if note.id != app.open?.note.id {
                     let next: OpenNote = note.kind.isText ? .text(try await TextNote.open(note, in: app.library))
                         : .pages(EditorModel(doc: try await NoteDocument.open(note, in: app.library), library: app.library))
-                    // Only once the next has opened, so one that can't be read leaves this one where it was.
-                    await app.open?.close()
-                    app.open = next
-                    next.listen()
+                    await app.show(next)
                 }
                 if let link { app.open?.show(link) }
             } catch {
@@ -216,33 +318,35 @@ private struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private var canShowNotes: Bool { app.fitsNotes && sizeClass == .regular }
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    private var canShowSidebar: Bool { app.fitsSidebar && sizeClass == .regular }
+    private var showsSidebar: Bool { canShowSidebar && app.browser.showsSidebar }
 
     var body: some View {
         ZStack {
-            if let open = app.open {
-                HStack(spacing: 0) {
-                    if canShowNotes, app.showsNotes {
-                        NotesSidebar(library: app.library, open: open.note, actions: app.actions)
-                            .frame(width: 270)
-                            // On top, because the edge of a page would show over it.
-                            .zIndex(1)
-                            .transition(.move(edge: .leading))
-                    }
-                    // Not clipped: that would leave what's inside with no safe area to keep out of.
-                    ZStack { editor(open) }
+            // Always here, so a note can come and go without anything under it moving.
+            LibraryView(library: app.library, browser: app.browser, actions: app.actions, open: app.open?.note, isCovered: app.isCovered)
+            ForEach(app.screens) { screen in
+                ZStack {
+                    // Fills the edges while the note is still growing towards them.
+                    screen.content.paper.ignoresSafeArea()
+                    editor(screen.content)
+                        // Ignored by layout, or the note would keep clear of the screen's edges until it stopped, then jump out to them.
+                        .modifier(Growth(scale: screen.isShown || screen.anchor == nil || reducesMotion ? 1 : 0.94, anchor: screen.anchor ?? .center).ignoredByLayout())
                 }
-                .environment(\.notesSidebar, canShowNotes ? $app.showsNotes : nil)
-                .animation(.snappy(duration: 0.25), value: app.showsNotes)
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
-            } else {
-                LibraryView(library: app.library, browser: app.browser, actions: app.actions).transition(.opacity)
+                    // Quicker than it grows, so the words of one screen aren't read through those of the other.
+                    .animation(.easeOut(duration: 0.18)) { $0.opacity(screen.isShown ? 1 : 0) }
+                    .allowsHitTesting(screen.id == app.open?.id)
+                    .accessibilityHidden(screen.id != app.open?.id)
             }
-            if app.isOpening, app.open == nil { ProgressView().controlSize(.large).padding(28).background(.regularMaterial, in: .rect(cornerRadius: 16)) }
+            .padding(.leading, showsSidebar ? app.browser.sidebarWidth : 0)
+            .environment(\.notesSidebar, canShowSidebar ? Binding { app.browser.showsSidebar } set: { _ in app.toggleSidebar() } : nil)
+            if app.isSlow { ProgressView().controlSize(.large).padding(28).background(.regularMaterial, in: .rect(cornerRadius: 16)).transition(.opacity) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { app.width = $0 }
+        .background(ScrollHandover(isSettled: app.open == nil ? app.screens.isEmpty : app.isCovered))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { (app.browser.width, app.height) = ($0.width, $0.height) }
         .sheet(isPresented: $app.showsSync) { SyncSheet(library: app.library) }
-        .animation(.easeOut(duration: 0.18), value: app.open == nil)
         .fileImporter(isPresented: $app.picksFile, allowedContentTypes: [.pdf] + MarkdownImport.types) { result in
             if case .success(let url) = result { app.actions.importFile(url, into: app.currentFolder) }
         }
@@ -258,9 +362,23 @@ private struct RootView: View {
 
     @ViewBuilder private func editor(_ open: OpenNote) -> some View {
         switch open {
-        case .pages(let model): EditorView(model: model, onClose: app.actions.close).id(ObjectIdentifier(model)).transition(.opacity)
-        case .text(let note): TextNoteView(note: note, onClose: app.actions.close).id(ObjectIdentifier(note)).transition(.opacity)
+        case .pages(let model): EditorView(model: model, onClose: app.actions.close)
+        case .text(let note): TextNoteView(note: note, onClose: app.actions.close)
         }
+    }
+}
+
+private struct Growth: GeometryEffect {
+    var scale: CGFloat
+    let anchor: UnitPoint
+    var animatableData: CGFloat {
+        get { scale }
+        set { scale = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let x = size.width * anchor.x, y = size.height * anchor.y
+        return ProjectionTransform(CGAffineTransform(translationX: x, y: y).scaledBy(x: scale, y: scale).translatedBy(x: -x, y: -y))
     }
 }
 

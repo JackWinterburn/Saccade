@@ -13,7 +13,43 @@ final class LibraryBrowser {
     var sheet: LibrarySheet?
     var renaming: Note?
     var deleting: Folder?
-    var columns = NavigationSplitViewVisibility.automatic
+    /// What the sidebar shows the insides of.
+    var unfolded: Set<Place> = []
+    /// Whether the sidebar is there, beside the library or an open note. Until someone chooses, it's there when there's plenty of room.
+    var showsSidebar: Bool {
+        get { chosenSidebar ?? (ProcessInfo.processInfo.isMacCatalystApp || width >= 1000) }
+        set {
+            guard newValue != showsSidebar else { return }
+            chosenSidebar = newValue
+            UserDefaults.standard.set(newValue, forKey: "showsNotes")
+        }
+    }
+    private var chosenSidebar = UserDefaults.standard.object(forKey: "showsNotes") as? Bool
+    /// Of the window.
+    var width: CGFloat = 0
+    /// Of the sidebar, when it's there.
+    var sidebarWidth: CGFloat = 290
+    /// What was last picked up. A drop can't read what's in it until it's let go.
+    @ObservationIgnored var dragging: LibraryItem?
+    let drops = SidebarDrops()
+    /// Where the last tap was, for a note to open out of.
+    @ObservationIgnored var tapped: CGPoint?
+
+    /// Unfolds whatever an open note is in, so it can be seen among its neighbours.
+    func unfold(around note: Note, in tree: FolderTree) {
+        let path = note.folder.map(tree.path) ?? []
+        unfolded.formUnion(path.isEmpty ? [.unsorted] : path.map { .folder($0.id) })
+    }
+
+    /// Asks first if there's anything to lose.
+    func delete(_ folder: Folder, from library: Library) {
+        let family = library.tree.family(of: folder.id)
+        if family.count == 1, library.notes(in: .folder(folder.id)).isEmpty, place != .folder(folder.id) {
+            library.deleteFolder(folder.id, keepingNotes: true)
+        } else {
+            deleting = folder
+        }
+    }
 
     init() {
         place = UserDefaults.standard.data(forKey: "place").flatMap { try? JSONDecoder().decode(Place.self, from: $0) } ?? .all
@@ -33,9 +69,9 @@ enum LibrarySheet: Identifiable, Hashable {
 enum LibraryItem: Codable, Transferable {
     case note(UUID), folder(UUID)
 
-    static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: UTType(exportedAs: "com.jackwinterburn.saccade.library-item"))
-    }
+    static let type = UTType(exportedAs: "com.jackwinterburn.saccade.library-item")
+
+    static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: type) }
 }
 
 extension Library {

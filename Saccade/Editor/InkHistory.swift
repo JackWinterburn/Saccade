@@ -38,10 +38,18 @@ struct InkChange {
     let old: [PKStroke]
     let new: [PKStroke]
 
+    /// Strokes with their signatures, which take time to work out, so they're kept from one change to the next.
+    struct Strokes {
+        let strokes: [PKStroke], signatures: [Int]
+        init(_ strokes: [PKStroke]) { (self.strokes, signatures) = (strokes, strokes.map(\.signature)) }
+    }
+
     init(start: Int, old: [PKStroke], new: [PKStroke]) { (self.start, self.old, self.new) = (start, old, new) }
 
-    init?(from old: [PKStroke], to new: [PKStroke]) {
-        let a = old.map(\.signature), b = new.map(\.signature)
+    init?(from old: [PKStroke], to new: [PKStroke]) { self.init(from: Strokes(old), to: Strokes(new)) }
+
+    init?(from before: Strokes, to after: Strokes) {
+        let (old, a) = (before.strokes, before.signatures), (new, b) = (after.strokes, after.signatures)
         var start = 0
         while start < min(a.count, b.count), a[start] == b[start] { start += 1 }
         var end = 0

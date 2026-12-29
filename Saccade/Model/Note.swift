@@ -124,6 +124,12 @@ struct Note: Codable, Identifiable, Hashable, Sendable {
 
     var lastEdited: Date { editedAt ?? modifiedAt }
 
+    /// Takes another copy's place in the library, and nothing that's written in it.
+    mutating func file(like other: Note) {
+        (folder, filedAt, favourite) = (other.folder, other.filedAt, other.favourite)
+        modifiedAt = max(modifiedAt, other.modifiedAt)
+    }
+
     static let untitledDocument = "Untitled document"
 }
 

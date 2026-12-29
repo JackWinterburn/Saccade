@@ -9,16 +9,11 @@ struct EditorView: View {
     @State private var showsPaper = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.notesSidebar) private var sidebar
 
     var body: some View {
         ZStack {
-            CanvasView(model: model, besideNotes: besideNotes).ignoresSafeArea()
-            if besideNotes, model.stage == nil, model.topIsDark != (colorScheme == .dark) {
-                // The clock and battery can only be one colour, and it has to suit the list of notes too.
-                Color.clear.frame(height: 0).background(Theme.desk, ignoresSafeAreaEdges: .top).frame(maxHeight: .infinity, alignment: .top)
-            }
+            GeometryReader { CanvasView(model: model, besideNotes: besideNotes, safeArea: $0.safeAreaInsets).ignoresSafeArea() }.ignoresSafeArea(.keyboard)
             VStack(spacing: 0) {
                 topBar
                     .opacity(isFollowingAlong ? 0 : 1)

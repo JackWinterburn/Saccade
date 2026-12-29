@@ -54,6 +54,12 @@ final class Drawings {
         for view in views.allObjects { view.activeChanged() }
     }
 
+    /// A tool's settings are open. On Mac that takes the focus from the drawing, and it would fall to the words around it.
+    func choosing(_ isChoosing: Bool) {
+        editor?.keepsFocusAway = isChoosing
+        if !isChoosing { for view in views.allObjects { view.takeFocus() } }
+    }
+
     /// The one being drawn on may have been deleted, or its insertion undone.
     func documentChanged() { if let active, editor?.block(active) == nil { activate(nil) } }
 
@@ -62,11 +68,11 @@ final class Drawings {
     func drawing(_ file: UUID) -> PKDrawing? { ink[file] }
 
     /// One step of drawing in a block, which can be undone.
-    func drew(from old: PKDrawing, to new: PKDrawing, in block: UUID) {
-        guard let change = InkChange(from: old.strokes, to: new.strokes) else { return }
+    /// `missed` means other ink came while the pen was down, and isn't in `new`.
+    func drew(_ change: InkChange, to new: PKDrawing, in block: UUID, missed: Bool) {
         separate(block)
         guard let file = file(of: block) else { return }
-        set(new, file: file)
+        set(missed ? PKDrawing(strokes: change.reversed.undone(in: (ink[file] ?? PKDrawing()).strokes)) : new, file: file)
         editor?.recordUndo("Drawing", undo: { [weak self] in self?.apply(change, to: block) }, redo: { [weak self] in self?.apply(change.reversed, to: block) })
     }
 
@@ -80,7 +86,7 @@ final class Drawings {
 
     /// A copied block starts out sharing its ink. Drawing on it gives it ink of its own.
     private func separate(_ block: UUID) {
-        guard let editor, let source = editor.block(block)?.source, editor.document.blocks.count(where: { $0.source == source }) > 1 else { return }
+        guard let editor, let source = editor.block(block)?.source, editor.count(ofSource: source) > 1 else { return }
         let file = UUID()
         ink[file] = Self.file(source).flatMap { ink[$0] }
         editor.change(block, undoable: false) { $0.props["source"] = .string("\(file.uuidString).ink") }
@@ -154,6 +160,8 @@ extension InkChange {
 /// A space in a document to draw in. Everything is measured as if it were `width` across, and scaled to fit.
 struct DrawingEmbed: BlockEmbed {
     static let width = 720.0, newHeight = 260.0, shortest = 80.0
+    /// Kept clear below what's written.
+    static let room = 72.0
 
     /// Not needed for printing.
     let drawings: Drawings?
@@ -199,9 +207,16 @@ final class DrawingView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelega
     private let eraserRing = EraserRing()
     private let watcher = TouchWatcher()
     /// The ink as of the last step.
-    private var recorded = PKDrawing()
+    private var recorded = InkChange.Strokes([])
+    /// Stands in for the ink while the canvas changes size.
+    private let picture = UIImageView()
+    private var covered = CGRect.zero
+    private var coverTask: Task<Void, Never>?
+    private var fitTask: Task<Void, Never>?
     private var isShowing = false
+    /// From the pen coming down until its stroke is part of the ink.
     private var isDrawing = false
+    private var liftTask: Task<Void, Never>?
     private var waits = false
     private var heightBefore = 0.0
 
@@ -289,25 +304,83 @@ final class DrawingView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelega
         canvas.overrideUserInterfaceStyle = style
         canvas.tool = PKEraserTool(.vector)
         applyTool()
-        if !isDrawing { showInk() }
+        showInk()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
-        let scale = bounds.width / DrawingEmbed.width
-        // Taller than what shows, because PencilKit blanks and redraws its ink when its size changes, and this grows while someone writes.
-        canvas.frame = CGRect(x: 0, y: 0, width: bounds.width, height: (bounds.height / 800).rounded(.up) * 800)
-        if abs(canvas.zoomScale - scale) > 0.0001 {
-            canvas.minimumZoomScale = min(scale, canvas.minimumZoomScale)
-            canvas.maximumZoomScale = scale
-            canvas.minimumZoomScale = scale
-            canvas.zoomScale = scale
-        }
-        canvas.contentSize = canvas.frame.size
-        canvas.contentOffset = .zero
+        fitCanvas()
+        if canvas.contentSize != canvas.frame.size { canvas.contentSize = canvas.frame.size }
+        if canvas.contentOffset != .zero { canvas.contentOffset = .zero }
         message.frame = bounds.insetBy(dx: 12, dy: 0)
         grip.frame = CGRect(x: bounds.midX - 50, y: bounds.maxY - 22, width: 100, height: 26)
+    }
+
+    /// Makes the canvas taller than what shows, to have somewhere to grow into. Not much taller: it costs memory, several
+    /// times over.
+    private func fitCanvas() {
+        fitTask?.cancel()
+        let size = CGSize(width: bounds.width, height: ((bounds.height + 300) / 400).rounded(.up) * 400)
+        guard !isDrawing, canvas.frame.size != size else { return }
+        // Not between one stroke and the next, unless the room has nearly run out.
+        guard canvas.frame.width != size.width || canvas.frame.height < bounds.height + 80 || !isActive else {
+            fitTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(600))
+                if !Task.isCancelled, let self, !isDrawing { resizeCanvas(to: CGSize(width: bounds.width, height: size.height)) }
+            }
+            return
+        }
+        resizeCanvas(to: size)
+    }
+
+    private func resizeCanvas(to size: CGSize) {
+        cover()
+        let scale = size.width / DrawingEmbed.width
+        // Or PencilKit would stretch the old ink to the new size and let it settle.
+        UIView.performWithoutAnimation {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            canvas.frame = CGRect(origin: .zero, size: size)
+            // Before it's laid out, which is when PencilKit decides how much to draw. At the old scale it would leave some out.
+            if abs(canvas.zoomScale - scale) > 0.0001 {
+                canvas.minimumZoomScale = min(scale, canvas.minimumZoomScale)
+                canvas.maximumZoomScale = scale
+                canvas.minimumZoomScale = scale
+                canvas.zoomScale = scale
+            }
+            canvas.contentSize = size
+            canvas.contentOffset = .zero
+            canvas.layoutIfNeeded()
+            CATransaction.commit()
+        }
+    }
+
+    /// PencilKit blanks its ink when its size changes, and takes a moment to draw it again. A picture of it stands in until then.
+    private func cover() {
+        coverTask?.cancel()
+        if picture.superview == nil, window != nil, !canvas.drawing.strokes.isEmpty, canvas.zoomScale > 0 {
+            let shown = CGRect(origin: .zero, size: bounds.size * (1 / canvas.zoomScale)), area = canvas.drawing.bounds.intersection(shown)
+            guard !area.isNull, !area.isEmpty else { return }
+            traitCollection.performAsCurrent { picture.image = canvas.drawing.image(from: area, scale: canvas.zoomScale * traitCollection.displayScale) }
+            covered = area
+            insertSubview(picture, aboveSubview: canvas)
+            // Or both would show, and anything see-through would be twice as dark. Any less, and it wouldn't feel the next stroke.
+            canvas.alpha = 0.011
+        }
+        guard picture.superview != nil else { return }
+        picture.frame = covered.scaled(bounds.width / DrawingEmbed.width)
+        coverTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.uncover()
+        }
+    }
+
+    private func uncover() {
+        coverTask?.cancel()
+        picture.removeFromSuperview()
+        canvas.alpha = 1
     }
 
     // MARK: Showing
@@ -330,7 +403,7 @@ final class DrawingView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelega
         isShowing = true
         canvas.drawing = ink ?? PKDrawing()
         isShowing = false
-        recorded = canvas.drawing
+        recorded = InkChange.Strokes(canvas.drawing.strokes)
     }
 
     func activeChanged() {
@@ -339,10 +412,12 @@ final class DrawingView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelega
         grip.isHidden = !isActive
         if !isActive { eraserRing.isHidden = true }
         applyTool()
-        if isActive, window != nil { _ = becomeFirstResponder() }
+        takeFocus()
         // Giving up focus alone would hand it to the text around this, and bring the keyboard up.
         if !isActive, isFirstResponder { editor?.endEditing() }
     }
+
+    func takeFocus() { if isActive, window != nil, !isFirstResponder { _ = becomeFirstResponder() } }
 
     private func observeTools() {
         withObservationTracking { applyTool() } onChange: { [weak self] in Task { @MainActor in self?.observeTools() } }
@@ -370,32 +445,58 @@ final class DrawingView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelega
         DispatchQueue.main.async { [self] in drawings.activate(block.id) }
     }
 
-    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { isDrawing = true }
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        liftTask?.cancel()
+        liftTask = nil
+        isDrawing = true
+        fitTask?.cancel()
+        if drawings.tools.tool == .eraser { uncover() } else { canvas.alpha = 1 }
+    }
 
+    /// PencilKit says this a moment before it adds the stroke. Until it has, the ink on the canvas mustn't be touched, or the
+    /// stroke would be lost from the screen.
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        liftTask = Task { [weak self] in
+            // Nothing changes when the eraser meets no ink.
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { self?.finishStroke() }
+        }
+    }
+
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        guard !isShowing else { return }
+        if liftTask != nil { finishStroke() } else if !isDrawing || drawings.tools.tool != .eraser { record() }
+    }
+
+    private func finishStroke() {
+        liftTask?.cancel()
+        liftTask = nil
         isDrawing = false
         record()
         // Not before the stroke is done: the keyboard going away can move the page.
         if !isActive { drawings.activate(block.id) }
         if waits { showInk() }
+        setNeedsLayout()
     }
 
-    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { if !isShowing, !isDrawing { record() } }
-
     private func record() {
-        let ink = canvas.drawing
-        guard let change = InkChange(from: recorded.strokes, to: ink.strokes) else { return }
-        let old = recorded
-        recorded = ink
-        drawings.drew(from: old, to: ink, in: block.id)
+        let ink = canvas.drawing, strokes = InkChange.Strokes(ink.strokes)
+        guard let change = InkChange(from: recorded, to: strokes) else { return }
+        recorded = strokes
+        drawings.drew(change, to: ink, in: block.id, missed: waits)
         if change.new.isEmpty || drawings.tools.tool == .eraser {
             // Not from inside PencilKit's own callback, which still has the stroke to finish.
             Task { [drawings] in drawings.tools.returnEraser() }
             return
         }
-        // Always a little room left below what's written.
-        let needed = (ink.bounds.maxY + 60).rounded(.up)
-        if needed > DrawingEmbed.height(block) { editor?.change(block.id, undoable: false) { $0.props["height"] = .number(needed + 60) } }
+        makeRoom(below: ink.bounds.maxY)
+    }
+
+    /// Grows the drawing so there's always a little left below what's written.
+    private func makeRoom(below y: Double) {
+        var needed = (y + DrawingEmbed.room).rounded(.up)
+        if isDrawing { needed = min(needed, (canvas.frame.height * DrawingEmbed.width / bounds.width).rounded(.down)) }
+        if needed > DrawingEmbed.height(block) { editor?.change(block.id, undoable: false) { $0.props["height"] = .number(needed) } }
     }
 
     private func fingersTapped(_ count: Int) {
@@ -409,6 +510,8 @@ final class DrawingView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelega
 
     private func moved(_ touch: UITouch?) {
         let tools = drawings.tools
+        // Under the pen as it goes, and not only once it's lifted.
+        if isDrawing, tools.tool != .eraser, let touch, bounds.width > 0 { makeRoom(below: touch.location(in: self).y * DrawingEmbed.width / bounds.width) }
         guard let touch, tools.tool == .eraser, touch.type != .direct || (isActive && tools.fingerDraws) else { return eraserRing.isHidden = true }
         eraserRing.show(at: touch.preciseLocation(in: self), width: tools.erasesWholeStrokes ? EraserRing.wholeStrokeWidth : tools.eraserWidth)
     }

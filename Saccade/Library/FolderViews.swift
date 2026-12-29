@@ -28,15 +28,7 @@ struct FolderMenu: View {
         Button("Name and colour", systemImage: "pencil") { browser.sheet = .folder(folder, parent: folder.parent) }
         Button("Move to…", systemImage: "folder") { browser.sheet = .moveFolder(folder) }
         Divider()
-        Button("Delete folder", systemImage: "trash", role: .destructive) {
-            // Nothing to lose, nothing to ask.
-            let family = library.tree.family(of: folder.id)
-            if family.count == 1, library.notes(in: .folder(folder.id)).isEmpty, browser.place != .folder(folder.id) {
-                library.deleteFolder(folder.id, keepingNotes: true)
-            } else {
-                browser.deleting = folder
-            }
-        }
+        Button("Delete folder", systemImage: "trash", role: .destructive) { browser.delete(folder, from: library) }
     }
 }
 

@@ -173,6 +173,11 @@ enum InkColor {
         // As bright as it goes, and a little paler: pure blue is hard to read on black.
         return parts.map { String(format: "%02X", Int((($0 / high) * 0.6 + 0.4) * 255)) }.joined()
     }
+
+    /// How PencilKit shows a colour in dark mode, where it's left to turn black white by itself, or the other way round.
+    static func converted(_ hex: String, from old: UIUserInterfaceStyle, to new: UIUserInterfaceStyle) -> String {
+        old == new ? hex : PKInkingTool.convertColor(UIColor(hex: hex), from: old, to: new).hex
+    }
 }
 
 extension PKDrawing {

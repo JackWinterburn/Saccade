@@ -6,9 +6,16 @@ struct ToolPalette: View {
     let isBoard: Bool
     /// Only what a drawing inside a document needs.
     var isDrawing = false
+    /// Called when a tool's settings open, before anything else moves, and once they've closed.
+    var onSettings: (Bool) -> Void = { _ in }
     var onDone: (() -> Void)?
     @State private var settingsFor: Tool?
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// Ink in a document changes with the system's appearance. On a page it stays as it was written.
+    private var style: UIUserInterfaceStyle { isDrawing && colorScheme == .dark ? .dark : .light }
+    private var penColor: String { isDrawing ? InkColor.adapted(tools.penColor, toDark: false) ?? tools.penColor : tools.penColor }
 
     private struct Entry { let tool: Tool, title: LocalizedStringKey, symbol: String }
 
@@ -44,22 +51,26 @@ struct ToolPalette: View {
         .buttonStyle(.plain)
         .padding(4)
         .floatingBar()
+        .onChange(of: settingsFor) { _, tool in if tool == nil { onSettings(false) } }
     }
 
     private func pick(_ tool: Tool) {
         if tool == .eraser { tools.keepEraser() }
-        if tools.tool == tool, [.pen, .highlighter, .eraser, .laser].contains(tool) { settingsFor = tool } else { tools.tool = tool }
+        if tools.tool == tool, [.pen, .highlighter, .eraser, .laser].contains(tool) {
+            onSettings(true)
+            settingsFor = tool
+        } else { tools.tool = tool }
     }
 
     @ViewBuilder private func colorTick(_ tool: Tool) -> some View {
         let hex: String? = switch tool {
-        case .pen: tools.penColor
+        case .pen: penColor
         case .highlighter: tools.highlighterColor
         case .laser: tools.laserColor
         default: nil
         }
         if let hex {
-            Capsule().fill(Color(UIColor(hex: hex)))
+            Capsule().fill(Color(UIColor(hex: InkColor.converted(hex, from: .light, to: style))))
                 .overlay(Capsule().strokeBorder(Color.gray.opacity(0.6), lineWidth: 0.5))
                 .frame(width: 16, height: 4)
                 .offset(y: -3)
@@ -73,10 +84,10 @@ struct ToolPalette: View {
             case .pen:
                 Picker("Pen", selection: $tools.penStyle) { ForEach(PenStyle.allCases, id: \.self) { Text($0.label) } }
                     .pickerStyle(.segmented)
-                ColorRow(hex: tools.penColor, presets: isDrawing ? ToolState.penColors.filter { $0 != InkColor.white } : ToolState.penColors) { tools.penColor = $0 }
+                ColorRow(hex: penColor, presets: isDrawing ? ToolState.penColors.filter { $0 != InkColor.white } : ToolState.penColors, style: style) { tools.penColor = $0 }
                 LabeledContent("Width") { Slider(value: $tools.penWidth, in: 0.8...14).frame(width: 200) }
             case .highlighter:
-                ColorRow(hex: tools.highlighterColor, presets: ToolState.highlighterColors) { tools.highlighterColor = $0 }
+                ColorRow(hex: tools.highlighterColor, presets: ToolState.highlighterColors, style: style) { tools.highlighterColor = $0 }
                 LabeledContent("Width") { Slider(value: $tools.highlighterWidth, in: 8...40).frame(width: 200) }
             case .laser:
                 ColorRow(hex: tools.laserColor, presets: ToolState.laserColors) { tools.laserColor = $0 }

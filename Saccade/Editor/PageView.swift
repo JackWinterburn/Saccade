@@ -64,6 +64,9 @@ final class PageView: UIView {
     /// Called with the colour along the top edge once the page has been drawn.
     var onColor: ((UIColor) -> Void)?
 
+    /// Called once, when there's something to see.
+    var onDrawn: (() -> Void)?
+
     /// Lifted onto the canvas for editing, so hidden here.
     var liftedItem: UUID? { didSet { itemViews.forEach { $1.isHidden = $0 == liftedItem } } }
 
@@ -172,6 +175,8 @@ final class PageView: UIView {
                 let image = await renderer.background(page, rect: CGRect(origin: .zero, size: page.size), scale: scale)
                 guard !Task.isCancelled, let image else { return }
                 base.contents = image
+                onDrawn?()
+                onDrawn = nil
                 if page.pdfIndex != nil, let color = image.topColor {
                     surround.backgroundColor = color.cgColor
                     self.color = color
