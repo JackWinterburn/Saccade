@@ -56,6 +56,15 @@ final class TextNote {
             let folded = editor?.folded.map(\.uuidString) ?? []
             if folded.isEmpty { UserDefaults.standard.removeObject(forKey: foldedKey) } else { UserDefaults.standard.set(folded, forKey: foldedKey) }
         }
+        // Nor is which tab is open.
+        let tabsKey = "tabs.\(id.uuidString)"
+        for (tabs, open) in UserDefaults.standard.dictionary(forKey: tabsKey) as? [String: String] ?? [:] { if let tabs = UUID(uuidString: tabs) { editor.openTabs[tabs] = open } }
+        editor.onOpenTab = { [weak editor, weak drawings] in
+            drawings?.activate(nil)
+            guard let editor else { return }
+            let open = editor.openTabs.filter { editor.block($0.key) != nil }.map { ($0.key.uuidString, $0.value) }
+            if open.isEmpty { UserDefaults.standard.removeObject(forKey: tabsKey) } else { UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: open), forKey: tabsKey) }
+        }
         let link = BlockInsert("Link to note", symbol: "link", aliases: ["page", "reference", "backlink"], typed: "[[") { [weak self] _ in self?.isLinking = true }
         editor.inserts = [link, BlockInsert("Drawing", symbol: "scribble", aliases: ["handwriting", "ink", "sketch", "pencil", "whiteboard"]) { [weak drawings] _ in drawings?.insert() }]
         editor.blockActions = blockActions
