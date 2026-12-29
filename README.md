@@ -125,6 +125,8 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 
 **Tables.** Type `/table`. Tab and Return move on, and add a row at the end. The table button in the bar at the bottom adds, moves and deletes rows and columns, colours cells, merges them, and adds header rows and columns. Drag a column's edge to change its width, and double-click it to go back. To select several cells, drag across them with a mouse, use Shift with a click or an arrow, or choose **Select cells** and drag the corner.
 
+**Equations.** Type `$$` on an empty line, or `/equation`, then write LaTeX such as `\frac{a}{b}` and press Return. For one among the words, type `$x^2$`, or select the words and press ⌥⌘E. Tap an equation to change it. Prices such as $5 stay as they are.
+
 **Photos.** Tap or click a photo, then drag either side to resize it, or press **…** to align it, add a caption, describe it for VoiceOver, replace it or see it full screen. Esc closes the full-screen view.
 
 **Page style.** **More (…) > Page style** has the font, small text and full width, for this document only. The number of words is at the bottom of the same menu, or of the words selected.
@@ -142,6 +144,7 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 | ⌘B ⌘I ⌘U | Bold, italic, underline |
 | ⇧⌘X ⇧⌘H ⌘E ⇧⌘K | Strikethrough, highlight, code, link |
 | ⇧⌘C | Last colour used |
+| ⌥⌘E | Equation in the line |
 | ⌥⌘0 to ⌥⌘9 | Text, headings 1 to 3, to-do, bullets, numbers, quote, code, callout |
 | Tab ⇧Tab | Indent, outdent |
 | ⌥⌘↑ ⌥⌘↓ | Move the block |

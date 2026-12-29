@@ -182,7 +182,8 @@ struct PaletteItems {
             return item(.turnInto(kind), "Turn into \(name)", words: "block format", isOn: editor.state.kind == kind)
         }
         items += [item(.turnInto(.table), "Add a table", words: "insert grid"), item(.turnInto(.divider), "Add a divider", words: "insert line rule"),
-                  item(.turnInto(.contents), "Add a table of contents", words: "insert toc outline index headings")]
+                  item(.turnInto(.contents), "Add a table of contents", words: "insert toc outline index headings"),
+                  item(.turnInto(.equation), "Add an equation", words: "insert maths math latex formula"), item(.inlineEquation, "Add an inline equation", words: "insert maths math latex formula")]
         items += [item(.moveUp, "Move block up"), item(.moveDown, "Move block down"), item(.duplicate, "Duplicate block"),
                   item(.fold, words: "collapse heading"), item(.delete, "Delete block")]
         return items
