@@ -16,6 +16,17 @@ struct TextNoteView: View {
                 .picksPhotos(from: $note.replacementSource) { await note.replacePhoto($0) } onError: { note.errorMessage = $0 }
             VStack(spacing: 0) {
                 topBar
+                if let adding = note.adding {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Adding \(adding)").font(.footnote).lineLimit(1).truncationMode(.middle)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .floatingBar()
+                    .padding(.top, 8)
+                    .accessibilityElement(children: .combine)
+                }
                 Spacer(minLength: 0)
                 if note.drawings.active != nil {
                     ToolPalette(tools: note.drawings.tools, isBoard: false, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }

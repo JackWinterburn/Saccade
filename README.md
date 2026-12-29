@@ -118,7 +118,7 @@ Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item 
 - **Move a block:** drag the dots beside it. Anything indented beneath it comes too.
 - **Change or delete a block:** tap or click the dots. You can also copy a link to the block there, or move it to another document with everything indented beneath it.
 - **Change a callout:** tap its icon to choose another, or an emoji, and a colour.
-- **Export:** **More (…)**, as a PDF or Markdown. With photos or drawings, Markdown comes as a zip.
+- **Export:** **More (…)**, as a PDF or Markdown. With photos, drawings or files, Markdown comes as a zip.
 
 Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
 
@@ -127,6 +127,10 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 **Tables.** Type `/table`. Tab and Return move on, and add a row at the end. The table button in the bar at the bottom adds, moves and deletes rows and columns, colours cells, merges them, and adds header rows and columns. Drag a column's edge to change its width, and double-click it to go back. To select several cells, drag across them with a mouse, use Shift with a click or an arrow, or choose **Select cells** and drag the corner.
 
 **Photos.** Tap or click a photo, then drag either side to resize it, or press **…** to align it, add a caption, describe it for VoiceOver, replace it or see it full screen. Esc closes the full-screen view.
+
+**Web bookmarks.** Type `/bookmark` and give an address, or paste one on an empty line and press **Show as bookmark**. The page is looked up then, and again only if you choose **Refresh**. What it said is kept in the document, so it shows offline and on your other devices. The website sees an ordinary request from your connection, with nothing about you or the document.
+
+**Files.** Type `/file`, `/pdf`, `/audio` or `/video`, or drag files in. Tap one to open it, and press **…** to share it or save a copy, or to show a PDF's pages or a player in the document. Files are copied into the document and sync with it, however large. Saccade asks first about any over 250 MB, because of the room they take on every device.
 
 **Page style.** **More (…) > Page style** has the font, small text and full width, for this document only. The number of words is at the bottom of the same menu, or of the words selected.
 
