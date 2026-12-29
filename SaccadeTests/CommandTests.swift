@@ -20,7 +20,7 @@ import UIKit
     @Test func shortcutsKeepClearOfTheSystemAndOfDocuments() {
         #expect(FormatMenu.entries.first { $0.command == .link }?.shortcut?.label == "⇧⌘K", "⌘K is the palette, so links have moved")
         #expect(FormatMenu.entries.first { $0.command == .turnInto(.code) }?.shortcut?.label == "⌥⌘8" && FormatMenu.entries.first { $0.command == .turnInto(.callout) }?.shortcut?.label == "⌥⌘9")
-        #expect(BlockCommand.kinds.filter { kind in FormatMenu.entries.first { $0.command == .turnInto(kind) }?.shortcut == nil } == [.heading4], "⌥⌘4 is a to-do")
+        #expect(BlockCommand.kinds.filter { kind in FormatMenu.entries.first { $0.command == .turnInto(kind) }?.shortcut == nil } == [.heading4, .toggle], "⌥⌘4 is a to-do")
         #expect(FormatMenu.entries.first { $0.command == .inlineEquation }?.shortcut?.label == "⌥⌘E")
         let keys = FormatMenu.entries.compactMap(\.shortcut)
         #expect(Set(keys).count == keys.count)

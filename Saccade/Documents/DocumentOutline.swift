@@ -6,6 +6,8 @@ struct DocumentOutline: View {
     let editor: BlockEditor
     @State private var headings: [BlockEditor.Heading] = []
     @State private var folded: Set<UUID> = []
+    /// The headings, and the toggles, which aren't listed.
+    @State private var foldable: Set<UUID> = []
     @State private var isFloating = true
     @Environment(\.dismiss) private var dismiss
 
@@ -25,9 +27,11 @@ struct DocumentOutline: View {
                 }
                 .frame(maxHeight: 420)
                 .fixedSize(horizontal: false, vertical: headings.count < 10)
+            }
+            if !foldable.isEmpty {
                 Divider()
                 HStack {
-                    Button("Fold all") { fold(Set(headings.map(\.id))) }.disabled(folded.count == headings.count)
+                    Button("Fold all") { fold(foldable) }.disabled(folded.count == foldable.count)
                     Spacer()
                     Button("Unfold all") { fold([]) }.disabled(folded.isEmpty)
                 }
@@ -41,7 +45,8 @@ struct DocumentOutline: View {
         .frame(width: 300)
         .onAppear {
             isFloating = editor.settings.floatingContents ?? editor.floatsContents
-            (headings, folded) = (editor.headings, editor.folded.intersection(editor.headings.map(\.id)))
+            (headings, foldable) = (editor.headings, editor.foldable)
+            folded = editor.folded.intersection(foldable)
         }
     }
 

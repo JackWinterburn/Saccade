@@ -14,7 +14,7 @@ import UIKit
         #expect(saved.blocks.contains { $0.kind == .equation } && saved.blocks[0].text.runs.compactMap(\.equations) == [["E=mc^2"]])
         #expect(library.words[text.note.id]?.contains("mc^2") == true && library.words[text.note.id]?.contains("\\zeta") == true)
         let markdown = try String(contentsOf: await text.exportMarkdown(), encoding: .utf8)
-        #expect(markdown.contains("Energy $E=mc^2$ costs $5 or $6.") && markdown.contains("$$\n\\zeta(s)"), "\(markdown)")
+        #expect(markdown.contains("Energy $E=mc^2$ costs \\$5 or \\$6.") && markdown.contains("$$\n\\zeta(s)"), "\(markdown)")
         #expect(PDFDocument(url: try await text.exportPDF())?.pageCount == 1)
     }
 

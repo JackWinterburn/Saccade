@@ -90,7 +90,7 @@ Notes are kept in a `Saccade` folder there. Each page is its own file, so editin
 
 Documents are combined block by block. If both devices changed the same paragraph, you get both versions, one after the other, to choose between.
 
-Update Saccade on every device at the same time. A version from before tables and drawings existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
+Update Saccade on every device at the same time. A version from before tables, drawings or toggles existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
 
 ## Pages and paper
 
@@ -112,7 +112,7 @@ The red line under a PDF in the library shows how far through it you are. It goe
 
 Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item is a block.
 
-- **Add a block:** press `/` and choose, or type what you want in Markdown: `# ` for a heading, `- ` for a list, `[] ` for a to-do, `> ` for a quote.
+- **Add a block:** press `/` and choose, or type what you want in Markdown: `# ` for a heading, `- ` for a list, `[] ` for a to-do, `> ` for a quote, `>> ` for a toggle list.
 - **Style words:** use the bar at the bottom, or type `**bold**`, `*italic*` or `` `code` ``.
 - **Colour words or blocks:** the palette button in the same bar colours the words you've selected, or what's behind them. For a whole block, type `/red` or `/blue background`, or use its menu.
 - **Move a block:** drag the dots beside it. Anything indented beneath it comes too.
@@ -136,7 +136,11 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 
 **Page style.** **More (…) > Page style** has the font, small text and full width, for this document only. The number of words is at the bottom of the same menu, or of the words selected.
 
-**Folding.** The arrow beside a heading hides everything under it. The **Outline** button at the top lists the headings, to go to one or to fold them all. What you fold stays folded on that device only.
+**Code.** Type three backticks, and the language if you like, then Return. The buttons in the corner change the language and copy the code.
+
+**Dates and emoji.** Type `@` and a date, such as `@friday` or `@3 March`, and choose it from the list. Tap a date to change it. For an emoji, type `:` and the start of its name.
+
+**Folding.** The arrow beside a heading hides everything under it, and the triangle beside a toggle hides what's indented beneath it. The **Outline** button at the top lists the headings, to go to one or to fold everything. What you fold stays folded on that device only.
 
 **Links between notes.** Type `[[` and choose a note, or make a new one. The note it leads to has **Linked from** in its **More (…)** menu, to go back. Links keep working when a note is renamed or moved.
 
@@ -154,7 +158,7 @@ Text pasted from a website, Notion or Markdown keeps its formatting. Search in t
 | Tab ⇧Tab | Indent, outdent |
 | ⌥⌘↑ ⌥⌘↓ | Move the block |
 | ⌘D ⌘↩ | Duplicate, mark as done |
-| ⌥⌘T | Fold or unfold the section |
+| ⌥⌘T | Fold or unfold the section or toggle |
 | ⇧⌘O | Outline |
 | Esc | Select the block |
 
