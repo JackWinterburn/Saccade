@@ -66,8 +66,7 @@ extension Library {
         let links = document.noteLinks, there = Set(links.compactMap(\.mark))
         let new = highlights.filter { !there.contains($0.mark.id) }
         guard !new.isEmpty else { return 0 }
-        var blocks = document.blocks
-        while let last = blocks.last, last.kind == .paragraph, last.text.isEmpty, last.place == nil { blocks.removeLast() }
+        var blocks: [Block] = []
         // In a document about other things too, say where these are from.
         if document.blocks.contains(where: { !$0.isBlank }), !links.contains(where: { $0.note == source.id }) {
             blocks.append(Block(.heading2, RichText([.init(source.title, link: NoteLink(note: source.id).address)])))
@@ -80,7 +79,8 @@ extension Library {
     func append(_ new: [Block], to target: Note) async throws {
         var document = try await disk.document(target.id) ?? BlockDocument()
         var blocks = document.blocks
-        while blocks.last?.isBlank == true { blocks.removeLast() }
+        // One in a column keeps the column open.
+        while let last = blocks.last, last.isBlank, last.place == nil { blocks.removeLast() }
         document.update(to: blocks + new, by: device)
         let saved = try await disk.save(document, for: target.id)
         var note = notes.first { $0.id == target.id } ?? target
