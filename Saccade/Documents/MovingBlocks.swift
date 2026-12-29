@@ -62,7 +62,7 @@ extension TextNote {
         var names: [String: String] = [:], result: [Block] = []
         for var block in blocks {
             for name in Set(block.props.values.flatMap(\.fileNames)) where names[name] == nil { names[name] = try await disk.copyFile(name, from: note.id, to: target) }
-            if let source = block.source, !source.contains("://"), names[source] == nil { throw LibraryError.missingFile }
+            guard block.sources.allSatisfy({ $0.contains("://") || names[$0] != nil }) else { throw LibraryError.missingFile }
             block.props = block.props.mapValues { $0.renaming(names) }
             let home = home(block)
             block.id = ids[block.id] ?? UUID()

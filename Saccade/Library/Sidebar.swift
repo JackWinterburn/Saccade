@@ -135,7 +135,7 @@ struct Sidebar: View {
     private func noteRow(_ note: Note, _ depth: Int, in place: Place) -> some View {
         let isOn = note.id == open?.id
         return Button { if !isOn { actions.open(note) } } label: {
-            Label { Text(note.title).lineLimit(1) } icon: { Image(systemName: note.kind.symbol).foregroundStyle(isOn ? Theme.accent : Theme.quiet) }
+            Label { Text(note.title).lineLimit(1) } icon: { NoteIcon(note: note, library: library).foregroundStyle(isOn ? Theme.accent : Theme.quiet) }
                 .foregroundStyle(Theme.ink)
                 .fontWeight(isOn ? .semibold : .regular)
                 .frame(maxWidth: .infinity, alignment: .leading)

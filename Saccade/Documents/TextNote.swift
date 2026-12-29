@@ -27,6 +27,11 @@ final class TextNote {
     @ObservationIgnored var fetcher: any LinkFetching = WebLinkFetcher()
     /// Asks whether a very large file should be added.
     @ObservationIgnored var confirmsLarge: (_ name: String, _ bytes: Int) async -> Bool = TextNote.askAboutLarge
+    /// Choosing a picture for the cover.
+    var coverSource: PhotoSource?
+    /// The template button being changed, and choosing a photo to go in it.
+    var template: TemplateDraft?
+    var templatePhotoSource: PhotoSource?
     private(set) var isExporting = false
     @ObservationIgnored private var textDirty = false
     @ObservationIgnored private var noteDirty = false
@@ -76,6 +81,7 @@ final class TextNote {
         editor.onImageData = { [weak self] data in Task { await self?.addPhoto(data) } }
         editor.onImageFile = { [weak self] source, data in Task { await self?.keep(data, as: source) } }
         setUpMedia()
+        offerHeader()
     }
 
     /// Takes in changes from other devices, until it's closed.
@@ -158,6 +164,7 @@ final class TextNote {
         (textDirty, noteDirty) = (false, false)
         note.modifiedAt = Date()
         note.editedAt = note.modifiedAt
+        note.icon = document.settings.icon
         do {
             try await drawings.save()
         } catch {

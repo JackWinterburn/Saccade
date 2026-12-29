@@ -41,6 +41,8 @@ final class Library {
     private(set) var places: [UUID: LastSeen] = [:]
     /// What each document says, for searching.
     private(set) var words: [UUID: String] = [:]
+    /// The emoji of each document that has been read, or that it has none.
+    private var icons: [UUID: String?] = [:]
     /// The notes each document links to.
     private var links: [UUID: Set<UUID>] = [:]
     /// What was last on screen on this device, read from the defaults once.
@@ -224,6 +226,14 @@ final class Library {
         words[note.id] = document.plainText
         links[note.id] = Set(document.noteLinks.map(\.note))
         wordsAsOf[note.id] = note.modifiedAt
+        // Setting it, even to the same, redraws every list of notes.
+        if icons[note.id] != .some(document.settings.icon) { icons[note.id] = .some(document.settings.icon) }
+    }
+
+    /// A document's own emoji. What it says itself goes before what its note says, which an older version of the app forgets.
+    func icon(of note: Note) -> String? {
+        if let known = icons[note.id] { return known }
+        return note.kind.isText ? note.icon : nil
     }
 
     /// The notes with a link to this one, by name.
@@ -501,7 +511,7 @@ final class Library {
         folders = [:]
         readings = [:]
         places = [:]
-        (words, links, wordsAsOf) = ([:], [:], [:])
+        (words, links, wordsAsOf, icons) = ([:], [:], [:], [:])
         loaded = false
         startWatching()
     }

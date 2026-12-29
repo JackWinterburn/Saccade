@@ -36,6 +36,7 @@ struct TextNoteView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .picksPhotos(from: $note.coverSource) { await note.setCover($0) } onError: { note.errorMessage = $0 }
         }
         .picksPhotos(from: $note.photoSource) { await note.addPhoto($0) } onError: { note.errorMessage = $0 }
         .onAppear {
@@ -44,6 +45,11 @@ struct TextNoteView: View {
         }
         .sheet(isPresented: $note.isLinking) { editor.focus() } content: {
             NotePicker(library: note.library, title: "Link to note") { $0.id != note.note.id } onPick: { note.link(to: $0) } onCreate: { note.link(toNew: $0) }
+        }
+        .sheet(item: $note.template) { draft in
+            TemplateEditor(draft)
+                .picksPhotos(from: $note.templatePhotoSource) { await note.addPhoto($0, to: draft) } onError: { note.errorMessage = $0 }
+                .modifier(NoteAlert(note: note))
         }
         .onChange(of: AppState.shared.preferences.floatingContents) { _, floats in editor.floatsContents = floats }
         .sheet(isPresented: Binding { note.moving != nil } set: { if !$0 { note.moving = nil } }) {
@@ -54,9 +60,7 @@ struct TextNoteView: View {
         // Back to the words.
         .onChange(of: editor.state.isEditing) { _, isEditing in if isEditing { note.drawings.activate(nil) } }
         .onChange(of: scenePhase) { _, phase in if phase == .background { note.suspend() } }
-        .alert("Something went wrong", isPresented: Binding { note.errorMessage != nil } set: { if !$0 { note.errorMessage = nil } }) {
-            Button("OK") {}
-        } message: { Text(note.errorMessage ?? "") }
+        .modifier(NoteAlert(note: note, isCovered: note.template != nil))
     }
 
     private var topBar: some View {
@@ -75,6 +79,8 @@ struct TextNoteView: View {
                         ActionButton(.redo)
                         ActionButton(.drawing)
                     }
+                    ActionButton(.icon)
+                    ActionButton(.cover)
                     PageStyleMenu(editor: editor, offersWidth: sizeClass == .regular)
                     NoteSection(library: note.library, note: note.note)
                     Divider()

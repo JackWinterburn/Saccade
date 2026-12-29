@@ -13,6 +13,7 @@ Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native
 - **Draw neat shapes.** Hold still at the end of a rough line, circle, box or arrow and it straightens itself out. Shapes snap together at their corners, and can be filled with colour and written in.
 - **Write your own notes.** Ruled, grid, dotted or plain notebooks, and large whiteboards, on white or black paper. Pages fill the screen from edge to edge.
 - **Type documents.** Headings, lists, to-dos, code and photos, in blocks you can drag around. Made for a keyboard, with room for handwriting too.
+- **Make them yours.** Give a document an emoji and a cover, and add buttons that put in blocks you use often.
 - **Connect them.** Link one note to another, and collect a PDF's highlights in a document that leads back to each page.
 - **Point things out.** A laser pointer draws glowing lines that fade by themselves.
 - **Keep them in folders.** Nest folders as deep as you like, colour them, and mix any kinds of note inside.

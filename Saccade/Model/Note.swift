@@ -121,6 +121,8 @@ struct Note: Codable, Identifiable, Hashable, Sendable {
     /// When it was put there. Kept apart from edits, so writing on one device can't undo filing on another.
     var filedAt: Date?
     var pages: [Page]
+    /// A document's emoji, copied from its settings, so a list of notes can show it before any of them have been read.
+    var icon: String?
 
     var lastEdited: Date { editedAt ?? modifiedAt }
 
