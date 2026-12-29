@@ -53,7 +53,7 @@ import UIKit
     }
 
     /// The document has the keyboard when a photo is opened, and would keep Esc for itself.
-    @Test func escClosesAPhotoSeenFullScreen() async throws {
+    @Test(arguments: [false, true]) func escClosesAPhotoSeenFullScreen(onceOpen: Bool) async throws {
         let library = library(), text = try await TextNote.open(library.createDocument(), in: library)
         await text.addPhoto(photo())
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -71,12 +71,16 @@ import UIKit
         _ = action.actionHandler?(action)
         let viewer = try #require(root.presentedViewController)
         try await wait { viewer.isFirstResponder }
-        #expect(viewer.isFirstResponder && !text.editor.state.isEditing)
+        // It has the keyboard before it has finished opening, so a quick Esc comes in the middle of that.
+        if onceOpen { try await wait { !viewer.isBeingPresented } }
+        #expect(viewer.isFirstResponder && !text.editor.state.isEditing && viewer.isBeingPresented != onceOpen)
         let escape = try #require(viewer.keyCommands?.first { $0.input == UIKeyCommand.inputEscape })
         // To whatever has the keyboard, as a real key goes.
         #expect(UIApplication.shared.sendAction(escape.action!, to: nil, from: escape, for: nil))
         try await wait { root.presentedViewController == nil }
         #expect(root.presentedViewController == nil && !text.editor.keepsFocusAway)
+        try await wait { text.editor.state.isEditing }
+        #expect(text.editor.state.isEditing, "the caret comes back")
     }
 
     @Test func searchLooksInsideDocuments() async throws {
