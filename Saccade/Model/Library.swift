@@ -71,6 +71,8 @@ final class Library {
     var paper: PaperDefaults { didSet { defaults.set(try? JSONEncoder().encode(paper), forKey: "paperDefaults") } }
     /// The colour of paper that new notebooks and whiteboards start with. Those there already keep their own.
     var paperTheme: NoteTheme { didSet { defaults.set(paperTheme.rawValue, forKey: "paperTheme") } }
+    /// The font and so on that new documents start with. It's written into each one, so changing this later leaves them be.
+    var pageStyle: PageStyle { didSet { defaults.set(try? JSONEncoder().encode(pageStyle.values), forKey: "pageStyle") } }
     @ObservationIgnored var appIsDark: () -> Bool = { false }
     private static let bookmarkKey = "libraryFolderBookmark"
     private static let includedKey = "includedVersions"
@@ -81,6 +83,7 @@ final class Library {
         device = defaults.string(forKey: "deviceID") ?? String(UUID().uuidString.prefix(8))
         defaults.set(device, forKey: "deviceID")
         paper = defaults.data(forKey: "paperDefaults").flatMap { try? JSONDecoder().decode(PaperDefaults.self, from: $0) } ?? PaperDefaults()
+        pageStyle = PageStyle(defaults.data(forKey: "pageStyle").flatMap { try? JSONDecoder().decode([String: JSONValue].self, from: $0) } ?? [:])
         // Before there was a setting, it was whichever had been used last.
         paperTheme = defaults.string(forKey: "paperTheme").flatMap(NoteTheme.init) ?? (defaults.bool(forKey: "darkPaper") ? .dark : .light)
         if let (folder, scope) = Self.resolveBookmark(in: defaults) {
@@ -250,14 +253,15 @@ final class Library {
     }
 
     func createDocument(in folder: UUID? = nil) async throws -> Note {
-        try await add(Note(title: Note.untitledDocument, kind: .document, folder: folder, pages: []))
+        try await createDocument(titled: Note.untitledDocument, in: folder)
     }
 
     func createDocument(titled title: String, _ blocks: [Block] = [], in folder: UUID?) async throws -> Note {
         let note = Note(title: title, kind: .document, folder: folder, pages: [])
-        if !blocks.isEmpty {
-            var document = BlockDocument()
-            document.update(to: blocks, by: device)
+        var document = BlockDocument()
+        document.set(pageStyle, by: device)
+        if !blocks.isEmpty { document.update(to: blocks, by: device) }
+        if !blocks.isEmpty || !document.settings.isEmpty {
             // First, so there's never a note without what's in it.
             try await disk.save(document, for: note.id)
             index(document, for: note)
