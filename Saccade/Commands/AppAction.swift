@@ -1,3 +1,4 @@
+import Forme
 import SwiftUI
 import UIKit
 
@@ -12,7 +13,7 @@ enum AppAction: String, CaseIterable {
     case select, pen, highlighter, eraser, lasso, text, laser
     case readNormally, wordByWord, followAlong
     case toggleReading, stopReading, previousSentence, nextSentence, faster, slower, highlightSentence, noteSentence
-    case outline, drawing, link
+    case outline, drawing, link, standardFont, serifFont, monoFont, smallText, fullWidth
     case palette, sidebar, settings, shortcuts, sync
 
     enum Group: String, CaseIterable {
@@ -93,6 +94,11 @@ enum AppAction: String, CaseIterable {
         case .outline: Info(title: "Outline", symbol: "list.bullet.indent", group: .document, shortcut: Shortcut("o", [.command, .shift]), words: "headings contents fold")
         case .drawing: Info(title: "Add a drawing", symbol: "scribble", group: .document, words: "sketch ink handwriting insert")
         case .link: Info(title: "Link to a note", symbol: "link.badge.plus", group: .document, words: "insert reference backlink")
+        case .standardFont: Info(title: "Default font", symbol: "textformat", group: .document, words: "page style typeface sans")
+        case .serifFont: Info(title: "Serif font", symbol: "textformat", group: .document, words: "page style typeface")
+        case .monoFont: Info(title: "Mono font", symbol: "textformat", group: .document, words: "page style typeface monospaced")
+        case .smallText: Info(title: "Small text", symbol: "textformat.size.smaller", group: .document, words: "page style size")
+        case .fullWidth: Info(title: "Full width", symbol: "arrow.left.and.right", group: .document, words: "page style wide column")
 
         case .palette: Info(title: "Search and commands", symbol: "command", group: .app, shortcut: Shortcut("k", .command), words: "palette find")
         case .sidebar: Info(title: "Show or hide sidebar", symbol: "sidebar.left", group: .app, shortcut: Shortcut("s", [.command, .control]), words: "list notes toggle")
@@ -105,6 +111,7 @@ enum AppAction: String, CaseIterable {
     static func all(in group: Group) -> [AppAction] { allCases.filter { $0.group == group } }
 
     private static let tools: [AppAction: Tool] = [.select: .read, .pen: .pen, .highlighter: .highlighter, .eraser: .eraser, .lasso: .lasso, .text: .text, .laser: .laser]
+    private static let fonts: [AppAction: DocumentFont] = [.standardFont: .standard, .serifFont: .serif, .monoFont: .mono]
 
     // MARK: In the app as it stands
 
@@ -125,7 +132,10 @@ enum AppAction: String, CaseIterable {
 
     @MainActor func isOn(in app: AppState) -> Bool {
         if let tool = Self.tools[self] { return app.model?.tools.tool == tool }
+        if let font = Self.fonts[self] { return app.document?.editor.pageStyle.font == font }
         return switch self {
+        case .smallText: app.document?.editor.pageStyle.isSmall == true
+        case .fullWidth: app.document?.editor.pageStyle.isWide == true
         case .darkPaper: app.model?.usesDarkPaper == true
         case .readNormally: app.model.map { $0.canRead && $0.readingMode == nil } ?? false
         case .wordByWord: app.model?.canRead == true && app.model?.readingMode == .words
@@ -157,7 +167,7 @@ enum AppAction: String, CaseIterable {
         case .readNormally, .wordByWord, .followAlong: return onPage && model?.canRead == true
         case .toggleReading: return model?.canRead == true && model?.readingMode != nil
         case .stopReading, .previousSentence, .nextSentence, .faster, .slower, .highlightSentence, .noteSentence: return model?.isReading == true
-        case .outline, .drawing, .link: return app.document != nil
+        case .outline, .drawing, .link, .standardFont, .serifFont, .monoFont, .smallText, .fullWidth: return app.document != nil
         case .sidebar: return app.fitsSidebar
         }
     }
@@ -168,6 +178,10 @@ enum AppAction: String, CaseIterable {
         if let tool = Self.tools[self] {
             if tool == .eraser { model?.tools.keepEraser() }
             model?.tools.tool = tool
+            return
+        }
+        if let font = Self.fonts[self] {
+            document?.editor.pageStyle.font = font
             return
         }
         switch self {
@@ -214,12 +228,14 @@ enum AppAction: String, CaseIterable {
         case .outline: document?.showsOutline = true
         case .drawing: document?.drawings.insert()
         case .link: document?.isLinking = true
+        case .smallText: document?.editor.pageStyle.isSmall.toggle()
+        case .fullWidth: document?.editor.pageStyle.isWide.toggle()
         case .palette: app.togglePalette()
         case .sidebar: app.toggleSidebar()
         case .settings: app.showSettings()
         case .shortcuts: app.showSettings(.shortcuts)
         case .sync: app.showSettings(.sync)
-        case .select, .pen, .highlighter, .eraser, .lasso, .text, .laser: break
+        case .select, .pen, .highlighter, .eraser, .lasso, .text, .laser, .standardFont, .serifFont, .monoFont: break
         }
     }
 }
