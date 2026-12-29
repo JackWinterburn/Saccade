@@ -187,7 +187,7 @@ struct PaletteItems {
                   item(.turnInto(.contents), "Add a table of contents", words: "insert toc outline index headings"),
                   item(.turnInto(.template), "Add a template button", words: "insert repeat copy")]
         items += [item(.moveUp, "Move block up"), item(.moveDown, "Move block down"), item(.duplicate, "Duplicate block"),
-                  item(.fold, words: "collapse heading"), item(.delete, "Delete block")]
+                  item(.fold, words: "collapse heading toggle"), item(.delete, "Delete block")]
         return items
     }
 
