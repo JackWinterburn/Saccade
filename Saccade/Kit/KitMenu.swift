@@ -183,16 +183,19 @@ private struct KitMenuRow<RowLabel: View>: View {
     @State private var hasIcon = false
 
     var body: some View {
+        // Taken apart out here: inside the button below, a button style's `configuration.label` would mean that button's own.
+        Group(subviews: label) { parts in button(parts) }
+    }
+
+    private func button(_ parts: SubviewsCollection) -> some View {
         Button(role: role, action: action) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Group(subviews: label) { parts in
-                        ForEach(parts) { part in
-                            if part.id == parts.first?.id {
-                                part
-                            } else {
-                                part.font(.kit(.detail)).foregroundStyle(Theme.inkThree).padding(.leading, hasIcon ? 31 : 0)
-                            }
+                    ForEach(parts) { part in
+                        if part.id == parts.first?.id {
+                            part
+                        } else {
+                            part.font(.kit(.detail)).foregroundStyle(Theme.inkThree).padding(.leading, hasIcon ? 31 : 0)
                         }
                     }
                 }
@@ -207,8 +210,6 @@ private struct KitMenuRow<RowLabel: View>: View {
             .frame(minHeight: 44)
         }
         .buttonStyle(KitMenuFill(isCurrent: menu?.current == id || isHovered))
-        // The list's style reaches this button too, and would wrap a row in a row whose choice goes nowhere.
-        .environment(\.kitIsOwnButton, true)
         .onPreferenceChange(KitHasIcon.self) { hasIcon = $0 }
         .onHover { isHovered = $0 && isEnabled }
         .id(id)
@@ -241,14 +242,9 @@ private struct KitMenuButtonStyle: PrimitiveButtonStyle {
     private struct Face: View {
         let configuration: Configuration
         @Environment(KitMenuModel.self) private var menu: KitMenuModel?
-        @Environment(\.kitIsOwnButton) private var isOwnButton
 
         var body: some View {
-            if isOwnButton {
-                Button(configuration)
-            } else {
-                KitMenuRow(role: configuration.role, action: { menu?.choose { configuration.trigger() } }) { configuration.label }
-            }
+            KitMenuRow(role: configuration.role, action: { menu?.choose { configuration.trigger() } }) { configuration.label }
         }
     }
 }
@@ -333,8 +329,6 @@ struct KitMenuChoice<Value: Hashable>: View {
 extension EnvironmentValues {
     /// Shown at the end of a menu's row.
     @Entry var kitShortcut: String?
-    /// Set on the buttons a menu or dialog draws itself, so its button style leaves them alone.
-    @Entry var kitIsOwnButton = false
 }
 
 extension View {

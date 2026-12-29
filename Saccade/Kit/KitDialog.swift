@@ -229,18 +229,17 @@ private struct KitDialogButtonStyle: PrimitiveButtonStyle {
         let configuration: Configuration
         @Environment(KitDialogModel.self) private var model: KitDialogModel?
         @Environment(\.isEnabled) private var isEnabled
-        @Environment(\.kitIsOwnButton) private var isOwnButton
         @State private var id = UUID()
 
-        @ViewBuilder var body: some View {
-            if isOwnButton { Button(configuration) } else { button }
+        var body: some View {
+            // Taken apart out here: inside the button below, `configuration.label` would mean that button's own.
+            Group(subviews: configuration.label) { parts in button(parts) }
         }
 
-        private var button: some View {
+        private func button(_ parts: SubviewsCollection) -> some View {
             let role = configuration.role, trigger = { configuration.trigger() }
-            return Button(role: role) { model?.choose(trigger) } label: { configuration.label.frame(maxWidth: .infinity) }
+            return Button(role: role) { model?.choose(trigger) } label: { HStack(spacing: 8) { ForEach(parts) { $0 } }.frame(maxWidth: .infinity) }
                 .buttonStyle(.kit(role == .destructive ? .delete : role == .cancel ? .plain : .main, fills: true))
-                .environment(\.kitIsOwnButton, true)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
                     model?.choices[id] = isEnabled ? .init(role: role, y: y, action: trigger) : nil
                 }

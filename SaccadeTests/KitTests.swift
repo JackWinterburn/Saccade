@@ -144,6 +144,22 @@ import UIKit
         #expect(record.runs == 1 && !record.wasCovered)
     }
 
+    /// A row drawn inside another row would be taller, and its choice would go nowhere.
+    @Test func aMenusRowsAreDrawnOnce() async throws {
+        let menu = KitMenuModel()
+        let window = try host(Text("Menu").modifier(KitMenuPopover(menu: menu) {
+            Button("One") {}
+            Button("Two", kit: "trash", role: .destructive) {}
+        }))
+        defer { window.isHidden = true }
+        try await pause()
+        menu.open()
+        try await wait { menu.rows.count == 2 }
+        try await pause()
+        let tops = menu.rows.values.map(\.y).sorted()
+        #expect(tops.count == 2 && tops[1] - tops[0] == 46, "44 for the row and 2 between: \(tops)")
+    }
+
     @Test func aMenuClosedWithoutChoosingRunsNothing() async throws {
         let menu = KitMenuModel(), record = Record()
         let window = try host(Text("Menu").modifier(KitMenuPopover(menu: menu) { Button("Choose me") { record.run() } }))
