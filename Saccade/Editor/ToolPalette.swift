@@ -4,7 +4,7 @@ import SwiftUI
 struct ToolPalette: View {
     @Bindable var tools: ToolState
     let isBoard: Bool
-    /// Only what a drawing inside a document needs.
+    /// In a document, where ink goes by the system's appearance.
     var isDrawing = false
     /// Called when a tool's settings open, before anything else moves, and once they've closed.
     var onSettings: (Bool) -> Void = { _ in }
@@ -20,10 +20,6 @@ struct ToolPalette: View {
     private struct Entry { let tool: Tool, title: LocalizedStringKey, symbol: String }
 
     private var entries: [Entry] {
-        all.filter { !isDrawing || [.pen, .highlighter, .eraser].contains($0.tool) }
-    }
-
-    private var all: [Entry] {
         [
             Entry(tool: .read, title: isBoard ? "Move around" : "Read and select", symbol: isBoard ? "hand.draw" : "character.cursor.ibeam"),
             Entry(tool: .pen, title: "Pen", symbol: "pencil.tip"),
@@ -109,7 +105,7 @@ struct ToolPalette: View {
                     LabeledContent("Width") { Slider(value: $tools.eraserWidth, in: ToolState.eraserWidths).frame(width: 200) }
                 }
             }
-            if !isDrawing, tool == .pen || tool == .highlighter {
+            if tool == .pen || tool == .highlighter {
                 Divider()
                 Toggle("Hold to neaten shapes", isOn: $tools.neatShapes)
                 note("Draw a shape, then keep still before lifting.")

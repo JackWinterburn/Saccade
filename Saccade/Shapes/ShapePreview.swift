@@ -2,6 +2,8 @@ import UIKit
 
 /// Shapes while they are being made or changed, with the points they can join. Drawn in unscaled canvas points.
 final class ShapePreview: UIView {
+    /// How PencilKit shows the ink around it. In a document that goes by the system's appearance.
+    var style = UIUserInterfaceStyle.light
     private var shapes: [CAShapeLayer] = []
     private let dots = CAShapeLayer()
     private let joints = CAShapeLayer()
@@ -40,7 +42,8 @@ final class ShapePreview: UIView {
             path.addLines(between: shape.geometry.outline(lineWidth: shape.style.width))
             if !shape.geometry.isOpen { path.closeSubpath() }
             layer.path = path
-            layer.strokeColor = shape.style.ink.color.cgColor
+            let color = shape.style.ink.color
+            layer.strokeColor = UIColor(hex: InkColor.converted(color.hex, from: .light, to: style)).withAlphaComponent(color.cgColor.alpha).cgColor
             layer.lineWidth = shape.style.drawnWidth
         }
         CATransaction.commit()

@@ -121,6 +121,10 @@ struct PaletteItems {
     }
 
     private static func selection(_ app: AppState) -> [PaletteItem] {
+        if let drawings = app.document?.drawings {
+            guard let canvas = drawings.canvas else { return [] }
+            return drawings.shapes != nil ? shapes(canvas) : canvas.hasInkSelection ? ink(canvas) : []
+        }
         guard let model = app.model, !model.isReading, let canvas = model.canvas else { return [] }
         if model.selection != nil {
             return MarkColor.allCases.map { color in
@@ -137,22 +141,27 @@ struct PaletteItems {
             ]
         }
         if model.shapes != nil {
-            return [
-                PaletteItem(id: "shape.duplicate", title: "Duplicate the shape", symbol: "plus.square.on.square") { canvas.duplicateShapes() },
-                PaletteItem(id: "shape.separate", title: "Separate shapes", symbol: "square.on.square.dashed", words: "ungroup") { canvas.separateShapes() },
-                PaletteItem(id: "shape.join", title: "Join shapes", symbol: "square.on.square", words: "group") { canvas.joinShapes() },
-                PaletteItem(id: "shape.delete", title: "Delete the shape", symbol: "trash") { canvas.deleteShapes() },
-            ]
+            return shapes(canvas)
         }
-        if canvas.hasInkSelection {
-            return [
-                PaletteItem(id: "ink.duplicate", title: "Duplicate the ink", symbol: "plus.square.on.square", shortcut: Shortcut("d", .command)) { canvas.duplicate(nil) },
-                PaletteItem(id: "ink.copy", title: "Copy the ink", symbol: "doc.on.doc", shortcut: Shortcut("c", .command)) { canvas.copy(nil) },
-                PaletteItem(id: "ink.cut", title: "Cut the ink", symbol: "scissors", shortcut: Shortcut("x", .command)) { canvas.cut(nil) },
-                PaletteItem(id: "ink.delete", title: "Delete the ink", symbol: "trash", shortcut: Shortcut(UIKeyCommand.inputDelete)) { canvas.delete(nil) },
-            ]
-        }
-        return []
+        return canvas.hasInkSelection ? ink(canvas) : []
+    }
+
+    private static func shapes(_ canvas: any InkEditing) -> [PaletteItem] {
+        [
+            PaletteItem(id: "shape.duplicate", title: "Duplicate the shape", symbol: "plus.square.on.square") { canvas.shapes.duplicate() },
+            PaletteItem(id: "shape.separate", title: "Separate shapes", symbol: "square.on.square.dashed", words: "ungroup") { canvas.shapes.separate() },
+            PaletteItem(id: "shape.join", title: "Join shapes", symbol: "square.on.square", words: "group") { canvas.shapes.join() },
+            PaletteItem(id: "shape.delete", title: "Delete the shape", symbol: "trash") { canvas.shapes.delete() },
+        ]
+    }
+
+    private static func ink(_ canvas: any InkEditing & UIResponder) -> [PaletteItem] {
+        [
+            PaletteItem(id: "ink.duplicate", title: "Duplicate the ink", symbol: "plus.square.on.square", shortcut: Shortcut("d", .command)) { canvas.duplicate(nil) },
+            PaletteItem(id: "ink.copy", title: "Copy the ink", symbol: "doc.on.doc", shortcut: Shortcut("c", .command)) { canvas.copy(nil) },
+            PaletteItem(id: "ink.cut", title: "Cut the ink", symbol: "scissors", shortcut: Shortcut("x", .command)) { canvas.cut(nil) },
+            PaletteItem(id: "ink.delete", title: "Delete the ink", symbol: "trash", shortcut: Shortcut(UIKeyCommand.inputDelete)) { canvas.delete(nil) },
+        ]
     }
 
     private static func folder(_ app: AppState) -> [PaletteItem] {

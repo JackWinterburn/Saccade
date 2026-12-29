@@ -219,6 +219,9 @@ final class AppState {
     var model: EditorModel? { if case .pages(let model) = open { model } else { nil } }
     var document: TextNote? { if case .text(let text) = open { text } else { nil } }
 
+    /// The tools in use: those of a page, or of a drawing in a document.
+    var inkTools: ToolState? { model?.tools ?? document.flatMap { $0.drawings.active == nil ? nil : $0.drawings.tools } }
+
     /// The document with the caret in it.
     var writing: BlockEditor? { document.flatMap { $0.editor.state.isEditing ? $0.editor : nil } }
 

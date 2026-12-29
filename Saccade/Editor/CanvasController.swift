@@ -4,7 +4,7 @@ import UIKit
 
 /// The scrolling, zooming document. One PencilKit canvas spans every page; pages sit beneath it and are created as
 /// they come into view.
-final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
+final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
     private let model: EditorModel
     private var doc: NoteDocument { model.doc }
     private var tools: ToolState { model.tools }
@@ -25,7 +25,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     private var layout: PageLayout
     private var pageViews: [Int: PageView] = [:]
     private var editor: ItemEditor?
-    private var shapes: ShapeController!
+    private(set) var shapes: ShapeController!
     private var lasso: LassoController!
     private var appliedTool: Tool?
 
@@ -117,7 +117,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         }
         fillEdges()
         shapes = ShapeController(ShapeController.Host(
-            canvas: canvas, doc: doc,
+            canvas: canvas, pages: doc,
             page: { [unowned self] y in doc.note.pages[layout.index(atY: y)].id },
             setInk: { [unowned self] in setInk($0, saves: $1) },
             selectionChanged: { [unowned self] in shapesSelected($0) },
@@ -596,12 +596,12 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         eraserPasses = []
         let before = recordedInk
         recordedInk = strokes
-        doc.undoManager.beginUndoGrouping()
-        doc.undoManager.registerUndo(withTarget: self) { controller in
-            MainActor.assumeIsolated { controller.setInk(change.undone(in: controller.canvas.drawing.strokes), saves: true) }
+        doc.grouped {
+            doc.undoManager.registerUndo(withTarget: self) { controller in
+                MainActor.assumeIsolated { controller.setInk(change.undone(in: controller.canvas.drawing.strokes), saves: true) }
+            }
+            if erased { keepText(from: before, to: strokes) }
         }
-        if erased { keepText(from: before, to: strokes) }
-        doc.undoManager.endUndoGrouping()
         return change
     }
 
@@ -722,7 +722,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             setInk: { [unowned self] in setInk($0, saves: $1) },
             records: { [unowned self] in doc.contents.values.flatMap(\.shapes) },
             adopt: { [unowned self] in shapes.adopt($0, records: $1) },
-            undoManager: doc.undoManager,
+            grouped: { [unowned self] in doc.grouped($0) },
             visibleCenter: { [unowned self] in canvas.bounds.inset(by: baseInsets).scaled(1 / canvas.zoomScale).center },
             picked: { [unowned self] in
                 endEditing()
@@ -1058,14 +1058,6 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         becomeFirstResponder()
     }
 
-    func setShapeFill(_ fill: ShapeFill?, all: Bool) { shapes.setFill(fill, all: all) }
-    func setShapeOutline(_ hex: String, all: Bool) { shapes.setOutline(hex, all: all) }
-    func setShapeThickness(_ width: CGFloat, all: Bool) { shapes.setThickness(width, all: all) }
-    func typeInShape() { shapes.beginTyping() }
-    func changeShapeTextSize(by step: CGFloat) { shapes.changeTextSize(by: step) }
-    func separateShapes() { shapes.separate() }
-    func joinShapes() { shapes.join() }
-    func duplicateShapes() { shapes.duplicate() }
     @objc func deleteShapes() { shapes.delete() }
 
     func deleteEditedItem() {

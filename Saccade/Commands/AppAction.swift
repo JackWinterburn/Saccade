@@ -126,7 +126,7 @@ enum AppAction: String, CaseIterable {
         switch self {
         case .favourite where app.openIsFavourite: "Remove from favourites"
         case .addPage where app.model?.doc.note.kind == .pdf: "Add note page after this one"
-        case .select where app.model?.doc.note.kind == .whiteboard: "Move around"
+        case .select where app.model?.doc.note.kind == .whiteboard || app.document != nil: "Move around"
         case .icon where app.document?.editor.icon != nil: "Change icon"
         case .cover where app.document?.editor.cover != nil: "Change cover"
         case .sidebar: app.browser.showsSidebar ? "Hide sidebar" : "Show sidebar"
@@ -139,7 +139,7 @@ enum AppAction: String, CaseIterable {
     @MainActor func symbol(in app: AppState) -> String { self == .favourite && app.openIsFavourite ? "star.slash" : symbol }
 
     @MainActor func isOn(in app: AppState) -> Bool {
-        if let tool = Self.tools[self] { return app.model?.tools.tool == tool }
+        if let tool = Self.tools[self] { return app.inkTools?.tool == tool }
         if let font = Self.fonts[self] { return app.document?.editor.pageStyle.font == font }
         return switch self {
         case .smallText: app.document?.editor.pageStyle.isSmall == true
@@ -168,10 +168,11 @@ enum AppAction: String, CaseIterable {
         case .undo: return onPage && model?.doc.undoManager.canUndo == true || app.document?.editor.state.canUndo == true
         case .redo: return onPage && model?.doc.undoManager.canRedo == true || app.document?.editor.state.canRedo == true
         case .addPage, .pages: return onPage && kind != .whiteboard
-        case .paper, .darkPaper: return onPage && model?.paperPage != nil
+        case .paper: return onPage && model?.paperPage != nil || app.document?.drawings.active != nil
+        case .darkPaper: return onPage && model?.paperPage != nil
         case .photoLibrary, .photoFile: return onPage || app.document != nil
         case .zoomIn, .zoomOut, .resetZoom: return onPage
-        case .select, .pen, .highlighter, .eraser, .lasso, .text, .laser: return onPage
+        case .select, .pen, .highlighter, .eraser, .lasso, .text, .laser: return onPage || app.document?.drawings.active != nil
         case .readNormally, .wordByWord, .followAlong: return onPage && model?.canRead == true
         case .toggleReading: return model?.canRead == true && model?.readingMode != nil
         case .stopReading, .previousSentence, .nextSentence, .faster, .slower, .highlightSentence, .noteSentence: return model?.isReading == true
@@ -184,8 +185,8 @@ enum AppAction: String, CaseIterable {
         guard isAvailable(in: app) else { return }
         let actions = app.actions, model = app.model, document = app.document
         if let tool = Self.tools[self] {
-            if tool == .eraser { model?.tools.keepEraser() }
-            model?.tools.tool = tool
+            if tool == .eraser { app.inkTools?.keepEraser() }
+            app.inkTools?.tool = tool
             return
         }
         if let font = Self.fonts[self] {
@@ -211,11 +212,11 @@ enum AppAction: String, CaseIterable {
         case .delete: actions.deleteOpen()
         case .exportPDF: if let model { model.exportPDF() } else { document?.share { try await $0.exportPDF() } }
         case .exportMarkdown: document?.share { try await $0.exportMarkdown() }
-        case .undo: if let model { model.undo() } else { document?.editor.run(.undo) }
-        case .redo: if let model { model.redo() } else { document?.editor.run(.redo) }
+        case .undo: if let model { model.undo() } else { document?.undo() }
+        case .redo: if let model { model.redo() } else { document?.redo() }
         case .addPage: model?.addPage()
         case .pages: model?.panel = .pages
-        case .paper: model?.panel = .paper
+        case .paper: if let model { model.panel = .paper } else { document?.drawings.choosesPaper = true }
         case .darkPaper: if let model { model.setDarkPaper(!model.usesDarkPaper) }
         case .photoLibrary: model?.photoSource = .library; document?.photoSource = .library
         case .photoFile: model?.photoSource = .file; document?.photoSource = .file

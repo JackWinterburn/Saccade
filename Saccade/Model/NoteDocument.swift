@@ -5,7 +5,7 @@ import UIKit
 
 /// An open note: everything on its pages, held in memory and written back as it changes.
 @MainActor @Observable
-final class NoteDocument {
+final class NoteDocument: InkPages {
     private(set) var note: Note
     private(set) var contents: [UUID: PageContent] = [:]
     @ObservationIgnored private(set) var drawings: [UUID: PKDrawing] = [:]
@@ -66,6 +66,7 @@ final class NoteDocument {
 
     func content(_ page: UUID) -> PageContent { contents[page] ?? PageContent() }
     func photoURL(_ name: String) -> URL { disk.photoURL(note.id, name) }
+    func isDark(_ page: UUID) -> Bool { note.pages.first { $0.id == page }?.isDark == true }
 
     // MARK: Editing
 
@@ -81,6 +82,12 @@ final class NoteDocument {
         }
         touch(PageFile(page: page, kind: .content))
         onContentChange?(page)
+    }
+
+    func grouped(_ body: () -> Void) {
+        undoManager.beginUndoGrouping()
+        body()
+        undoManager.endUndoGrouping()
     }
 
     func setDrawing(_ drawing: PKDrawing, page: UUID) {

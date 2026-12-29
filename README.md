@@ -122,7 +122,7 @@ Choose **+ > Document**, or press ⌃⌘N. Each paragraph, heading or list item 
 
 Text pasted from a website, Notion or Markdown keeps its formatting. Search in the library looks inside documents, but not yet inside PDFs or handwriting.
 
-**Drawings.** Press the squiggle button at the top, or type `/drawing`. An Apple Pencil draws in the box straight away. With a finger or mouse, tap the box first, so that you can still scroll past it. It grows as you near the bottom, and the grip there changes its height. Press **Done** to go back to typing. Drawings use the pen, highlighter and eraser only.
+**Drawings.** Press the squiggle button at the top, or type `/drawing`. An Apple Pencil draws in the box straight away. With a finger or mouse, tap the box first, so that you can still scroll past it. It grows as you near the bottom, and the grip there changes its height. Press **Done** to go back to typing. The tools are the same as in a notebook or whiteboard: every pen, neat shapes, the lasso, text boxes, the laser pointer and photos. **More (…) → Paper** gives a drawing lines, a grid or dots.
 
 **Tables.** Type `/table`. Tab and Return move on, and add a row at the end. The table button in the bar at the bottom adds, moves and deletes rows and columns, colours cells, merges them, and adds header rows and columns. Drag a column's edge to change its width, and double-click it to go back. To select several cells, drag across them with a mouse, use Shift with a click or an arrow, or choose **Select cells** and drag the corner.
 

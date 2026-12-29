@@ -94,6 +94,11 @@ actor PageRenderer {
         }
         context.setFillColor(page.paperColor.cgColor)
         context.fill(clip)
+        drawLines(page, clip: clip, in: context)
+    }
+
+    /// What's printed on the paper, if anything.
+    static func drawLines(_ page: Page, clip: CGRect, in context: CGContext) {
         let step = page.spacing
         // None right at the bottom, where the edge of the page is already a line.
         let area = clip.intersection(CGRect(x: 0, y: 0, width: page.width, height: page.height - step / 3))

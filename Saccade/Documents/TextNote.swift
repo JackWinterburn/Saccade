@@ -121,6 +121,16 @@ final class TextNote {
         library.save(note)
     }
 
+    func undo() {
+        drawings.finish()
+        editor.run(.undo)
+    }
+
+    func redo() {
+        drawings.finish()
+        editor.run(.redo)
+    }
+
     // MARK: Links
 
     func link(to note: Note) { editor.insertLink(NoteLink(note: note.id).address, title: note.title) }
@@ -137,7 +147,8 @@ final class TextNote {
     func addPhoto(_ data: Data) async {
         do {
             let photo = try await disk.addPhoto(data, note: note.id)
-            editor.insertImage(photo.name, size: photo.size)
+            // Onto the drawing, if there's one being drawn on.
+            if let canvas = drawings.canvas { canvas.insertPhoto(named: photo.name, size: photo.size) } else { editor.insertImage(photo.name, size: photo.size) }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -307,7 +318,7 @@ final class TextNote {
         let (whole, places) = exported(printed.blocks)
         let blocks = whole.map { block in
             guard block.kind == Drawings.kind, let source = block.source, let file = Drawings.file(source), let data = try? Data(contentsOf: disk.blockURL(note.id, source)),
-                  let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink) else { return block }
+                  let ink = try? PKDrawing(data: data), let picture = DrawingEmbed.png(block, ink, photo: { disk.blockURL(note.id, $0) }) else { return block }
             let name = "\(file.uuidString).png"
             pictures[name] = picture
             var image = Block.image(name, width: DrawingEmbed.width, height: DrawingEmbed.height(block))

@@ -29,8 +29,12 @@ struct TextNoteView: View {
                     .accessibilityElement(children: .combine)
                 }
                 Spacer(minLength: 0)
-                if note.drawings.active != nil {
-                    ToolPalette(tools: note.drawings.tools, isBoard: false, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }
+                if let item = note.drawings.editingItem {
+                    ItemBar(ink: note.drawings.canvas, item: item)
+                } else if let shapes = note.drawings.shapes {
+                    ShapeBar(ink: note.drawings.canvas, shapes: shapes, isDrawing: true, onSettings: note.drawings.choosing)
+                } else if note.drawings.active != nil {
+                    ToolPalette(tools: note.drawings.tools, isBoard: true, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }
                 } else {
                     FormatBar(editor).padding(4).clipShape(.capsule).floatingBar()
                 }
@@ -70,8 +74,8 @@ struct TextNoteView: View {
             TitleBar(title: note.note.title, rename: note.rename, onDone: {}, onBack: onClose)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                BarButton("Undo", "arrow.uturn.backward") { editor.run(.undo) }.disabled(!editor.state.canUndo)
-                if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { editor.run(.redo) }.disabled(!editor.state.canRedo) }
+                BarButton("Undo", "arrow.uturn.backward") { note.undo() }.disabled(!editor.state.canUndo)
+                if sizeClass == .regular { BarButton("Redo", "arrow.uturn.forward") { note.redo() }.disabled(!editor.state.canRedo) }
                 PhotoMenu(source: $note.photoSource)
                 if sizeClass == .regular { BarButton("Add a drawing", "scribble") { note.drawings.insert() } }
                 BarButton("Outline", "list.bullet.indent") { note.showsOutline = true }
@@ -81,6 +85,7 @@ struct TextNoteView: View {
                         ActionButton(.redo)
                         ActionButton(.drawing)
                     }
+                    if note.drawings.active != nil { ActionButton(.paper) }
                     ActionButton(.icon)
                     ActionButton(.cover)
                     PageStyleMenu(editor: editor, offersWidth: sizeClass == .regular)
@@ -95,6 +100,8 @@ struct TextNoteView: View {
                     WordCountLine(editor: editor)
                 } label: { BarIcon(symbol: "ellipsis") }
                     .accessibilityLabel("More")
+                    .popover(isPresented: Binding { note.drawings.choosesPaper } set: { note.drawings.choosesPaper = $0 }) { DrawingPaper(drawings: note.drawings, library: note.library).presentationCompactAdaptation(.popover) }
+                    .onChange(of: note.drawings.choosesPaper) { _, chooses in note.drawings.choosing(chooses) }
             }
             .buttonStyle(.plain)
             .padding(4)

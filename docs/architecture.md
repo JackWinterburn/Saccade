@@ -81,6 +81,8 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 `Library.words` holds the text of each document for search. PDFs and handwriting aren't searched.
 
 - **Drawings.** `DrawingEmbed` is a Forme block of Saccade's own. The block holds a height and the name of an ink file, which sits with the ink of ordinary pages, so sync merges its strokes in the same way. Every drawing is 720 points wide on paper and scaled to fit, so it looks the same on a phone. `Drawings` holds the ink of the open document. If a block is duplicated, both share a file until one is drawn on, which then gets a copy.
+- **Everything else in a drawing.** Shapes, text boxes, photos and paper are kept in the block (`Block.drawn`, `Block.drawingPage`), so copying, moving, syncing and exporting carry them along. Photos are also listed in its `files`. If two devices add to one drawing at once, `BlockDocument.merge` keeps what both added. `Drawings.drew` records ink and the rest as one step to undo.
+- **One set of tools.** `ShapeController` and `LassoController` work on anything that is an `InkPages`: a notebook (`NoteDocument`) or a drawing (`DrawingView`). The bars at the bottom work on an `InkEditing`. So a change to a tool is a change everywhere. The one difference is that a drawing goes by the system's light or dark appearance, and a page has a paper colour of its own.
 - **Drawing past the bottom.** The canvas is taller than its box, so the box can grow while the pen is still down. PencilKit blanks its ink when its canvas changes size, so that waits for a pause in writing, and a picture of the ink covers it. PencilKit also says the pen has lifted shortly *before* it adds the stroke. Nothing may set `canvas.drawing` in between, or the stroke vanishes from the screen.
 - **Replacing a photo** uses a picker of its own. With the usual one, giving up would leave the next photo added going in the old one's place.
 - **Synced blocks.** Each is a document of its own in `synced`, with its pictures, drawings and other files beside it, as no one note owns them. The note a file was added in keeps its copy too. `Library.synced` has those in documents that have been read. `TextNote.flush` copies new files there with `LibraryDisk.copy`, saves the synced blocks, and then the document, which has a copy of the words. A file that's still in iCloud isn't waited for. If its note is deleted first, `LibraryDisk.delete` moves it there. The files are never deleted, because nothing says whether another device still shows one. Notes that aren't open are indexed with what their synced blocks say now, but their covers aren't redrawn until they're next changed.
@@ -187,7 +189,7 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - Pages can't be made narrower than the window, so in a very wide window only part of a page fits. Narrow the window to see more.
 - Hexagons are the hardest shape to recognise. A very rough one may come out as a pentagon or circle.
 - A shape belongs to one page, so shapes on different pages can't be joined.
-- A drawing in a document has the pen, highlighter and eraser. The lasso, shapes and laser pointer work on pages only.
+- A drawing in a document can't be zoomed on its own, as it scrolls with the text.
 - A table is merged as one block. If it's changed on two devices while offline, both copies are kept.
 - Password-protected PDFs have to be unlocked before importing.
 - Photos are limited to 10 MB each (`PhotoLimit.bytes`).

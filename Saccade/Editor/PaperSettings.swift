@@ -44,6 +44,28 @@ struct PaperSettings: View {
     }
 }
 
+/// The paper of a drawing in a document. It has no colour of its own: it's as light or dark as the document.
+struct DrawingPaper: View {
+    let drawings: Drawings
+    let library: Library
+
+    var body: some View {
+        // Read here, as the block itself isn't observed.
+        let _ = drawings.editor?.state
+        let page = drawings.paper ?? .blank(.plain), paper = page.paper
+        VStack(alignment: .leading, spacing: 16) {
+            Picker("Paper", selection: Binding { paper } set: { new in drawings.setPaper { $0.setPaper(new, spacing: library.paper.spacing(new)) } }) {
+                ForEach(Paper.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if paper != .plain { SpacingSlider(paper: paper, spacing: Binding { page.a4Spacing } set: { spacing in drawings.setPaper { $0.a4Spacing = spacing } }) }
+        }
+        .font(.subheadline)
+        .padding(20)
+        .frame(width: 330)
+    }
+}
+
 /// How far apart the lines, boxes or dots are. Here and in Settings.
 struct SpacingSlider: View {
     let paper: Paper

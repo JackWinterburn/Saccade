@@ -14,11 +14,14 @@ final class LassoController: NSObject, UIGestureRecognizerDelegate, @preconcurre
         let records: () -> [Shape]
         /// Copies of strokes with identities of their own. Shapes among them get records of their own.
         let adopt: ([PKStroke], [Shape]) -> [PKStroke]
-        let undoManager: UndoManager
+        /// Makes one step to undo of everything done in it.
+        let grouped: (() -> Void) -> Void
         /// The middle of what's on screen, for pasting from the keyboard.
         let visibleCenter: () -> CGPoint
         /// Something was picked up, so anything else selected should be put down.
         let picked: () -> Void
+        /// Two fingers have hold of the selection, or have let go, so whatever the canvas is in shouldn't scroll meanwhile.
+        var holds: (Bool) -> Void = { _ in }
     }
 
     private let host: Host
@@ -157,6 +160,8 @@ final class LassoController: NSObject, UIGestureRecognizerDelegate, @preconcurre
     private var twoFingers: [UIGestureRecognizer] { [twist, squeeze] }
     private var heldStart = CGPoint.zero, heldTurn: CGFloat = 0, heldScale: CGFloat = 1, heldShift = CGPoint.zero
     private var grabbed = false
+    /// The canvas's own gestures, off while two fingers hold the selection.
+    private var stilled: [UIGestureRecognizer] = []
     /// Where the page is held while two fingers hold the selection, with how it could zoom before.
     private(set) var pinnedOffset: CGPoint?
     private var freeZoom: (min: CGFloat, max: CGFloat, bounces: Bool)?
@@ -202,7 +207,9 @@ final class LassoController: NSObject, UIGestureRecognizerDelegate, @preconcurre
               selection.contains(gesture.location(in: view), slack: 40 / view.zoom) else { return false }
         grabbed = true
         // Turning them off and on again stops anything they had started.
-        for gesture in [canvas.pinchGestureRecognizer, canvas.panGestureRecognizer].compactMap({ $0 }) { gesture.isEnabled = false }
+        stilled = [canvas.pinchGestureRecognizer, canvas.panGestureRecognizer].compactMap { $0 }.filter(\.isEnabled)
+        stilled.forEach { $0.isEnabled = false }
+        host.holds(true)
         // PencilKit's canvas can still zoom under two fingers, so the page is pinned as well.
         freeZoom = (canvas.minimumZoomScale, canvas.maximumZoomScale, canvas.bouncesZoom)
         canvas.minimumZoomScale = canvas.zoomScale
@@ -224,7 +231,9 @@ final class LassoController: NSObject, UIGestureRecognizerDelegate, @preconcurre
             canvas.bouncesZoom = freeZoom.bounces
         }
         freeZoom = nil
-        for gesture in [canvas.pinchGestureRecognizer, canvas.panGestureRecognizer].compactMap({ $0 }) { gesture.isEnabled = true }
+        stilled.forEach { $0.isEnabled = true }
+        stilled = []
+        host.holds(false)
     }
 
     /// The angle the selection would end up at settles on a whole eighth of a turn when it's close.
@@ -248,7 +257,8 @@ final class LassoController: NSObject, UIGestureRecognizerDelegate, @preconcurre
         let drawing = PKDrawing(strokes: borrowed.map(\.stroke)), box = drawing.bounds.insetBy(dx: -2, dy: -2)
         let scale = min(view.zoom * canvas.traitCollection.displayScale, 4096 / max(box.width, box.height, 1))
         var image = UIImage()
-        UITraitCollection(userInterfaceStyle: .light).performAsCurrent { image = drawing.image(from: box, scale: scale) }
+        // As it looks on the canvas, which on a page is always light.
+        canvas.traitCollection.performAsCurrent { image = drawing.image(from: box, scale: scale) }
         view.lift(image, frame: box)
         setInk(strokes.filter { !ids.contains($0.signature) }, saves: false)
     }
@@ -377,11 +387,11 @@ final class LassoController: NSObject, UIGestureRecognizerDelegate, @preconcurre
 
     /// New ink, picked up so it can be moved straight away.
     private func add(_ strokes: [PKStroke], records: [Shape], box: InkSelection?) {
-        let undo = host.undoManager
-        undo.beginUndoGrouping()
-        let copies = host.adopt(strokes, records)
-        setInk(canvas.drawing.strokes + copies, saves: true)
-        undo.endUndoGrouping()
+        var copies: [PKStroke] = []
+        host.grouped {
+            copies = host.adopt(strokes, records)
+            setInk(canvas.drawing.strokes + copies, saves: true)
+        }
         deselect()
         select(copies)
         if var box {
