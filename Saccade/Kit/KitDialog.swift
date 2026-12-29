@@ -176,7 +176,7 @@ private struct KitDialogCover<Actions: View, Message: View>: View {
             KitDialogColumn {
                 actions()
                     .buttonStyle(KitDialogButtonStyle())
-                    .textFieldStyle(KitDialogFieldStyle())
+                    .textFieldStyle(KitDialogFieldStyle(title: title))
                     .onSubmit { model.submit() }
             }
             .padding(.top, 20)
@@ -256,15 +256,19 @@ private struct KitDialogButtonStyle: PrimitiveButtonStyle {
 
 /// `TextFieldStyle` has no public way to make one; this is the one everybody uses.
 private struct KitDialogFieldStyle: TextFieldStyle {
-    func _body(configuration: TextField<Self._Label>) -> some View { Face(field: configuration) }
+    /// The field's name for VoiceOver, which otherwise reads only what's in it.
+    let title: Text
+
+    func _body(configuration: TextField<Self._Label>) -> some View { Face(field: configuration, title: title) }
 
     private struct Face<Field: View>: View {
         let field: Field
+        let title: Text
         @Environment(KitDialogModel.self) private var model: KitDialogModel?
         @FocusState private var isFocused: Bool
 
         var body: some View {
-            field.focused($isFocused).kitFieldLook(isFocused: isFocused)
+            field.focused($isFocused).kitFieldLook(isFocused: isFocused).accessibilityLabel(title)
                 .onAppear {
                     guard model?.hasFocused == false else { return }
                     model?.hasFocused = true
