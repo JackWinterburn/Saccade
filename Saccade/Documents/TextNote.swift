@@ -181,9 +181,9 @@ final class TextNote {
 
     /// The document with its title on top, unless it already starts with it.
     var printed: BlockDocument {
-        let blocks = editor.document.blocks
-        guard note.title != Note.untitledDocument, blocks.first?.text.plain.trimmingCharacters(in: .whitespaces) != note.title else { return BlockDocument(blocks) }
-        return BlockDocument([Block(.heading1, RichText(note.title))] + blocks)
+        let document = editor.document, blocks = document.blocks
+        guard note.title != Note.untitledDocument, blocks.first?.text.plain.trimmingCharacters(in: .whitespaces) != note.title else { return BlockDocument(blocks, settings: document.settings) }
+        return BlockDocument([Block(.heading1, RichText(note.title))] + blocks, settings: document.settings)
     }
 
     func exportPDF() async throws -> URL {
