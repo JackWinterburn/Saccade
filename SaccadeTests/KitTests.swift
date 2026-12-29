@@ -228,4 +228,63 @@ import UIKit
         #expect(record.runs == (isReturn ? 1 : 10) && !record.wasCovered)
         #expect(asks?.wrappedValue == false)
     }
+
+    /// What a menu or a dialog opens would be dropped if it were asked for while either was still going.
+    private struct Opening: View {
+        let menu: KitMenuModel
+        let first: KitDialogModel
+        let second: KitDialogModel
+        let opened: (String) -> Void
+        @State private var showsSheet = false
+        @State private var asksFirst = false
+        @State private var asksSecond = false
+
+        var body: some View {
+            Text("Opening")
+                .modifier(KitMenuPopover(menu: menu) {
+                    Button("Sheet") { showsSheet = true }
+                    Button("Dialog") { asksFirst = true }
+                })
+                .modifier(KitDialog(title: Text("First"), isPresented: $asksFirst, model: first) {
+                    Button("Ask again") { asksSecond = true }
+                } message: {})
+                .modifier(KitDialog(title: Text("Second"), isPresented: $asksSecond, model: second) {
+                    Button("Done") {}
+                } message: { Text("Second").onAppear { opened("dialog") } })
+                .sheet(isPresented: $showsSheet) { Text("Sheet").onAppear { opened("sheet") } }
+        }
+    }
+
+    @Test func aMenuCanOpenASheet() async throws {
+        let menu = KitMenuModel()
+        var opened: [String] = []
+        let window = try host(Opening(menu: menu, first: KitDialogModel(), second: KitDialogModel()) { opened.append($0) })
+        defer { window.isHidden = true }
+        try await pause()
+        menu.open()
+        try await wait { menu.rows.count == 2 }
+        menu.press(.down)
+        menu.press(.confirm)
+        try await wait { !opened.isEmpty }
+        try await pause()
+        #expect(opened == ["sheet"] && window.rootViewController?.presentedViewController != nil)
+    }
+
+    @Test func aMenuCanOpenADialogAndADialogAnother() async throws {
+        let menu = KitMenuModel(), first = KitDialogModel(), second = KitDialogModel()
+        var opened: [String] = []
+        let window = try host(Opening(menu: menu, first: first, second: second) { opened.append($0) })
+        defer { window.isHidden = true }
+        try await pause()
+        menu.open()
+        try await wait { menu.rows.count == 2 }
+        menu.press(.up)
+        menu.press(.confirm)
+        try await wait { first.choices.count == 1 }
+        try await pause()
+        first.submit()
+        try await wait { !opened.isEmpty }
+        try await pause()
+        #expect(opened == ["dialog"] && window.rootViewController?.presentedViewController != nil)
+    }
 }
