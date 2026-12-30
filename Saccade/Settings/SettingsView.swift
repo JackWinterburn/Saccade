@@ -453,7 +453,10 @@ private struct AboutSettings: View {
 
     var body: some View {
         KitForm {
-            KitSection { KitRow("Version", detail: version) }
+            KitSection {
+                KitRow("Version", detail: version)
+                KitRow("Typefaces", detail: "Inter, Source Serif 4 and JetBrains Mono, under the SIL Open Font License 1.1")
+            }
             KitSection(footer: "A short PDF to practise reading and marking up on. It’s added to your library.") {
                 Button("Open the two-minute guide") {
                     app.showsSettings = false
