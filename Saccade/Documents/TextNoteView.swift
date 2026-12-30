@@ -8,6 +8,8 @@ struct TextNoteView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.noteSlide) private var slide
+    /// Of whatever floats at the bottom, so the end of the document can be scrolled clear of it.
+    @State private var barHeight: CGFloat = 54
 
     private var editor: BlockEditor { note.editor }
 
@@ -37,7 +39,7 @@ struct TextNoteView: View {
     /// The words, with what floats over them.
     private var screen: some View {
         ZStack {
-            BlockEditorView(editor, insets: UIEdgeInsets(top: 72, left: 0, bottom: 64, right: 0))
+            BlockEditorView(editor, insets: UIEdgeInsets(top: 72, left: 0, bottom: barHeight + 10, right: 0))
                 .picksPhotos(from: $note.replacementSource) { await note.replacePhoto($0) } onError: { note.errorMessage = $0 }
             VStack(spacing: 0) {
                 DocumentHeader(note: note, onBack: onClose)
@@ -54,16 +56,7 @@ struct TextNoteView: View {
                     .accessibilityElement(children: .combine)
                 }
                 Spacer(minLength: 0)
-                if let item = note.drawings.editingItem {
-                    ItemBar(ink: note.drawings.canvas, item: item)
-                } else if let shapes = note.drawings.shapes {
-                    ShapeBar(ink: note.drawings.canvas, shapes: shapes, isDrawing: true, onSettings: note.drawings.choosing)
-                } else if note.drawings.active != nil {
-                    ToolPalette(tools: note.drawings.tools, isBoard: true, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }
-                        .fadesWhileDrawing(note.drawings.barFade)
-                } else {
-                    FormatBar(editor).padding(5).clipShape(.rect(cornerRadius: 17)).floatingBar()
-                }
+                bottomBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -82,6 +75,20 @@ struct TextNoteView: View {
         .onDisappear {
             note.prompts.isShown = false
             editor.prompts = nil
+        }
+    }
+
+    /// One place for whatever is in hand: the words, a drawing's tools, or something picked up on it.
+    @ViewBuilder private var bottomBar: some View {
+        if let item = note.drawings.editingItem {
+            ItemBar(ink: note.drawings.canvas, item: item)
+        } else if let shapes = note.drawings.shapes {
+            ShapeBar(ink: note.drawings.canvas, shapes: shapes, isDrawing: true, onSettings: note.drawings.choosing)
+        } else if note.drawings.active != nil {
+            ToolPalette(tools: note.drawings.tools, isBoard: true, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }
+                .fadesWhileDrawing(note.drawings.barFade)
+        } else {
+            FormatBar(editor).padding(5).clipShape(.rect(cornerRadius: 17)).floatingBar()
         }
     }
 }

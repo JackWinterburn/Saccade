@@ -208,6 +208,8 @@ private struct ToolSettingsBar: View {
     let onSettings: (Bool) -> Void
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var textSize
+    /// Where the "…" is on the bar, for the popover to point at.
+    @State private var moreFrame = CGRect.zero
 
     private var hasColors: Bool { tools.tool != .eraser }
     private var hasWidth: Bool { tools.tool == .pen || tools.tool == .highlighter || (tools.tool == .eraser && !tools.erasesWholeStrokes) }
@@ -224,6 +226,12 @@ private struct ToolSettingsBar: View {
         // Across the whole of a narrow screen.
         .frame(maxWidth: sizeClass == .compact ? .infinity : nil)
         .padding(5)
+        .coordinateSpace(.named("toolSettings"))
+        // Outside what's measured above: there'd be several of it, and then it may never open.
+        .popover(isPresented: $showsRest, attachmentAnchor: .rect(.rect(moreFrame)), arrowEdge: .bottom) {
+            // The bar stops growing; what opens from it doesn't.
+            ToolSettingsRest(tools: tools, penColor: penColor, style: style).presentationCompactAdaptation(.popover).dynamicTypeSize(textSize)
+        }
         .floatingBar()
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .contain)
@@ -288,10 +296,7 @@ private struct ToolSettingsBar: View {
             onSettings(true)
             showsRest = true
         }
-        .popover(isPresented: $showsRest, arrowEdge: .bottom) {
-            // The bar stops growing; what opens from it doesn't.
-            ToolSettingsRest(tools: tools, penColor: penColor, style: style).presentationCompactAdaptation(.popover).dynamicTypeSize(textSize)
-        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("toolSettings")) } action: { moreFrame = $0 }
     }
 }
 
