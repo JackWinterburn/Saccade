@@ -100,6 +100,10 @@ struct ItemCalendar: View {
             .font(.kit(.detail, weight: isToday ? .semibold : nil))
             .monospacedDigit()
             .foregroundStyle(isToday ? Theme.onInk : day.month == first.month ? Theme.ink : Theme.inkThree)
+            // Kept inside today's solid ink at the largest text, or its ends would be lost on the paper.
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 4)
             .frame(minWidth: 28, minHeight: 28)
             .background(isToday ? Theme.ink : .clear, in: .capsule)
     }

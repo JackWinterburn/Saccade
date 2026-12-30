@@ -9,6 +9,8 @@ struct ItemTable: View {
 
     private static let row: CGFloat = 54
     @State private var height: CGFloat = 0
+    /// How much bigger the text is than usual.
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
     /// How far it's been scrolled sideways.
     @State private var scrolled = Scrolled()
 
@@ -33,21 +35,28 @@ struct ItemTable: View {
 
     private func natural(_ field: Field) -> CGFloat {
         if let width = place.widths?[field.id] ?? place.arrangement.widths[field.id] { return width }
-        if field.isName { return place.isNarrow ? 190 : 240 }
-        return switch field.kind {
+        if field.isName { return roomy(place.isNarrow ? 190 : 240) }
+        let usual: CGFloat = switch field.kind {
         case .number: 100
         case .tick: 116
         case .choice: 130
         case .date: 140
         default: 180
         }
+        return roomy(usual)
+    }
+
+    /// Wider for larger text so that words can still be told apart, though never so wide that the names, which stay put, leave no room for the rest.
+    private func roomy(_ width: CGFloat) -> CGFloat {
+        let wider = width * min(max(textScale, 1), 1.8)
+        return place.width > 0 ? min(wider, max(place.width * 0.6, width)) : wider
     }
 
     /// The names get whatever room is left, and give some up before anything goes over the edge.
     private var widths: [String: CGFloat] {
         var widths = Dictionary(uniqueKeysWithValues: fields.map { ($0.id, natural($0)) })
         let spare = place.width - margin * 2 - widths.values.reduce(0, +) - 44
-        if place.width > 0, place.widths == nil, place.arrangement.widths[Field.name] == nil { widths[Field.name] = max((widths[Field.name] ?? 0) + spare, 170) }
+        if place.width > 0, place.widths == nil, place.arrangement.widths[Field.name] == nil { widths[Field.name] = max((widths[Field.name] ?? 0) + spare, roomy(170)) }
         return widths
     }
 
