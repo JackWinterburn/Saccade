@@ -282,14 +282,12 @@ struct DrawingEmbed: BlockEmbed {
         // What's printed is on white, whatever the screen is. A dark cover has the paper and ink the document shows.
         let page = block.drawingPage(isDark: isDark), area = CGRect(origin: .zero, size: page.size)
         context.clip(to: area)
-        var ink = ink
-        if isDark {
-            page.paperColor.setFill()
-            context.fill(area)
-            ink = ink?.adapted(toDark: true)
-        }
         PageRenderer.drawLines(page, clip: area, in: context)
-        PageRenderer.drawContent(block.drawn, ink, on: page, clip: area, inkScale: 3, photo: photo, in: context)
+        PageRenderer.drawContent(block.drawn, isDark ? nil : ink, on: page, clip: area, inkScale: 3, photo: photo, in: context)
+        // PencilKit turns ink for the dark itself, as it does on the document's canvas, over the document's own paper.
+        if isDark, let ink, !ink.strokes.isEmpty {
+            UITraitCollection(userInterfaceStyle: .dark).performAsCurrent { ink.image(from: area, scale: 3).draw(in: area) }
+        }
     }
 
     /// For apps that can't read ink.
