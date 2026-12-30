@@ -15,7 +15,7 @@ extension Library {
         case .note(let id):
             guard let note = notes.first(where: { $0.id == id }), case .place(let place) = target else { return false }
             switch place {
-            case .all: return false
+            case .all, .graph: return false
             case .favourites: return !note.favourite
             case .unsorted: return tree[note.folder] != nil
             case .trash: return note.deletedAt == nil
@@ -29,7 +29,7 @@ extension Library {
             case .top, .place(.unsorted): return home != nil
             case .place(.folder(let folder)): return tree[folder] != nil && home != folder && canMove(folder: id, to: folder)
             case .place(.trash): return true
-            case .place(.all), .place(.favourites), .place(.database): return false
+            case .place(.all), .place(.graph), .place(.favourites), .place(.database): return false
             }
         }
     }

@@ -43,6 +43,7 @@ struct Sidebar: View {
     private var rows: some View {
         List {
             row(.all)
+            row(.graph)
             unfolding(.favourites)
             unfolding(.unsorted)
             heading("Folders")

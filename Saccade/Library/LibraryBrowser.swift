@@ -103,6 +103,7 @@ extension Place {
     @MainActor func title(in library: Library) -> String {
         switch self {
         case .all: "All notes"
+        case .graph: "Graph"
         case .favourites: "Favourites"
         case .unsorted: "Unsorted"
         case .trash: "Recently deleted"
@@ -114,6 +115,7 @@ extension Place {
     var symbol: String {
         switch self {
         case .all: "doc.text"
+        case .graph: "point.3.connected.trianglepath.dotted"
         case .favourites: "star"
         case .unsorted: "tray"
         case .trash: "trash"

@@ -19,6 +19,8 @@ enum Theme {
     static let uiRedFill = UIColor(light: "BF2F17", dark: "FF8D78")
     static let uiProgress = UIColor(light: "D93A20", dark: "FF6A4F")
     static let uiMark = UIColor(light: "2F6BFF", dark: "6E9BFF")
+    /// Between notes in the graph.
+    static let uiLine = UIColor(light: "C6C6BF", dark: "4A4A44")
     static let uiHighlight = UIColor(light: "FFE99A", dark: "6B5A1E")
     static let uiDatabase = UIColor(light: "D2347F", dark: "FF7DB8")
     static let uiDone = UIColor(light: "1B8A4C", dark: "4FD98A")
@@ -32,6 +34,7 @@ enum Theme {
     static let hairline = Color(uiHairline)
     static let edge = Color(uiEdge)
     static let ink = Color(uiInk)
+    static let line = Color(uiLine)
     static let inkTwo = Color(uiInkTwo)
     static let inkThree = Color(uiInkThree)
     static let onInk = Color(uiOnInk)

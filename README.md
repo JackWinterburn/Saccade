@@ -47,7 +47,7 @@ Press ⌘K, or choose **More (…) > Commands**, and type a few letters. It find
 | ⌘K | Search and commands |
 | ⌘N ⌃⌘N ⇧⌘N ⌥⌘N | New notebook, document, whiteboard, folder |
 | ⌘O | Import a file |
-| ⌘1 to ⌘4 | All notes, Favourites, Unsorted, Recently deleted |
+| ⌘1 to ⌘5 | All notes, Favourites, Unsorted, Recently deleted, Graph |
 | ⇧⌘F ⇧⌘L | Search all notes, back to the library |
 | ⇧⌘R ⇧⌘D ⇧⌘M ⇧⌘E | Rename, favourite, move, export as PDF |
 | ⌃⌘S ⌘, ⌘/ | Sidebar, settings, all the shortcuts |
@@ -85,6 +85,17 @@ Drag notes and folders within the sidebar to move them. On an iPad, touch and ho
 
 The button in the top corner, or ⌃⌘S, shows and hides it. It's there from the start in a wide window, and hidden in a narrower one until you ask for it. Under 700 points wide, and on iPhone, there's no room for it beside a note.
 
+## The graph
+
+**Graph**, in the sidebar or on ⌘5, shows every note and database as a light, with a line between any two that are linked. The more links it has, the larger the light. Choose one to light up what it's linked to, and see at the side what each link is: a link in the words, a collected highlight, a synced block, a database that's shown or a field of one. **More (…) > Show in graph** in a note goes straight to it.
+
+- **Link two notes:** choose one, press **Link to a note**, then choose the other, or find it by name. Neither note's words change. The cross beside a link you made removes it. The rest go when you change what the note says.
+- **Move things:** drag a light, and it stays where you put it. Drag the background or scroll to move around, and pinch to zoom. **More (…) > Tidy up** lays everything out afresh. All of it can be undone. Where things are is kept on each device.
+- **Colours** show the kind of note, or its folder. Press one underneath to hide what has it. **Steps away** is how many links from the chosen note stay lit.
+- **List** has the same in words.
+
+With a keyboard, the arrow keys go from light to light and Return opens the note. If **Differentiate Without Colour** is on in the system's settings, each kind has a shape of its own.
+
 ## Sync
 
 On each device: **Settings > Sync > Choose a sync folder**, then pick **iCloud Drive**. The folder picker starts in Saccade's own folder, so go back to the list of locations first.
@@ -93,7 +104,7 @@ Notes are kept in a `Saccade` folder there. Each page is its own file, so editin
 
 Documents are combined block by block. If both devices changed the same paragraph, you get both versions, one after the other, to choose between.
 
-Update Saccade on every device at the same time. A version from before databases existed doesn't show them, and shows a placeholder where one is in a document. A version from before tables, drawings or toggles existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
+Update Saccade on every device at the same time. A version from before the graph existed doesn't show the links you make in it, and leaves them alone. A version from before databases existed doesn't show them, and shows a placeholder where one is in a document. A version from before tables, drawings or toggles existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
 
 ## Pages and paper
 

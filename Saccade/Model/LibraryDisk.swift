@@ -18,6 +18,7 @@ import PencilKit
 ///     synced/<id>.json               a synced block, which any number of documents show
 ///     synced/ink/<id>.ink            a drawing in one
 ///     synced/photos/<file>           a picture or any other file in one
+///     links/<id>_<id>.json           a link between two notes that was made in the graph
 ///     databases/<id>/database.json   a database: its name, its fields and how it's shown
 ///     databases/<id>/items/<id>.json one of its items. What's written on the item's page is a note with the same id
 ///
@@ -31,7 +32,7 @@ actor LibraryDisk {
 
     private var known: [UUID: (stamp: Stamp, stored: Stored)] = [:]
     private var syncedAsOf: [UUID: Stamp] = [:]
-    /// The files of databases, by path.
+    /// The files of databases, and of links made by hand, by path.
     var databasesAsOf: [String: Stamp] = [:]
 
     /// Whether only this app ever touches the folder. Then nothing has to be waited for before reading, as it does with iCloud.
@@ -366,6 +367,7 @@ actor LibraryDisk {
         // Before the documents that show them.
         var unreadable = try await absorbSynced(from: other) + absorbDatabases(from: other)
         let ours = Dictionary(folders().map { ($0.id, $0.modifiedAt) }) { first, _ in first }
+        try await absorbLinks(from: other)
         for folder in await other.folders() where folder.modifiedAt > ours[folder.id] ?? .distantPast { try save(folder) }
         for id in await other.noteIDs() {
             guard let theirs = await other.note(id) else {

@@ -20,7 +20,7 @@ import UIKit
         names += NoteKind.allCases.map(\.symbol)
         names += Field.Kind.allCases.map(\.symbol)
         names += SettingsTab.allCases.map(\.symbol)
-        names += [Place.all, .favourites, .unsorted, .trash, .folder(UUID()), .database(UUID())].map(\.symbol)
+        names += [Place.all, .graph, .favourites, .unsorted, .trash, .folder(UUID()), .database(UUID())].map(\.symbol)
         names += Arrangement.Layout.allCases.map(\.symbol)
         names += ["star.slash", "checkmark", "chevron.left", "chevron.right", "chevron.up.chevron.down", "magnifyingglass", "xmark.circle.fill", "minus", "plus"]
         for name in Set(names).sorted() { #expect(UIImage(named: "kit." + name) != nil, "\(name)") }

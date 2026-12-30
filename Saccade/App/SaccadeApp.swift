@@ -252,8 +252,20 @@ final class AppState {
         histories[database] = history
         return history
     }
-    /// That of the database on screen.
-    var history: StepHistory? { if open == nil, case .database(let id) = browser.place { history(of: id) } else { nil } }
+    /// The graph as it was left: what's chosen in it, and where it was looked at from.
+    @ObservationIgnored private(set) lazy var graph = GraphModel(library: library)
+    /// Whether the graph is what's on screen.
+    var isOnGraph: Bool { open == nil && browser.place == .graph }
+
+    /// That of the database or graph on screen.
+    var history: StepHistory? {
+        guard open == nil else { return nil }
+        return switch browser.place {
+        case .database(let id): history(of: id)
+        case .graph: graph.history
+        default: nil
+        }
+    }
 
     /// The library knows about stars and folders before the open note does.
     var openIsFavourite: Bool { open.map { open in library.notes.first { $0.id == open.note.id }?.favourite ?? open.note.favourite } ?? false }
@@ -420,13 +432,20 @@ struct LibraryActions {
         if app.open != nil { app.close() }
     }
 
+    /// Shows a note among those it's linked to.
+    func showInGraph(_ id: UUID) {
+        app.graph.show(id)
+        go(to: .graph)
+    }
+
     /// The library has a search box. Over a note, the palette does the same.
     func search() {
         if app.open != nil {
             if !app.showsPalette { app.togglePalette() }
             return
         }
-        if app.browser.place == .trash { app.browser.place = .all }
+        // These have no search box of their own.
+        if app.browser.place == .trash || app.browser.place == .graph { app.browser.place = .all }
         app.browser.column = .detail
         app.browser.request = .search
     }
