@@ -77,7 +77,7 @@ All in `Saccade/Kit`. See each file for how to call it.
 | `KitForm`, `KitSection`, `KitRow` | Settings and editors |
 | `KitHeader`, `KitSheet` | The top of a screen; a sheet with a title and its buttons |
 | `.kitDialog(…)` | Instead of an alert. Its full-width buttons are stacked. |
-| `KitNotice`, `KitProgress`, `KitEmpty`, `KitTag` | Messages. A tag with a colour is in that colour all over: 28% of it behind the words, and the words 35% of the way from it to ink. |
+| `KitNotice`, `KitProgress`, `KitEmpty`, `KitTag` | Messages. A tag with a colour is in that colour all over: 28% of it behind the words, and the words 45% of the way from it to ink. |
 
 ## What stays Apple's
 

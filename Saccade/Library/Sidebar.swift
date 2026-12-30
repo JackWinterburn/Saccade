@@ -81,10 +81,9 @@ struct Sidebar: View {
         // Its button to hide the sidebar goes with the bar, so ours is in the header.
         .toolbar(removing: .sidebarToggle)
         .kitHidesBar()
-        .onChange(of: browser.place, initial: true) {
-            reveal()
-            if case .database = browser.place { browser.showsDatabases = true }
-        }
+        .onChange(of: browser.place, initial: true) { reveal() }
+        // Only on the way to one, so that they stay folded away when the app opens again.
+        .onChange(of: browser.place) { _, place in if case .database = place { browser.showsDatabases = true } }
         .onChange(of: library.tree) { reveal() }
     }
 

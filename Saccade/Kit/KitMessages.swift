@@ -161,5 +161,5 @@ struct KitTag: View {
 
     /// All of a tag has its colour: soft behind the words, and deep enough in them to be read.
     static func fill(_ color: UIColor) -> UIColor { Theme.uiCard.mixed(with: color, by: 0.28) }
-    static func words(_ color: UIColor) -> UIColor { color.mixed(with: Theme.uiInk, by: 0.35) }
+    static func words(_ color: UIColor) -> UIColor { color.mixed(with: Theme.uiInk, by: 0.45) }
 }
