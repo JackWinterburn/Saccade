@@ -61,7 +61,9 @@ struct LibraryView: View {
                     .opacity(isCovered ? 0 : 1)
                     .disabled(isCovered)
                     .accessibilityHidden(open != nil)
-                    // Stays at the foot, under the keyboard.
+                    // Stays at the foot, under the keyboard. It takes the whole height to do it, since the bar by itself
+                    // can't go below the space it was offered.
+                    .frame(maxHeight: .infinity, alignment: .bottom)
                     .ignoresSafeArea(.keyboard, edges: .bottom)
             }
         }
