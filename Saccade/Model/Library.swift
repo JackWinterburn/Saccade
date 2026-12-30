@@ -47,14 +47,18 @@ final class Library {
     @ObservationIgnored private var pageTask: Task<Void, Never>?
     /// The emoji of each document that has been read, or that it has none.
     private var icons: [UUID: String?] = [:]
-    /// The notes each document links to.
-    private var links: [UUID: Set<UUID>] = [:]
+    /// The notes and databases each document's words link to, and why.
+    private var links: [UUID: [UUID: Set<LinkReason>]] = [:]
+    /// Links made in the graph. Includes removed ones.
+    private var handLinks: [Ends: HandLink] = [:]
+    /// Every document has been read once, or tried, so what's linked is known.
+    private(set) var hasReadLinks = false
     /// What was last on screen on this device, read from the defaults once.
     @ObservationIgnored private var seenHere: [UUID: LastSeen?] = [:]
     @ObservationIgnored private var wordsAsOf: [UUID: Date] = [:]
     /// The synced blocks in documents that have been read, and which each has.
     @ObservationIgnored private(set) var synced: SyncedBlocks
-    @ObservationIgnored private var syncedIn: [UUID: Set<UUID>] = [:]
+    private var syncedIn: [UUID: Set<UUID>] = [:]
     private(set) var databases: Databases
     /// The databases each document shows.
     private var databasesIn: [UUID: Set<UUID>] = [:]
@@ -147,7 +151,7 @@ final class Library {
         case .unsorted: shelves.unsorted
         case .trash: trashed
         case .folder(let id): shelves.folders[id] ?? []
-        case .database: []
+        case .database, .graph: []
         }
     }
 
@@ -187,6 +191,11 @@ final class Library {
         var folders = folders
         for folder in latest where folder.modifiedAt >= folders[folder.id]?.modifiedAt ?? .distantPast { folders[folder.id] = folder }
         self.folders = folders
+        let changed = await disk.links()
+        // These aren't handed over a second time, so they're taken even if this has been cancelled.
+        guard disk === self.disk else { return }
+        for link in changed { take(link) }
+        guard !Task.isCancelled else { return }
         let ids = await disk.noteIDs()
         var rest = ids[...]
         while !rest.isEmpty {
@@ -206,6 +215,7 @@ final class Library {
         await readSynced(Set(synced.documents.keys))
         await readWords(from: disk)
         guard disk === self.disk, !Task.isCancelled else { return }
+        if !hasReadLinks { hasReadLinks = true }
         // On its own, as a shelf of new textbooks takes a while and nothing else should wait for it.
         pageTask?.cancel()
         pageTask = Task { await readPages() }
@@ -321,10 +331,14 @@ final class Library {
     func index(_ document: BlockDocument, for note: Note) {
         var document = document
         document.show { synced.document($0) }
-        syncedIn[note.id] = document.syncedIDs
+        // The graph is drawn again when any of these are set, even to the same.
+        if syncedIn[note.id] != document.syncedIDs { syncedIn[note.id] = document.syncedIDs }
         words[note.id] = document.plainText
         searchable[note.id] = SearchText(document.plainText)
-        links[note.id] = Set(document.noteLinks.map(\.note))
+        var found: [UUID: Set<LinkReason>] = [:]
+        for link in document.noteLinks { found[link.note, default: []].insert(link.mark == nil ? .mention : .highlight) }
+        for link in document.databaseLinks { found[link.database, default: []].insert(.mention) }
+        if links[note.id] != found { links[note.id] = found }
         let shown = document.databaseIDs
         if databasesIn[note.id] ?? [] != shown { databasesIn[note.id] = shown }
         wordsAsOf[note.id] = note.modifiedAt
@@ -340,7 +354,66 @@ final class Library {
 
     /// The notes with a link to this one, by name.
     func linking(to id: UUID) -> [Note] {
-        active.filter { $0.id != id && links[$0.id]?.contains(id) == true }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        active.filter { $0.id != id && (links[$0.id]?[id] != nil || handLinks[Ends($0.id, id)].map { $0.isThere && $0.to == id } == true) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    // MARK: The graph
+
+    /// Everything that can be linked, and what is. It's worked out each time it's asked for.
+    var graph: NoteGraph {
+        let nodes = active.map { NoteGraph.Node(id: $0.id, title: $0.title, kind: .init($0.kind), folder: tree[$0.folder]?.id) }
+            + databases.active.map { NoteGraph.Node(id: $0.id, title: $0.title, kind: .database) }
+        var found: [NoteGraph.Link] = [], showing: [UUID: [UUID]] = [:]
+        for note in notes where note.deletedAt == nil {
+            // What's written on the page of a database's item counts as the database's.
+            let from = note.database ?? note.id
+            if let database = note.database, databases.item(note.id, in: database)?.isDeleted != false { continue }
+            for (to, reasons) in links[note.id] ?? [:] { found += reasons.map { .init(from: from, to: to, reason: $0) } }
+            found += (databasesIn[note.id] ?? []).map { .init(from: from, to: $0, reason: .shown) }
+            for block in syncedIn[note.id] ?? [] { showing[block, default: []].append(from) }
+        }
+        for places in showing.values {
+            for (index, one) in places.enumerated() { found += places[(index + 1)...].map { .init(from: one, to: $0, reason: .synced) } }
+        }
+        for database in databases.active {
+            let fields = database.shown.filter { $0.kind == .note }.map(\.id)
+            guard !fields.isEmpty else { continue }
+            for item in databases.items(in: database.id).values where !item.isDeleted {
+                found += fields.compactMap { item[$0]?.string.flatMap(UUID.init(uuidString:)) }.map { .init(from: database.id, to: $0, reason: .field) }
+            }
+        }
+        found += handLinks.values.filter(\.isThere).map { .init(from: $0.from, to: $0.to, reason: .hand) }
+        return NoteGraph(nodes, found)
+    }
+
+    /// Links two notes, or a note and a database, without changing what either says.
+    func link(_ from: UUID, to: UUID) { if from != to { change(HandLink(from: from, to: to)) } }
+
+    /// Takes back a link made by hand. Any in the words of a note are changed there.
+    func unlink(_ a: UUID, _ b: UUID) {
+        guard var link = handLinks[Ends(a, b)], link.isThere else { return }
+        link.removed = true
+        change(link)
+    }
+
+    private func change(_ new: HandLink) {
+        var link = new
+        // Another device's clock may be ahead, and what's done last has to win.
+        link.modifiedAt = max(Date(), handLinks[link.ends]?.modifiedAt.addingTimeInterval(0.001) ?? .distantPast)
+        handLinks[link.ends] = link
+        let disk = disk
+        Task {
+            do {
+                let latest = try await disk.save(link)
+                if disk === self.disk { take(latest) }
+            } catch { errorMessage = "Couldn’t save that link. \(error.localizedDescription)" }
+        }
+    }
+
+    private func take(_ link: HandLink) {
+        let latest = handLinks[link.ends].map { HandLink.later($0, link) } ?? link
+        if handLinks[link.ends] != latest { handLinks[link.ends] = latest }
     }
 
     /// Notes with something in their title, or typed in them, that matches.
@@ -511,7 +584,10 @@ final class Library {
         let gone = items ?? Array(databases.items(in: id).keys)
         databases.change(id, "Delete") { if let items { $0.erase(items) } else { $0.erase() } }
         for page in gone.compactMap(page) { await deleteForever(page.id) }
+        if items == nil { forgetLinks(of: id) }
     }
+
+    private func forgetLinks(of id: UUID) { for link in Array(handLinks.values) where link.ends.has(id) { unlink(link.from, link.to) } }
 
     func trash(_ id: UUID) { change(id) { $0.deletedAt = Date() } }
     func restore(_ id: UUID) { change(id) { $0.deletedAt = nil } }
@@ -529,6 +605,7 @@ final class Library {
         do {
             try await disk.delete(id)
             notes.removeAll { $0.id == id }
+            forgetLinks(of: id)
         } catch {
             errorMessage = "Couldn’t delete that note. \(error.localizedDescription)"
         }
@@ -649,7 +726,7 @@ final class Library {
         places = [:]
         pageTask?.cancel()
         (words, searchable, links, wordsAsOf, syncedIn, icons) = ([:], [:], [:], [:], [:], [:])
-        databasesIn = [:]
+        (databasesIn, handLinks, hasReadLinks) = ([:], [:], false)
         synced = SyncedBlocks(device: device)
         databases = Databases(next)
         reportDatabaseErrors()

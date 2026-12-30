@@ -47,7 +47,7 @@ Press ⌘K, or choose **More (…) > Commands**, and type a few letters. It find
 | ⌘K | Search and commands |
 | ⌘N ⌃⌘N ⇧⌘N ⌥⌘N | New notebook, document, whiteboard, folder |
 | ⌘O | Import a file |
-| ⌘1 to ⌘4 | All notes, Favourites, Unsorted, Recently deleted |
+| ⌘1 to ⌘5 | All notes, Favourites, Unsorted, Recently deleted, Graph |
 | ⇧⌘F ⇧⌘L | Search all notes, back to the library |
 | ⇧⌘R ⇧⌘D ⇧⌘M ⇧⌘E | Rename, favourite, move, export as PDF |
 | ⌃⌘S ⌘, ⌘/ | Sidebar, settings, all the shortcuts |
@@ -77,6 +77,8 @@ Deleting a folder asks whether to keep the notes inside.
 
 On an iPad or Mac, the library's sidebar stays beside a note while you work on it. The arrows next to **Favourites**, **Unsorted** and each folder show the notes inside, in order of name. Choose a note to open it in place of the one you have open, or choose a place to go back to the library there.
 
+The arrow next to **Databases** folds the list of them away.
+
 Drag notes and folders within the sidebar to move them. On an iPad, touch and hold one first, then drag before its menu opens.
 
 - Drop something on a folder, or on a note inside it, to put it in that folder. Hold it over a closed folder to open it.
@@ -84,6 +86,18 @@ Drag notes and folders within the sidebar to move them. On an iPad, touch and ho
 - Drop a note on **Favourites** to add it, or anything on **Recently deleted** to delete it. A folder with something in it asks first. The note you have open can be moved but not deleted.
 
 The button in the top corner, or ⌃⌘S, shows and hides it. It's there from the start in a wide window, and hidden in a narrower one until you ask for it. Under 700 points wide, and on iPhone, there's no room for it beside a note.
+
+## The graph
+
+**Graph**, in the sidebar or on ⌘5, shows every note and database as a light, with a line between any two that are linked. The more links it has, the larger the light. Choose one to make it and what it's linked to stand out, and see at the side what each link is: a link in the words, a collected highlight, a synced block, a database that's shown or a field of one. **More (…) > Show in graph** in a note goes straight to it.
+
+- **Link two notes:** choose one, press **Link to a note**, then choose the other, or find it by name. Neither note's words change. The cross beside a link you made removes it. The rest go when you change what the note says.
+- **Move things:** drag a light, and it stays where you put it. Drag the background or scroll to move around, and pinch to zoom. **More (…) > Tidy up** lays everything out afresh. All of it can be undone. Where things are is kept on each device.
+- With a mouse or trackpad, lights tremble a little as the pointer goes by. **Reduce Motion** in the system's settings keeps them still.
+- **Colours** show the kind of note, or its folder. Press one underneath to hide what has it. **Steps away** is how many links from the chosen note stand out.
+- **List** has the same in words.
+
+With a keyboard, the arrow keys go from light to light and Return opens the note. If **Differentiate Without Colour** is on in the system's settings, each kind has a shape of its own.
 
 ## Sync
 
@@ -93,7 +107,7 @@ Notes are kept in a `Saccade` folder there. Each page is its own file, so editin
 
 Documents are combined block by block. If both devices changed the same paragraph, you get both versions, one after the other, to choose between.
 
-Update Saccade on every device at the same time. A version from before databases existed doesn't show them, and shows a placeholder where one is in a document. A version from before tables, drawings or toggles existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
+Update Saccade on every device at the same time. A version from before the graph existed doesn't show the links you make in it, and leaves them alone. A version from before databases existed doesn't show them, and shows a placeholder where one is in a document. A version from before tables, drawings or toggles existed shows a placeholder for them in documents, and keeps them. A version from before documents existed doesn't show them. A version from before folders existed leaves the folder out when it saves a note, and the note goes back to Unsorted. A version from before shapes existed leaves them as plain ink, which looks the same but can no longer be reshaped. A version from before dark paper existed turns the paper white again when it saves the note, and white ink can't be seen on it. A version from before shapes could be filled drops their colours and words, and your line spacing, when it saves a page or note.
 
 ## Pages and paper
 

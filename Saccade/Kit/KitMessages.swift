@@ -141,7 +141,7 @@ extension KitEmpty where Action == EmptyView {
     @_disfavoredOverload init(_ title: some StringProtocol, icon: String, text: some StringProtocol) { self.init(title, icon: icon, text: text) {} }
 }
 
-/// A small word about something, with a dot when it has a colour.
+/// A small word about something, on its colour if it has one.
 struct KitTag: View {
     private let text: String
     private let color: Color?
@@ -151,13 +151,15 @@ struct KitTag: View {
     init(_ text: String, color: Color? = nil, isTight: Bool = false) { (self.text, self.color, self.isTight) = (text, color, isTight) }
 
     var body: some View {
-        HStack(spacing: isTight ? 4 : 6) {
-            if let color { Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true) }
-            Text(text).kitText(.label)
-        }
-        .padding(.horizontal, isTight ? 6 : 12)
-        .padding(.vertical, 4)
-        .frame(minHeight: 28)
-        .background(Theme.well, in: .rect(cornerRadius: 10))
+        Text(text)
+            .kitText(.label, color: color.map { Color(Self.words(UIColor($0))) } ?? Theme.ink)
+            .padding(.horizontal, isTight ? 6 : 12)
+            .padding(.vertical, 4)
+            .frame(minHeight: 28)
+            .background(color.map { Color(Self.fill(UIColor($0))) } ?? Theme.well, in: .rect(cornerRadius: 10))
     }
+
+    /// All of a tag has its colour: soft behind the words, and deep enough in them to be read.
+    static func fill(_ color: UIColor) -> UIColor { Theme.uiCard.mixed(with: color, by: 0.28) }
+    static func words(_ color: UIColor) -> UIColor { color.mixed(with: Theme.uiInk, by: 0.45) }
 }

@@ -81,7 +81,7 @@ struct DatabaseScreen: View {
 
     @ViewBuilder private var missing: some View {
         if library.databases.isLoaded {
-            KitEmpty("This database isn’t here", icon: "tablecells", text: "It may have been deleted, or still be on its way from another device.")
+            KitEmpty("This database isn’t here", icon: "cylinder.split.1x2", text: "It may have been deleted, or still be on its way from another device.")
         } else {
             KitBusy().foregroundStyle(Theme.ink)
         }

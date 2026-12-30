@@ -34,7 +34,11 @@ struct LibraryView: View {
         } detail: {
             NavigationStack(path: folders) {
                 Group {
-                    if case .database(let id) = root { DatabaseScreen(id: id, library: library, browser: browser) } else { PlaceView(place: root, library: library, browser: browser, actions: actions) }
+                    switch root {
+                    case .database(let id): DatabaseScreen(id: id, library: library, browser: browser)
+                    case .graph: GraphScreen(library: library, browser: browser, actions: actions, model: actions.app.graph)
+                    default: PlaceView(place: root, library: library, browser: browser, actions: actions)
+                    }
                 }
                     .modifier(TabBarRoom(height: tabRoom))
                     .id(root)
