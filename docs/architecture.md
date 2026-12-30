@@ -29,8 +29,17 @@ flowchart TD
     Assistant --> Databases
     Doc --> Library["Library<br/>all notes, sync folder"]
     Doc --> Disk
+    LibraryUI --> Kit["Kit<br/>colours, type, icons, controls"]
+    EditorView --> Kit
+    TextNoteView --> Kit
+    Settings --> Kit
+    Commands --> Kit
     Library --> Disk["LibraryDisk<br/>coordinated file access"]
 ```
+
+## Interface
+
+The app draws its own controls, from `Saccade/Kit`, instead of using Apple's. `Theme` holds the colours, and `docs/design-kit.md` says what each part is for and what stays the system's. Forme knows nothing of the kit: `DocumentTheme` hands it the colours, typefaces and drawings.
 
 ## Coordinates
 
@@ -44,7 +53,7 @@ One `PKCanvasView` spans the whole document, so a stroke, lasso or scroll can cr
 - **The spare page.** A blank page is always drawn after the last one. It isn't part of the note until something is put on it; then `addSpare` appends it with `NoteDocument.append`, which leaves the undo history alone. It counts towards the canvas's content size, because PencilKit ignores strokes that begin outside it, and a negative inset stops it being scrolled to.
 - **Dark paper.** Each page stores whether it is dark, and `Page.isDark` is always false for a PDF page. Ink colours really change when the paper does (`InkColor`), so what is saved is what is seen and exported. The canvas is kept in light mode, because PencilKit would otherwise swap colours itself.
 - **Spacing.** Each page stores its own line height or gap, so changing the default never moves lines under existing handwriting. It is in proportion to the page's width, because every page fills the screen; `Page.a4Spacing` is what people see and what `PaperDefaults` keeps. Defaults stay on the device.
-- **Status bar.** Its colour follows the paper beneath it, not the system's appearance. Beside the list of notes it lies over both, so it goes by the system, and `EditorView` puts a strip of the list's colour behind it if the paper would hide it.
+- **Status bar.** Its colour follows the paper beneath it, not the system's appearance. Beside the list of notes it lies over both, so it goes by the system.
 - **Sharpness.** Pages are redrawn for the current zoom once scrolling or zooming settles, on the `PageRenderer` actor, which has its own copy of the PDF.
 - **Saving ink.** `commitInk` sorts strokes by page and compares a signature per page. Only pages that changed are written.
 - **Whiteboards.** A whiteboard is a single 10,000 × 10,000 point page. Its dots are drawn for the visible screen only.
@@ -113,14 +122,14 @@ These have [a page of their own](databases.md): what's stored, how changes are m
 
 There is one sidebar, `Sidebar`, in one `NavigationSplitView`. The library is never taken down: `RootView` draws an open note over the detail side of it, so the sidebar stays as it is while notes come and go. On a narrow window or an iPhone the note covers everything. While it's covered, the library is hidden and disabled, and doesn't load covers.
 
-**Showing and hiding the sidebar.** Everything goes through `AppState.showSidebar`: the system's button and swipe, the button over a note, and the shortcut. An open note takes its new width at once and then slides by the sidebar's width (`AppState.slide`), since animating the width would wrap its words afresh with every frame. The slide starts a moment after the sidebar does. The system calls the binding from inside its own animation, where a change to the note would be animated twice, and a second change made there stops the app. `noteSlide` lets the floating bars reach the window's edge meanwhile, and in Forme a cover carries on past the side of the page. Forme also keeps the line being read, or the caret, where it is whenever the page's width changes.
+**Showing and hiding the sidebar.** Everything goes through `AppState.showSidebar`: the sidebar's button and swipe, the button over a note, and the shortcut. An open note takes its new width at once and then slides by the sidebar's width (`AppState.slide`), since animating the width would wrap its words afresh with every frame. The slide starts a moment after the sidebar does. The system calls the binding from inside its own animation, where a change to the note would be animated twice, and a second change made there stops the app. `noteSlide` lets the floating bars reach the window's edge meanwhile, and in Forme a cover carries on past the side of the page. Forme also keeps the line being read, or the caret, where it is whenever the page's width changes.
 
 `AppState.show` adds the next note's screen unseen, waits until it says it's drawn, and only then animates it, so an animation never waits for a file or shows a blank page. The note before it closes afterwards, and `run` waits for it to be saved before opening another. A note that can't be read leaves you where you were.
 
 Two things keep it from jumping:
 
 - `Growth` scales what's drawn without changing the layout. UIKit still changes `safeAreaInsets` for a view that's scaled, so both editors are given the safe area by a `GeometryReader` outside them.
-- On a Mac, the navigation bar uses the iPad's style. The Mac's own puts the search box and buttons in the window's toolbar, which moves the whole window's contents when it goes. The system's search box draws wrongly there, so `SearchField` takes its place.
+- On a Mac, the navigation bar uses the iPad's style. The Mac's own puts the search box and buttons in the window's toolbar, which moves the whole window's contents when it goes. Search boxes are the kit's own `KitSearchField`.
 
 **Scrolling.** The system decides what a wheel or trackpad scrolls when the scrolling begins, and keeps to it until there's a pause. Nothing done to that view changes it, not even removing it. As the library is still there under a note, clicking a note in the middle of a scroll would leave the hidden library scrolling and the note stuck. `ScrollHandover` listens to scrolling on the window. When nothing that got a scroll is still using it, it moves whatever is under the pointer.
 
@@ -138,7 +147,7 @@ Two things keep it from jumping:
 
 **Follow along** stays on the page. `CanvasController.follow` moves the marker to each word, gliding along a line and jumping between lines. It scrolls only when the marker leaves the comfortable middle of the screen, then holds that word a little longer (`RSVPPlayer.linger`) so the eye can find it again.
 
-**Word by word** covers the page with `RSVPStage`. Pausing shows the sentence. `SentenceLayout` arranges it around the current word, which stays where the eye already is, so lines fill outwards from it and the first can be short.
+**Word by word** covers the page with `RSVPStage`. Pausing shows the sentence. Up to three lines of the sentence sit under the word, which stays where the eye already is, with that word in bold. The lines are broken once, so they don't move as the bold does.
 
 The controls sit in one row where there is 640 points of width, including an iPhone held sideways, and in two rows otherwise.
 

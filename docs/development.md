@@ -37,6 +37,7 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 
 | File | Covers |
 | --- | --- |
+| `KitTests.swift` | The kit's parts: fonts and drawings are there, controls, menus, dialogs and fields behave, colours have enough contrast |
 | `ReaderTests.swift` | Word order and positions, columns, rotated and scanned pages, hyphenation, pacing, resuming |
 | `FolderTests.swift` | Folder trees, moving, deleting, merging; the paused sentence; the borrowed eraser |
 | `ShapeTests.swift` | Recognising rough shapes, leaving handwriting alone, snapping, reshaping, joining, cutting with the eraser, ink undo |
@@ -52,6 +53,10 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 | `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
 
 The PDFs in `SaccadeTests/Fixtures` were generated for this project.
+
+## The kit
+
+`KitGallery` (`Saccade/Kit/KitGallery.swift`) shows every part on one screen, for looking at in light, dark and large text. In a debug build, launch the app with `-kitGallery YES`.
 
 ## Check by hand
 
