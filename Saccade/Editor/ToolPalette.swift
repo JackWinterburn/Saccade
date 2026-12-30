@@ -214,31 +214,12 @@ private struct ToolSettingsBar: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                if hasColors {
-                    colors
-                    BarDivider()
-                }
-                if hasWidth {
-                    width.frame(width: 140).padding(.horizontal, 8)
-                } else if tools.tool == .eraser {
-                    wholeStrokes
-                }
-                more
-            }
-            VStack(spacing: 2) {
-                if hasColors, hasWidth { colors }
-                HStack(spacing: 8) {
-                    if hasWidth {
-                        width.padding(.horizontal, 8)
-                    } else if hasColors {
-                        colors
-                    } else {
-                        wholeStrokes
-                    }
-                    more
-                }
-            }
+            oneRow(track: 140)
+            // A shorter track keeps it to one line on an upright iPad with the sidebar beside the page.
+            oneRow(track: 96)
+            twoRows(inline: true)
+            // With very large text the slider's words go above its track.
+            twoRows(inline: false)
         }
         // Across the whole of a narrow screen.
         .frame(maxWidth: sizeClass == .compact ? .infinity : nil)
@@ -247,6 +228,37 @@ private struct ToolSettingsBar: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tool settings")
+    }
+
+    private func oneRow(track: CGFloat) -> some View {
+        HStack(spacing: 2) {
+            if hasColors {
+                colors
+                BarDivider()
+            }
+            if hasWidth {
+                width(inline: true, track: track).padding(.horizontal, 4)
+            } else if tools.tool == .eraser {
+                wholeStrokes
+            }
+            more
+        }
+    }
+
+    private func twoRows(inline: Bool) -> some View {
+        VStack(spacing: 2) {
+            if hasColors, hasWidth { colors }
+            HStack(spacing: 8) {
+                if hasWidth {
+                    width(inline: inline).padding(.horizontal, 8)
+                } else if hasColors {
+                    colors
+                } else {
+                    wholeStrokes
+                }
+                more
+            }
+        }
     }
 
     @ViewBuilder private var colors: some View {
@@ -261,11 +273,11 @@ private struct ToolSettingsBar: View {
         }
     }
 
-    @ViewBuilder private var width: some View {
+    @ViewBuilder private func width(inline: Bool, track: CGFloat = 140) -> some View {
         switch tools.tool {
-        case .pen: KitSlider("Width", value: $tools.penWidth, in: 0.8...14, text: points)
-        case .highlighter: KitSlider("Width", value: $tools.highlighterWidth, in: 8...40, text: points)
-        default: KitSlider("Width", value: $tools.eraserWidth, in: ToolState.eraserWidths, text: points)
+        case .pen: KitSlider("Width", value: $tools.penWidth, in: 0.8...14, text: points, inline: inline, trackWidth: track)
+        case .highlighter: KitSlider("Width", value: $tools.highlighterWidth, in: 8...40, text: points, inline: inline, trackWidth: track)
+        default: KitSlider("Width", value: $tools.eraserWidth, in: ToolState.eraserWidths, text: points, inline: inline, trackWidth: track)
         }
     }
 

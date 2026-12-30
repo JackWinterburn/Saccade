@@ -77,6 +77,45 @@ struct TitleBar: View {
     }
 }
 
+/// Fades the tool bars out of the way of the pen, and brings them back a moment after it lifts.
+@MainActor @Observable final class BarFade {
+    private(set) var isFaded = false
+    @ObservationIgnored private var unfading: Task<Void, Never>?
+
+    func began() {
+        unfading?.cancel()
+        unfading = nil
+        isFaded = true
+    }
+
+    /// The bars come back a moment later, so they don't flicker between letters. Safe to call more than once.
+    func ended() {
+        guard isFaded, unfading == nil else { return }
+        unfading = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            isFaded = false
+            unfading = nil
+        }
+    }
+}
+
+extension View {
+    /// Faint while a stroke is drawn, but still taking taps. Not with VoiceOver or Reduce Motion on.
+    func fadesWhileDrawing(_ fade: BarFade) -> some View { modifier(FadesWhileDrawing(fade: fade)) }
+}
+
+private struct FadesWhileDrawing: ViewModifier {
+    let fade: BarFade
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var usesVoiceOver
+
+    func body(content: Content) -> some View {
+        let isFaded = fade.isFaded && !reducesMotion && !usesVoiceOver
+        content.opacity(isFaded ? 0.25 : 1).animation(.easeOut(duration: 0.15), value: isFaded)
+    }
+}
+
 /// The line between groups of things in a bar.
 struct BarDivider: View {
     var body: some View { Theme.hairline.frame(width: 1, height: 24).padding(.horizontal, 4).accessibilityHidden(true) }

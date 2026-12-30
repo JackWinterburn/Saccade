@@ -8,11 +8,12 @@ struct EditorView: View {
     @Environment(\.noteSlide) private var slide
     @Environment(\.notesSidebar) private var sidebar
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var usesVoiceOver
+    /// What's at the bottom just now, so the canvas can leave room under the page for it.
+    @State private var barHeight: CGFloat = 54
 
     var body: some View {
         ZStack {
-            GeometryReader { CanvasView(model: model, besideNotes: besideNotes, safeArea: $0.safeAreaInsets).ignoresSafeArea() }.ignoresSafeArea(.keyboard)
+            GeometryReader { CanvasView(model: model, besideNotes: besideNotes, safeArea: $0.safeAreaInsets, barHeight: barHeight).ignoresSafeArea() }.ignoresSafeArea(.keyboard)
             VStack(spacing: 0) {
                 topBar
                     .opacity(isFollowingAlong ? 0 : 1)
@@ -20,7 +21,7 @@ struct EditorView: View {
                     .accessibilityHidden(isFollowingAlong)
                     .animation(.easeOut(duration: 0.2), value: isFollowingAlong)
                 Spacer(minLength: 0)
-                bottomBar
+                bottomBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -61,9 +62,6 @@ struct EditorView: View {
 
     /// The marker is moving, so there should be nothing on the page but the page.
     private var isFollowingAlong: Bool { model.isFollowing && !model.isPaused }
-
-    /// Out of the way of the pen. Not with VoiceOver or Reduce Motion on.
-    private var fadesBars: Bool { model.barsAreFaded && !reducesMotion && !usesVoiceOver }
 
     // MARK: Top bar
 
@@ -122,9 +120,7 @@ struct EditorView: View {
                     SelectionBar(model: model)
                 } else {
                     ToolPalette(tools: model.tools, isBoard: model.doc.note.kind == .whiteboard)
-                        // Faint, but they still take taps.
-                        .opacity(fadesBars ? 0.25 : 1)
-                        .animation(.easeOut(duration: 0.15), value: fadesBars)
+                        .fadesWhileDrawing(model.barFade)
                 }
             }
         }

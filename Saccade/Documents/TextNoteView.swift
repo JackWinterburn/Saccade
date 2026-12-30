@@ -60,6 +60,7 @@ struct TextNoteView: View {
                     ShapeBar(ink: note.drawings.canvas, shapes: shapes, isDrawing: true, onSettings: note.drawings.choosing)
                 } else if note.drawings.active != nil {
                     ToolPalette(tools: note.drawings.tools, isBoard: true, isDrawing: true, onSettings: note.drawings.choosing) { note.drawings.activate(nil) }
+                        .fadesWhileDrawing(note.drawings.barFade)
                 } else {
                     FormatBar(editor).padding(5).clipShape(.rect(cornerRadius: 17)).floatingBar()
                 }

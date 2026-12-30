@@ -20,15 +20,19 @@ struct ShapeBar: View {
     private var look: UIUserInterfaceStyle { isDrawing && colorScheme == .dark ? .dark : .light }
 
     var body: some View {
-        // Done goes underneath where one row doesn't fit.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 2) {
-                actions
-                done
-            }
-            VStack(spacing: 2) {
-                HStack(spacing: 2) { actions }
-                done
+        HStack(spacing: 2) {
+            // Outside what's measured below: there'd be two of it, and then its popover never opens.
+            styleButton
+            // Done goes underneath where one row doesn't fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 2) {
+                    actions
+                    done
+                }
+                VStack(spacing: 2) {
+                    HStack(spacing: 2) { actions }
+                    done
+                }
             }
         }
         .padding(5)
@@ -39,7 +43,7 @@ struct ShapeBar: View {
         .accessibilityLabel("\(shapes.name) selected")
     }
 
-    @ViewBuilder private var actions: some View {
+    private var styleButton: some View {
         Button {
             onSettings(true)
             showsStyle = true
@@ -50,6 +54,9 @@ struct ShapeBar: View {
             .help("Colours and thickness")
             // The bar stops growing; what opens from it doesn't.
             .popover(isPresented: $showsStyle, arrowEdge: .bottom) { style.presentationCompactAdaptation(.popover).dynamicTypeSize(textSize) }
+    }
+
+    @ViewBuilder private var actions: some View {
         if shapes.isTyping {
             KitIconButton("Smaller text", "textformat.size.smaller") { controller?.changeTextSize(by: -2) }
             KitIconButton("Larger text", "textformat.size.larger") { controller?.changeTextSize(by: 2) }

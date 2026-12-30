@@ -84,14 +84,19 @@ struct KitSlider: View {
     private let text: (Double) -> String
     private let onEditing: (Bool) -> Void
     private let inline: Bool
+    /// The track's width when it's on one line with its words.
+    private let trackWidth: CGFloat
     @State private var isEditing = false
     @GestureState private var isDragging = false
     @Environment(\.isEnabled) private var isEnabled
     @FocusState private var isFocused: Bool
+    /// Room for the longest value on one line, so the track doesn't move under the finger as the words change.
+    @ScaledMetric(relativeTo: .body) private var wordsWidth: CGFloat = 52
 
     init(_ title: LocalizedStringKey, value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, text: @escaping (Double) -> String,
-         onEditing: @escaping (Bool) -> Void = { _ in }, inline: Bool = false) {
+         onEditing: @escaping (Bool) -> Void = { _ in }, inline: Bool = false, trackWidth: CGFloat = 140) {
         (self.title, self.range, self.step, self.text, self.onEditing, self.inline) = (title, range, step, text, onEditing, inline)
+        self.trackWidth = trackWidth
         _value = value
     }
 
@@ -118,8 +123,8 @@ struct KitSlider: View {
             if inline {
                 HStack(spacing: 12) {
                     Text(title).kitText(.body).fixedSize().accessibilityHidden(true)
-                    track.frame(width: 140)
-                    words.fixedSize().accessibilityHidden(true)
+                    track.frame(width: trackWidth)
+                    words.fixedSize().frame(minWidth: wordsWidth, alignment: .leading).accessibilityHidden(true)
                 }
             } else {
                 stacked

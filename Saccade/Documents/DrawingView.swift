@@ -359,6 +359,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         liftTask?.cancel()
         liftTask = nil
         isDrawing = true
+        drawings.barFade.began()
         fitTask?.cancel()
         if drawings.tools.tool == .eraser { uncover() } else { canvas.alpha = 1 }
     }
@@ -366,6 +367,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
     /// PencilKit says this a moment before it adds the stroke. Until it has, the ink on the canvas mustn't be touched, or the
     /// stroke would be lost from the screen.
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        drawings.barFade.ended()
         liftTask = Task { [weak self] in
             // Nothing changes when the eraser meets no ink.
             try? await Task.sleep(for: .milliseconds(150))
@@ -474,6 +476,8 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
     private func moved(_ touch: UITouch?, trail: [UITouch]) {
         let tools = drawings.tools, zoom = canvas.zoomScale
         guard zoom > 0 else { return }
+        // PencilKit doesn't promise to say that a stroke it gave up on has ended, so the lift says so too.
+        if touch.map(draws) != true { drawings.barFade.ended() }
         let touch = touch.flatMap { draws($0) ? $0 : nil }, points = trail.map { $0.preciseLocation(in: canvas) / zoom }
         // Under the pen as it goes, and not only once it's lifted.
         if isDrawing, tools.tool != .eraser, let touch { makeRoom(below: touch.location(in: self).y / zoom) }

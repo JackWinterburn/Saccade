@@ -151,7 +151,7 @@ private final class HandleView: UIView {
         accessibilityTraits = .button
         let dot = UIImageView(image: UIImage.kit(symbol, size: 14))
         dot.contentMode = .center
-        dot.tintColor = .white
+        dot.tintColor = Theme.uiOnInk
         dot.backgroundColor = Theme.uiMark
         dot.layer.cornerRadius = 11
         dot.translatesAutoresizingMaskIntoConstraints = false

@@ -15,6 +15,7 @@ final class Drawings {
     /// Choosing the paper of the one being drawn on.
     var choosesPaper = false
     @ObservationIgnored let tools = ToolState()
+    let barFade = BarFade()
     @ObservationIgnored weak var editor: BlockEditor?
     @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private var ink: [UUID: PKDrawing] = [:]
