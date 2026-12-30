@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum KitButtonKind {
     /// Solid ink, one to a screen.
@@ -37,7 +38,7 @@ struct KitButtonStyle: ButtonStyle {
                 .frame(maxWidth: fills ? .infinity : nil, minHeight: 44)
                 .background(fill, in: .rect(cornerRadius: 12))
                 .overlay { if kind == .plain, isEnabled { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.edge) } }
-                .overlay { if isFocused { KitRing(radius: 12) } }
+                .kitRing(when: isFocused, radius: 12)
                 .contentShape(.rect(cornerRadius: 12))
                 .kitPressed(configuration.isPressed)
                 .onHover { isHovered = $0 }
@@ -94,6 +95,64 @@ struct KitRing: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: radius + 6).strokeBorder(Theme.ink, lineWidth: 3).padding(-6).allowsHitTesting(false)
+    }
+}
+
+extension View {
+    /// The ring of a button or switch, going by `\.isFocused`. That's also true of everything inside a focused view, such as a
+    /// database in a document being typed in, so the ring first asks what the system has in focus.
+    func kitRing(when isFocused: Bool, radius: CGFloat) -> some View {
+        overlay { if isFocused { KitOwnRing(radius: radius) } }
+    }
+}
+
+private struct KitOwnRing: View {
+    let radius: CGFloat
+    @State private var isOwn = false
+
+    var body: some View {
+        KitRing(radius: radius).opacity(isOwn ? 1 : 0)
+            .background(KitFocusProbe { isOwn = $0 }.allowsHitTesting(false).accessibilityHidden(true))
+    }
+}
+
+/// Says whether the focus is the control's own. It isn't when what's focused is a view that this one is inside: a SwiftUI
+/// control is never one of those.
+private struct KitFocusProbe: UIViewRepresentable {
+    let found: (Bool) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.found = found
+        view.ask()
+    }
+
+    final class Probe: UIView {
+        var found: (Bool) -> Void = { _ in }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            // The focus can move from the view around to the control while the ring stays up.
+            NotificationCenter.default.addObserver(self, selector: #selector(ask), name: UIFocusSystem.didUpdateNotification, object: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("Made in code") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            ask()
+        }
+
+        /// Once whatever is changing has changed.
+        @objc func ask() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, window != nil else { return }
+                let around = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView
+                found(around.map { !self.isDescendant(of: $0) } ?? true)
+            }
+        }
     }
 }
 
@@ -172,7 +231,7 @@ private struct KitIconStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .background(!isOn && isEnabled && (isHovered || configuration.isPressed) ? Theme.selected : .clear, in: .rect(cornerRadius: 12))
-                .overlay { if isFocused { KitRing(radius: 12) } }
+                .kitRing(when: isFocused, radius: 12)
                 .kitPressed(configuration.isPressed)
                 .onHover { isHovered = $0 }
         }

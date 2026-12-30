@@ -70,7 +70,7 @@ struct KitBareStyle: ButtonStyle {
         @Environment(\.isFocused) private var isFocused
 
         var body: some View {
-            configuration.label.overlay { if isFocused { KitRing(radius: radius) } }.kitPressed(configuration.isPressed)
+            configuration.label.kitRing(when: isFocused, radius: radius).kitPressed(configuration.isPressed)
         }
     }
 }

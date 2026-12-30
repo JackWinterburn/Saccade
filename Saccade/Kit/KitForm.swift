@@ -102,7 +102,7 @@ private struct KitRowStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .background(RoundedRectangle(cornerRadius: 10).fill(isHovered || configuration.isPressed ? Theme.selected : .clear).padding(.horizontal, -8))
-                .overlay { if isFocused { KitRing(radius: 10) } }
+                .kitRing(when: isFocused, radius: 10)
                 .onHover { isHovered = $0 }
         }
     }
