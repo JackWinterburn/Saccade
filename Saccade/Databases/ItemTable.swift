@@ -36,7 +36,7 @@ struct ItemTable: View {
         if field.isName { return place.isNarrow ? 190 : 240 }
         return switch field.kind {
         case .number: 100
-        case .tick: 90
+        case .tick: 116
         case .choice: 130
         case .date: 140
         default: 180
@@ -99,6 +99,7 @@ struct ItemTable: View {
             ForEach(fields) { field in cell(item, field, widths[field.id]) }
             Color.clear.frame(width: 44, height: 1)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .bottom) { Theme.hairline.frame(height: 1) }
         .contentShape(.rect)
         .contextMenu { ItemMenu(place: place, item: item, database: database) }
@@ -121,7 +122,8 @@ struct ItemTable: View {
         .padding(.leading, field.isName ? 2 : 12)
         .padding(.trailing, 4)
         .frame(width: width, alignment: .leading)
-        .frame(minHeight: Self.row)
+        // As tall as the row, so that a pinned name covers all of what passes under it.
+        .frame(minHeight: Self.row, maxHeight: .infinity)
         .clipped()
         .overlay { if place.editing == .init(item: item.id, field: field.id) { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.ink, lineWidth: 2).allowsHitTesting(false) } }
         .modifier(Pinned(scrolled: scrolled, isOn: field.isName, margin: margin))
