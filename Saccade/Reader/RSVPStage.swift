@@ -31,7 +31,7 @@ struct RSVPStage: View {
         ZStack {
             GeometryReader { words(in: $0) }
                 .ignoresSafeArea()
-            GeometryReader { chrome(in: $0.size) }
+            GeometryReader { chrome(in: $0) }
                 .opacity(settled ? 1 - fade : 0)
         }
         .onAppear {
@@ -58,8 +58,7 @@ struct RSVPStage: View {
     /// The word at its fixed point, with the sentence under it.
     private func words(in geometry: GeometryProxy) -> some View {
         let space = geometry.size
-        // Higher on a short screen, to leave the sentence some room.
-        let focus = CGPoint(x: space.width / 2, y: space.height * (space.height < 500 ? 0.3 : 0.43))
+        let focus = CGPoint(x: space.width / 2, y: space.height * 0.43)
         let top = focus.y + CGFloat(size) * 0.75 + 16
         let room = max(space.height - geometry.safeAreaInsets.bottom - controlsHeight - 20 - top, 0)
         return ZStack {
@@ -121,7 +120,8 @@ struct RSVPStage: View {
     }
 
     @ViewBuilder private func sentence(width: CGFloat, height: CGFloat) -> some View {
-        if let text = sentenceText(width: width, height: height) {
+        // With no room for a line, as on its side with very large text, it would run into the controls.
+        if height >= UIFont.kit(.body).lineHeight, let text = sentenceText(width: width, height: height) {
             Text(text)
                 .kitText(.body, color: Theme.inkTwo)
                 .multilineTextAlignment(.center)
@@ -229,12 +229,17 @@ struct RSVPStage: View {
 
     // MARK: Controls
 
-    private func chrome(in space: CGSize) -> some View {
-        VStack(spacing: 0) {
+    private func chrome(in geometry: GeometryProxy) -> some View {
+        let space = geometry.size, insets = geometry.safeAreaInsets
+        // What is left under the word, which sits by the whole screen's height and not by what's inside the safe area.
+        let focus = (space.height + insets.top + insets.bottom) * 0.43 - insets.top
+        let below = space.height - focus - CGFloat(size) * 0.75 - 16
+        return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
                 exitButton
                 Spacer(minLength: 0)
-                if isNarrow(space) { settingsButton }
+                // Level with "Back to page" up there.
+                if isNarrow(space) { settingsButton(height: 28) }
             }
             Spacer(minLength: 0)
             // Very large text can need more than there is, and the word has to stay in sight.
@@ -242,11 +247,12 @@ struct RSVPStage: View {
                 measured(controls(in: space))
                 measured(ScrollView { controls(in: space) })
             }
-            .frame(maxWidth: .infinity, maxHeight: space.height * 0.6, alignment: .bottom)
+            .frame(maxWidth: .infinity, maxHeight: min(space.height * 0.6, max(below, 100)), alignment: .bottom)
             .layoutPriority(1)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, isNarrow(space) ? 20 : 12)
         .padding(.vertical, 8)
+        .overlayPreferenceValue(SettingsAnchor.self) { settingsSource($0) }
     }
 
     private func measured(_ view: some View) -> some View {
@@ -359,7 +365,7 @@ struct RSVPStage: View {
                     button.opacity(strength)
                 } animation: { _ in .kitPress }
             square("Add a note", "note.text.badge.plus") { model.noteCurrentSentence() }
-            if !narrow { settingsButton }
+            if !narrow { settingsButton(height: 36) }
         }
     }
 
@@ -367,12 +373,26 @@ struct RSVPStage: View {
         KitStepper("Words a minute", value: Binding { player.wpm } set: { player.wpm = $0 }, in: Pacing.wpmRange, step: 25)
     }
 
-    private var settingsButton: some View {
-        Button { showsSettings = true } label: { Text("Aa").frame(minWidth: 16, minHeight: 36) }
+    private func settingsButton(height: CGFloat) -> some View {
+        Button { showsSettings = true } label: { Text("Aa").frame(minWidth: 16, minHeight: height) }
             .buttonStyle(.kit(.plain))
             .accessibilityLabel("Reading settings")
             .help("Reading settings")
-            .popover(isPresented: $showsSettings) { settings.presentationCompactAdaptation(.popover) }
+            .anchorPreference(key: SettingsAnchor.self, value: .bounds) { $0 }
+    }
+
+    /// The popover hangs from here and not from the button, which can sit inside `ViewThatFits`, where it may never open.
+    private func settingsSource(_ anchor: Anchor<CGRect>?) -> some View {
+        GeometryReader { space in
+            if let anchor {
+                let button = space[anchor]
+                Color.clear
+                    .frame(width: button.width, height: button.height)
+                    .popover(isPresented: $showsSettings) { settings.presentationCompactAdaptation(.popover) }
+                    .position(x: button.midX, y: button.midY)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var progress: some View {
@@ -436,4 +456,10 @@ struct RSVPStage: View {
         }
         .padding(20)
     }
+}
+
+/// Where the "Aa" button is, for its popover to point at.
+private struct SettingsAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
