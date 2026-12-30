@@ -49,7 +49,12 @@ struct ItemRow: View {
             }
             Button { place.sheet = .item(item.id) } label: {
                 Group {
-                    if place.isNarrow { stacked(isDone, details) } else { inOneLine(isDone, details) }
+                    if place.isNarrow {
+                        stacked(isDone, details)
+                    } else {
+                        // Under the name when it won't all go on one line, rather than squeezed.
+                        ViewThatFits(in: .horizontal) { inOneLine(isDone, details); stacked(isDone, details) }
+                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(.rect)

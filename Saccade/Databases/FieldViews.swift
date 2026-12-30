@@ -310,8 +310,9 @@ struct DayPicker: View {
                 .disabled(stamp == nil)
         }
         .font(.kit(.body))
-        .padding(14)
-        .frame(width: 328)
+        .padding(10)
+        // Room for the three days on one line.
+        .frame(width: 368)
     }
 
     private func save(_ new: DateStamp) { place.set(.string(new.stored), field, of: item) }
