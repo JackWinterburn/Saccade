@@ -154,8 +154,9 @@ struct ItemCalendar: View {
 
     private func pill(_ item: DatabaseItem) -> some View {
         let color = place.arrangement.columnField(in: database).flatMap { $0.choice(id: item[$0.id]?.string) }?.color.tint, isDone = place.isDone(item)
-        return KitTag(item.title, color: color)
-            .lineLimit(1)
+        return KitTag(item.title, color: color, isTight: true)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
             .strikethrough(isDone, color: Theme.inkThree)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(.rect)

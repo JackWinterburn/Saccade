@@ -145,15 +145,17 @@ extension KitEmpty where Action == EmptyView {
 struct KitTag: View {
     private let text: String
     private let color: Color?
+    private let isTight: Bool
 
-    init(_ text: String, color: Color? = nil) { (self.text, self.color) = (text, color) }
+    /// - Parameter isTight: For somewhere narrow, such as a day on a calendar, where the words need the room.
+    init(_ text: String, color: Color? = nil, isTight: Bool = false) { (self.text, self.color, self.isTight) = (text, color, isTight) }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: isTight ? 4 : 6) {
             if let color { Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true) }
             Text(text).kitText(.label)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, isTight ? 6 : 12)
         .padding(.vertical, 4)
         .frame(minHeight: 28)
         .background(Theme.well, in: .rect(cornerRadius: 10))
