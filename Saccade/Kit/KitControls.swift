@@ -83,14 +83,15 @@ struct KitSlider: View {
     private let step: Double?
     private let text: (Double) -> String
     private let onEditing: (Bool) -> Void
+    private let inline: Bool
     @State private var isEditing = false
     @GestureState private var isDragging = false
     @Environment(\.isEnabled) private var isEnabled
     @FocusState private var isFocused: Bool
 
     init(_ title: LocalizedStringKey, value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, text: @escaping (Double) -> String,
-         onEditing: @escaping (Bool) -> Void = { _ in }) {
-        (self.title, self.range, self.step, self.text, self.onEditing) = (title, range, step, text, onEditing)
+         onEditing: @escaping (Bool) -> Void = { _ in }, inline: Bool = false) {
+        (self.title, self.range, self.step, self.text, self.onEditing, self.inline) = (title, range, step, text, onEditing, inline)
         _value = value
     }
 
@@ -113,6 +114,22 @@ struct KitSlider: View {
     }
 
     var body: some View {
+        Group {
+            if inline {
+                HStack(spacing: 12) {
+                    Text(title).kitText(.body).fixedSize().accessibilityHidden(true)
+                    track.frame(width: 140)
+                    words.fixedSize().accessibilityHidden(true)
+                }
+            } else {
+                stacked
+            }
+        }
+        .compositingGroup()
+        .opacity(isEnabled ? 1 : 0.45)
+    }
+
+    private var stacked: some View {
         VStack(alignment: .leading, spacing: 4) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -128,8 +145,6 @@ struct KitSlider: View {
             .accessibilityHidden(true)
             track
         }
-        .compositingGroup()
-        .opacity(isEnabled ? 1 : 0.45)
     }
 
     private var words: some View { Text(text(value)).kitText(.body).monospacedDigit() }

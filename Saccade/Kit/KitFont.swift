@@ -3,12 +3,13 @@ import UIKit
 
 /// The sizes of text in the app.
 enum KitText: CaseIterable {
-    case screen, panel, section, body, button, description, detail, label
+    case screen, panel, field, section, body, button, description, detail, label
 
     var size: CGFloat {
         switch self {
         case .screen: 26
         case .panel: 18
+        case .field: 20
         case .section: 16
         case .body, .button: 15
         case .description: 14
@@ -20,6 +21,7 @@ enum KitText: CaseIterable {
         switch self {
         case .screen: 34
         case .panel: 26
+        case .field: 28
         case .section: 23
         case .body, .button: 21
         case .description: 20
@@ -31,7 +33,7 @@ enum KitText: CaseIterable {
         switch self {
         case .screen, .panel, .section: .semibold
         case .button, .label: .medium
-        case .body, .description, .detail: .regular
+        case .field, .body, .description, .detail: .regular
         }
     }
 
@@ -41,7 +43,7 @@ enum KitText: CaseIterable {
     var textStyle: Font.TextStyle {
         switch self {
         case .screen: .title
-        case .panel: .title3
+        case .panel, .field: .title3
         case .section: .headline
         case .body, .button: .body
         case .description: .subheadline
@@ -52,7 +54,7 @@ enum KitText: CaseIterable {
     var uiTextStyle: UIFont.TextStyle {
         switch self {
         case .screen: .title1
-        case .panel: .title3
+        case .panel, .field: .title3
         case .section: .headline
         case .body, .button: .body
         case .description: .subheadline
@@ -90,8 +92,8 @@ private enum KitFace {
 }
 
 extension Font {
-    static func kit(_ style: KitText, weight: Font.Weight? = nil) -> Font {
-        .custom(KitFace.inter(weight ?? style.weight), size: style.size, relativeTo: style.textStyle)
+    static func kit(_ style: KitText, weight: Font.Weight? = nil, scale: CGFloat = 1) -> Font {
+        .custom(KitFace.inter(weight ?? style.weight), size: style.size * scale, relativeTo: style.textStyle)
     }
 
     static func kitSerif(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {

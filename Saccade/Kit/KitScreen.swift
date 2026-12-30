@@ -25,9 +25,12 @@ struct KitHeader<Buttons: View>: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     words
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { buttons }
-                        VStack(alignment: .leading, spacing: 8) { buttons }
+                    // With no buttons there's no room left for them either.
+                    if Buttons.self != EmptyView.self {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { buttons }
+                            VStack(alignment: .leading, spacing: 8) { buttons }
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -37,7 +40,14 @@ struct KitHeader<Buttons: View>: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).kitText(.screen).accessibilityAddTraits(.isHeader)
+            // A little smaller before it takes a second line.
+            ViewThatFits(in: .horizontal) {
+                ForEach([1, 0.9, 0.8], id: \.self) { scale in
+                    Text(title).font(.kit(.screen, scale: scale)).kitText(.screen).lineLimit(1)
+                }
+                Text(title).font(.kit(.screen, scale: 0.8)).kitText(.screen)
+            }
+            .accessibilityAddTraits(.isHeader)
             if let subtitle { Text(subtitle).kitText(.detail, color: Theme.inkThree) }
         }
         .frame(minHeight: 44, alignment: .leading)

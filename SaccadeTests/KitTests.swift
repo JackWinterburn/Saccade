@@ -95,6 +95,24 @@ import UIKit
         #expect(KitSlider.nudged(5, by: 1, in: range, step: 1) == 6)
     }
 
+    @Test func aSliderCanStandOnOneLine() {
+        let slider = KitSlider("Width", value: .constant(5), in: 1...12, text: { "\(Int($0)) pt" }, inline: true)
+        #expect(UIHostingController(rootView: slider).sizeThatFits(in: CGSize(width: 400, height: 400)).height == 44)
+    }
+
+    // MARK: Headers
+
+    @Test func aHeadersTitleShrinksBeforeItWraps() {
+        let title = "Recently deleted"
+        func size(width: CGFloat) -> CGSize {
+            UIHostingController(rootView: KitHeader(title).dynamicTypeSize(.large)).sizeThatFits(in: CGSize(width: width, height: 400))
+        }
+        let full = size(width: 1000)
+        let wide = (title as NSString).size(withAttributes: [.font: UIFont(name: "Inter-SemiBold", size: 26)!]).width
+        #expect(size(width: wide * 0.85).height == full.height, "Still one line a little narrower than its words")
+        #expect(size(width: wide * 0.6).height > full.height, "Two lines once shrinking isn't enough")
+    }
+
     // MARK: Menus and dialogs
 
     /// What happened, and what was still over the window when it did.
@@ -314,6 +332,31 @@ import UIKit
         try await wait { !opened.isEmpty }
         try await pause()
         #expect(opened == ["dialog"] && window.rootViewController?.presentedViewController != nil)
+    }
+
+    private struct TwoChoices: View {
+        let model: KitDialogModel
+        @State private var asks = false
+        @State private var words = "typed"
+
+        var body: some View {
+            Text("Dialog")
+                .modifier(KitDialog(title: Text("Add a link"), isPresented: $asks, model: model) {
+                    TextField("Address", text: $words)
+                    Button("Add") {}
+                    Button("Copy") {}
+                } message: {})
+                .onAppear { asks = true }
+        }
+    }
+
+    @Test func aDialogHasOneSolidButton() async throws {
+        let model = KitDialogModel()
+        let window = try host(TwoChoices(model: model))
+        defer { window.isHidden = true }
+        try await wait { model.choices.count == 2 }
+        try await pause()
+        #expect(model.main == model.choices.min { $0.value.y < $1.value.y }?.key, "The first button without a role")
     }
 
     // MARK: What the keyboard runs

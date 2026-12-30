@@ -51,6 +51,8 @@ extension View {
     }
 
     @ObservationIgnored var choices: [UUID: Choice] = [:]
+    /// The first button without a role, which is the only solid one.
+    private(set) var main: UUID?
     /// Puts the dialog away. Set by whatever is showing it.
     @ObservationIgnored var close: () -> Void = {}
     @ObservationIgnored private var pending: (() -> Void)?
@@ -60,7 +62,13 @@ extension View {
 
     nonisolated init() {}
 
-    func open() { (choices, pending, isClosing, hasFocused) = ([:], nil, false, false) }
+    func open() { (choices, main, pending, isClosing, hasFocused) = ([:], nil, nil, false, false) }
+
+    func place(_ choice: Choice, as id: UUID) {
+        choices[id] = choice
+        let first = choices.filter { $0.value.role == nil }.min { $0.value.y < $1.value.y }?.key
+        if main != first { main = first }
+    }
 
     /// Keeps the action until the dialog has gone, or a sheet or dialog it opens would be dropped. Only the first counts.
     func choose(_ action: (() -> Void)?) {
@@ -75,7 +83,7 @@ extension View {
 
     /// Return: the main button, when there is one. Never one that deletes.
     func submit() {
-        if let main = choices.values.filter({ $0.role == nil && $0.isEnabled }).min(by: { $0.y < $1.y }) { choose(main.action) }
+        if let choice = main.flatMap({ choices[$0] }), choice.isEnabled { choose(choice.action) }
     }
 
     func gone() {
@@ -244,10 +252,10 @@ private struct KitDialogButtonStyle: PrimitiveButtonStyle {
         private func button(_ parts: SubviewsCollection) -> some View {
             let role = configuration.role
             return Button(role: role) { model?.choose(choice.action) } label: { HStack(spacing: 8) { ForEach(parts) { $0 } }.frame(maxWidth: .infinity) }
-                .buttonStyle(.kit(role == .destructive ? .delete : role == .cancel ? .plain : .main, fills: true))
+                .buttonStyle(.kit(role == .destructive ? .delete : role == nil && model?.main.map { $0 == id } != false ? .main : .plain, fills: true))
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
                     choice.y = y
-                    model?.choices[id] = choice
+                    model?.place(choice, as: id)
                 }
                 .layoutValue(key: KitDialogRank.self, value: role == .cancel ? 3 : role == .destructive ? 2 : 1)
         }
@@ -256,7 +264,7 @@ private struct KitDialogButtonStyle: PrimitiveButtonStyle {
 
 /// `TextFieldStyle` has no public way to make one; this is the one everybody uses.
 private struct KitDialogFieldStyle: TextFieldStyle {
-    /// The field's name for VoiceOver, which otherwise reads only what's in it.
+    /// The name for VoiceOver of a field with no prompt of its own, which otherwise reads only what's in it.
     let title: Text
 
     func _body(configuration: TextField<Self._Label>) -> some View { Face(field: configuration, title: title) }
@@ -266,14 +274,54 @@ private struct KitDialogFieldStyle: TextFieldStyle {
         let title: Text
         @Environment(KitDialogModel.self) private var model: KitDialogModel?
         @FocusState private var isFocused: Bool
+        @State private var prompt = ""
 
         var body: some View {
-            field.focused($isFocused).kitFieldLook(isFocused: isFocused).accessibilityLabel(title)
+            field.focused($isFocused).kitFieldLook(isFocused: isFocused)
+                .accessibilityLabel(prompt.isEmpty ? title : Text(prompt))
+                .background(KitPrompt { prompt = $0 }.accessibilityHidden(true))
                 .onAppear {
                     guard model?.hasFocused == false else { return }
                     model?.hasFocused = true
                     isFocused = true
                 }
+        }
+    }
+}
+
+/// Reads the prompt of the field it lies behind, which SwiftUI doesn't let a style ask for.
+private struct KitPrompt: UIViewRepresentable {
+    let found: (String) -> Void
+
+    func makeUIView(context: Context) -> Finder {
+        let view = Finder()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Finder, context: Context) { view.found = found }
+
+    final class Finder: UIView {
+        var found: (String) -> Void = { _ in }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // A turn later, when the field is in place beside it.
+            Task { [weak self] in self?.look() }
+        }
+
+        /// The nearest field over this one's own ground.
+        private func look() {
+            var around = superview
+            while let view = around {
+                if let field = field(in: view) { return found(field.placeholder ?? "") }
+                around = view.superview
+            }
+        }
+
+        private func field(in view: UIView) -> UITextField? {
+            if let field = view as? UITextField, field.convert(field.bounds, to: self).intersects(bounds) { return field }
+            return view.subviews.lazy.compactMap { self.field(in: $0) }.first
         }
     }
 }
