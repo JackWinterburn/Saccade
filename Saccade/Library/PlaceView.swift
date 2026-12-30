@@ -509,7 +509,9 @@ private struct NoteCard: View {
     /// Named under the note where that isn't already obvious.
     let folder: Folder?
     let library: Library
-    @State private var cover: CGImage?
+    /// The picture, and whether it was drawn dark.
+    @State private var cover: (image: CGImage, dark: Bool)?
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.libraryIsCovered) private var isCovered
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -520,14 +522,25 @@ private struct NoteCard: View {
     }
 
     /// When a cover has to be drawn again.
-    private struct Version: Hashable { let edited: Date, showsDatabases: Bool }
+    private struct Version: Hashable { let edited: Date, showsDatabases: Bool, dark: Bool }
+
+    /// Documents follow their own setting. Paper and PDFs look as they are.
+    private var isDark: Bool { note.kind.isText && AppState.shared.preferences.documentTheme.isDark(appIsDark: colorScheme == .dark) }
+
+    /// Until the right one is drawn, the other appearance's is better than nothing.
+    private var picture: CGImage? {
+        if let cover, cover.dark == isDark { return cover.image }
+        return Thumbnails.lastShown(note.id, dark: isDark) ?? cover?.image
+    }
+
+    private var sheet: Color { isDark ? Color(Theme.uiPaper.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))) : .white }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Rectangle().fill(.white)
+            Rectangle().fill(sheet)
                 .aspectRatio(Self.ratio, contentMode: .fit)
                 .overlay(alignment: .top) {
-                    if let cover = cover ?? Thumbnails.lastShown(note.id) { Image(decorative: cover, scale: 1).resizable().scaledToFill() }
+                    if let picture { Image(decorative: picture, scale: 1).resizable().scaledToFill() }
                 }
                 .overlay(alignment: .bottomLeading) {
                     if let progress {
@@ -564,8 +577,10 @@ private struct NoteCard: View {
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .task(id: isCovered ? nil : Version(edited: note.lastEdited, showsDatabases: library.databases.isLoaded && library.showsDatabases(note))) {
-            if !isCovered { cover = await Thumbnails.shared.cover(note, in: library.disk, keeps: !library.showsDatabases(note)) ?? cover }
+        .task(id: isCovered ? nil : Version(edited: note.lastEdited, showsDatabases: library.databases.isLoaded && library.showsDatabases(note), dark: isDark)) {
+            guard !isCovered else { return }
+            let dark = isDark
+            if let image = await Thumbnails.shared.cover(note, in: library.disk, dark: dark, keeps: !library.showsDatabases(note)) { cover = (image, dark) }
         }
     }
 }

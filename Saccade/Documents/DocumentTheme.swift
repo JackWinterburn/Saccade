@@ -36,6 +36,15 @@ extension BlockTheme {
         return theme
     }
 
+    /// For a document's cover in the library: laid out as `printed` is, and in the dark with the colours the document has.
+    static func cover(isDark: Bool) -> BlockTheme {
+        guard isDark else { return printed }
+        var theme = app
+        theme.lineHeight = printed.lineHeight
+        theme.isDark = true
+        return theme
+    }
+
     /// The font file for some words. Each is a face of its own, so none is slanted or thickened by the system.
     /// Nil where there's no such file, as for monospaced italics, and the system's is used.
     private static func faceName(_ font: DocumentFont, _ weight: UIFont.Weight, _ isItalic: Bool) -> String? {

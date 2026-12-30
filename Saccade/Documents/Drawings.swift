@@ -273,15 +273,21 @@ struct DrawingEmbed: BlockEmbed {
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: rect.width / Self.width, y: rect.width / Self.width)
-        Self.draw(block, ink, in: context) { image($0) ?? URL(filePath: "/dev/null") }
+        Self.draw(block, ink, isDark: theme.isDark, in: context) { image($0) ?? URL(filePath: "/dev/null") }
         context.restoreGState()
     }
 
     /// In its own measurements. Whatever is on it but has been left outside by making it shorter doesn't show.
-    private static func draw(_ block: Block, _ ink: PKDrawing?, in context: CGContext, photo: (String) -> URL) {
-        // What's printed is on white, whatever the screen is.
-        let page = block.drawingPage(), area = CGRect(origin: .zero, size: page.size)
+    private static func draw(_ block: Block, _ ink: PKDrawing?, isDark: Bool = false, in context: CGContext, photo: (String) -> URL) {
+        // What's printed is on white, whatever the screen is. A dark cover has the paper and ink the document shows.
+        let page = block.drawingPage(isDark: isDark), area = CGRect(origin: .zero, size: page.size)
         context.clip(to: area)
+        var ink = ink
+        if isDark {
+            page.paperColor.setFill()
+            context.fill(area)
+            ink = ink?.adapted(toDark: true)
+        }
         PageRenderer.drawLines(page, clip: area, in: context)
         PageRenderer.drawContent(block.drawn, ink, on: page, clip: area, inkScale: 3, photo: photo, in: context)
     }

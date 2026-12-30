@@ -38,7 +38,9 @@ struct PrintedDatabase: BlockEmbed {
             (words as NSString).draw(with: CGRect(x: box.minX, y: box.minY + (box.height - font.lineHeight) / 2, width: box.width, height: font.lineHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                                      attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style], context: nil)
         }
-        write(table.title, .systemFont(ofSize: 14, weight: .semibold), .black, in: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: Self.title))
+        // Paper is black on white whatever the screen is; only a dark cover takes the theme's colours.
+        let ink: UIColor = theme.isDark ? theme.text : .black, quiet: UIColor = theme.isDark ? theme.quiet : .darkGray
+        write(table.title, .systemFont(ofSize: 14, weight: .semibold), ink, in: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: Self.title))
         // Names have twice the room of anything else.
         let part = rect.width / CGFloat(table.fields.count + 1), widths = table.fields.map { $0.isName ? part * 2 : part }
         func line(_ index: Int, _ words: [String], _ font: UIFont, _ color: UIColor) {
@@ -48,12 +50,12 @@ struct PrintedDatabase: BlockEmbed {
                 write(words, font, color, in: CGRect(x: x, y: y, width: width - 8, height: Self.row))
                 x += width
             }
-            UIColor(white: 0.85, alpha: 1).setFill()
+            (theme.isDark ? theme.hairline : UIColor(white: 0.85, alpha: 1)).setFill()
             UIRectFill(CGRect(x: rect.minX, y: y + Self.row - 0.5, width: rect.width, height: 0.5))
         }
-        line(0, table.fields.map(\.name), .systemFont(ofSize: 10, weight: .medium), .darkGray)
-        for (index, row) in table.rows.enumerated() { line(index + 1, row, .systemFont(ofSize: 11), .black) }
-        if table.left > 0 { line(table.rows.count + 1, ["\(table.left) more"], .systemFont(ofSize: 11), .darkGray) }
+        line(0, table.fields.map(\.name), .systemFont(ofSize: 10, weight: .medium), quiet)
+        for (index, row) in table.rows.enumerated() { line(index + 1, row, .systemFont(ofSize: 11), ink) }
+        if table.left > 0 { line(table.rows.count + 1, ["\(table.left) more"], .systemFont(ofSize: 11), quiet) }
     }
 
     /// The same as ordinary blocks, for Markdown and anything else that can't show a database.
