@@ -101,7 +101,7 @@ final class TextNote {
         }
         let link = BlockInsert("Link to note", symbol: "link", aliases: ["page", "reference", "backlink"], typed: "[[") { [weak self] _ in self?.isLinking = true }
         editor.inserts = [link, BlockInsert("Drawing", symbol: "scribble", aliases: ["handwriting", "ink", "sketch", "pencil", "whiteboard"]) { [weak drawings] _ in drawings?.insert() },
-                          BlockInsert("Database", symbol: "tablecells", aliases: ["table", "board", "kanban", "list", "calendar", "tracker", "tasks"]) { [weak self] _ in self?.addsDatabase = true }]
+                          BlockInsert("Database", symbol: "cylinder.split.1x2", aliases: ["table", "board", "kanban", "list", "calendar", "tracker", "tasks"]) { [weak self] _ in self?.addsDatabase = true }]
         editor.blockActions = blockActions
         editor.onChange = { [weak self] in
             self?.touch(text: true)

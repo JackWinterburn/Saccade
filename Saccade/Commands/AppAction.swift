@@ -41,7 +41,7 @@ enum AppAction: String, CaseIterable {
         case .newDocument: Info(title: "New document", symbol: NoteKind.document.symbol, group: .create, shortcut: Shortcut("n", [.command, .control]), words: "create add note text type")
         case .newWhiteboard: Info(title: "New whiteboard", symbol: NoteKind.whiteboard.symbol, group: .create, shortcut: Shortcut("n", [.command, .shift]), words: "create add note canvas board")
         case .newFolder: Info(title: "New folder", symbol: "folder.badge.plus", group: .create, shortcut: Shortcut("n", [.command, .alternate]), words: "create add")
-        case .newDatabase: Info(title: "New database", symbol: "tablecells", group: .create, words: "create add table board list calendar tracker")
+        case .newDatabase: Info(title: "New database", symbol: "cylinder.split.1x2", group: .create, words: "create add table board list calendar tracker")
         case .importFile: Info(title: "Import a file", symbol: "square.and.arrow.down", group: .create, shortcut: Shortcut("o", .command), words: "open pdf markdown add")
 
         case .allNotes: Info(title: "All notes", symbol: "square.grid.2x2", group: .go, shortcut: Shortcut("1", .command), words: "library home")
@@ -98,7 +98,7 @@ enum AppAction: String, CaseIterable {
         // The system has ⌘F for this already.
         case .find: Info(title: "Find in document", symbol: "text.magnifyingglass", group: .document, words: "search replace words")
         case .drawing: Info(title: "Add a drawing", symbol: "scribble", group: .document, words: "sketch ink handwriting insert")
-        case .database: Info(title: "Add a database", symbol: "tablecells", group: .document, words: "table board list calendar tracker insert")
+        case .database: Info(title: "Add a database", symbol: "cylinder.split.1x2", group: .document, words: "table board list calendar tracker insert")
         case .link: Info(title: "Link to a note", symbol: "link.badge.plus", group: .document, words: "insert reference backlink")
         case .bookmark: Info(title: "Add a web bookmark", symbol: "bookmark", group: .document, words: "insert link card website page")
         case .file: Info(title: "Add a file", symbol: "paperclip", group: .document, words: "insert attach attachment pdf audio video")

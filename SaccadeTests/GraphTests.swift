@@ -235,6 +235,27 @@ struct NoteGraphTests {
         #expect(model.moved.isEmpty && !model.step())
     }
 
+    @Test func lightsNearThePointerTrembleAndComeToRest() async throws {
+        let (model, notes) = try await model(still: false), id = notes[1].id, home = try #require(model.homes[id]), homes = model.homes
+        let at = model.onScreen(home)
+        var furthest: CGFloat = 0
+        for index in 0..<40 {
+            model.stir(at: at + CGPoint(x: index % 2 == 0 ? 8 : -8, y: 0), by: CGPoint(x: 12, y: 3))
+            _ = model.step()
+            furthest = max(furthest, (try #require(model.place(of: id)) - home).length * model.scale)
+            #expect(model.restingPlace(of: id) == home)
+        }
+        #expect(furthest > 1 && furthest <= GraphModel.tremble + 0.01)
+        for _ in 0..<120 { _ = model.step() }
+        #expect(model.moved.isEmpty && !model.step() && model.homes == homes && !model.history.canUndo)
+        // Nothing far from it, and nothing at all with Reduce Motion.
+        model.stir(at: at + CGPoint(x: 0, y: 5000), by: CGPoint(x: 12, y: 0))
+        #expect(model.moved.isEmpty)
+        model.reducesMotion = { true }
+        model.stir(at: at, by: CGPoint(x: 12, y: 0))
+        #expect(model.moved.isEmpty)
+    }
+
     @Test func coloursCanBeHidden() async throws {
         let (model, notes) = try await model()
         #expect(model.groups == [.kind(.document), .kind(.notebook), .kind(.whiteboard)])

@@ -73,6 +73,8 @@ private struct GraphPicture {
     struct Light: Identifiable {
         let node: NoteGraph.Node
         let at: CGPoint
+        /// Where it is when it isn't trembling, which is what its name goes by.
+        let rest: CGPoint
         let color: Color
         /// Across.
         let size: CGFloat
@@ -103,7 +105,7 @@ private struct GraphPicture {
     @MainActor init(_ model: GraphModel, usesShapes: Bool, hasMoreContrast: Bool, isDark: Bool) {
         (self.usesShapes, self.hasMoreContrast, self.isDark) = (usesShapes, hasMoreContrast, isDark)
         let graph = model.graph, chosen = model.chosen, near = Set(chosen.map(graph.linked) ?? [])
-        let chosenY = chosen.flatMap(model.place)?.y ?? 0
+        let chosenY = chosen.flatMap(model.restingPlace)?.y ?? 0
         var places: [UUID: CGPoint] = [:], colors: [GraphModel.Group: Color] = [:]
         lights = model.shown.compactMap { node in
             guard let place = model.place(of: node.id) else { return nil }
@@ -113,8 +115,8 @@ private struct GraphPicture {
             colors[group] = color
             // The chosen one swells a little.
             let size = (12 + CGFloat(min(links, 8)) * 2) * min(max(model.scale, 0.5), 1.4) * (node.id == chosen ? 1.3 : 1)
-            return Light(node: node, at: at, color: color, size: size, links: links,
-                         isLit: model.isLit(node.id), isChosen: node.id == chosen, isAimed: node.id == model.aim, isNear: near.contains(node.id), nameIsAbove: place.y < chosenY - 40)
+            return Light(node: node, at: at, rest: model.restingPlace(of: node.id).map(model.onScreen) ?? at, color: color, size: size, links: links,
+                         isLit: model.isLit(node.id), isChosen: node.id == chosen, isAimed: node.id == model.aim, isNear: near.contains(node.id), nameIsAbove: (model.restingPlace(of: node.id) ?? place).y < chosenY - 40)
         }
         lines = graph.lines.compactMap { ends in
             guard let from = places[ends.a], let to = places[ends.b] else { return nil }
@@ -168,7 +170,7 @@ private struct GraphPicture {
     private func names(of seen: [Light], in context: inout GraphicsContext, _ window: CGRect) {
         func rank(_ light: Light) -> Int { light.isChosen ? 0 : light.isAimed ? 1 : light.isNear ? 2 : light.isLit ? 3 : 4 }
         let order = seen.sorted { (rank($0), -$0.links, $0.id.uuidString) < (rank($1), -$1.links, $1.id.uuidString) }
-        let lights = seen.map { ($0.id, CGRect(center: $0.at, side: $0.edge * 2)) }
+        let lights = seen.map { ($0.id, CGRect(center: $0.rest, side: $0.edge * 2)) }
         // The zoom buttons are over the corner.
         var taken = [CGRect(x: window.maxX - 68, y: window.maxY - 156, width: 68, height: 156)]
         var placed: [(GraphicsContext.ResolvedText, CGRect)] = []
@@ -180,14 +182,14 @@ private struct GraphPicture {
             // One that has to be there can also go to the left or right, or right beside its light.
             var sides = (mustShow ? [0, -0.4, 0.4] : [0]).flatMap { along in
                 (light.nameIsAbove ? [-away, away] : [away, -away]).map { down in
-                    let left = light.at.x + width * (along - 0.5)
+                    let left = light.rest.x + width * (along - 0.5)
                     // Moved along rather than cut off at the side, as long as its light can be seen.
-                    let x = window.contains(light.at) ? max(min(left, window.maxX - width - 2), window.minX + 2) : left
-                    return CGRect(x: x, y: light.at.y + down - size.height / 2, width: width, height: size.height)
+                    let x = window.contains(light.rest) ? max(min(left, window.maxX - width - 2), window.minX + 2) : left
+                    return CGRect(x: x, y: light.rest.y + down - size.height / 2, width: width, height: size.height)
                 }
             }
             if mustShow {
-                let beside = [light.at.x + light.edge + 3, light.at.x - light.edge - 3 - width].map { CGRect(x: $0, y: light.at.y - size.height / 2, width: width, height: size.height) }
+                let beside = [light.rest.x + light.edge + 3, light.rest.x - light.edge - 3 - width].map { CGRect(x: $0, y: light.rest.y - size.height / 2, width: width, height: size.height) }
                 sides += beside.filter(window.contains)
             }
             func covered(_ box: CGRect) -> Int { taken.count(where: box.intersects) + lights.count { $0.0 != light.id && $0.1.intersects(box) } }
@@ -195,7 +197,8 @@ private struct GraphPicture {
             let free = sides.first { covered($0) == 0 } ?? (mustShow ? sides.min { covered($0) < covered($1) } : nil)
             guard let box = free, box.intersects(window) else { continue }
             taken.append(box)
-            placed.append((words, box))
+            // It goes along with its light.
+            placed.append((words, box.offsetBy(dx: light.at.x - light.rest.x, dy: light.at.y - light.rest.y)))
         }
         // Soft at the edges, or it would cut straight across a glow.
         context.drawLayer { layer in
@@ -310,7 +313,8 @@ private struct GraphTouches: UIViewRepresentable {
         // Doesn't hold up the single tap, which chooses the note that this opens.
         let twice = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapTwice))
         twice.numberOfTapsRequired = 2
-        for recogniser in [pan, pinch, tap, twice] {
+        let hover = UIHoverGestureRecognizer(target: coordinator, action: #selector(Coordinator.hover))
+        for recogniser in [pan, pinch, tap, twice, hover] {
             recogniser.delegate = coordinator
             view.addGestureRecognizer(recogniser)
         }
@@ -325,6 +329,8 @@ private struct GraphTouches: UIViewRepresentable {
         var onOpen: (UUID) -> Void = { _ in }
         private var isDragging = false
         private var last = CGPoint.zero
+        /// Where the pointer was, while it's over the graph.
+        private var pointer: CGPoint?
 
         init(_ model: GraphModel) { self.model = model }
 
@@ -358,6 +364,12 @@ private struct GraphTouches: UIViewRepresentable {
 
         @objc func tapTwice(_ tap: UITapGestureRecognizer) {
             if !model.isLinking, let id = model.light(at: tap.location(in: tap.view)), id == model.chosen { onOpen(id) }
+        }
+
+        @objc func hover(_ hover: UIHoverGestureRecognizer) {
+            let place = hover.location(in: hover.view)
+            if hover.state == .changed, let pointer { model.stir(at: place, by: place - pointer) }
+            pointer = hover.state == .began || hover.state == .changed ? place : nil
         }
 
         private func drop() {

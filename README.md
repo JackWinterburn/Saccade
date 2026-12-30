@@ -77,6 +77,8 @@ Deleting a folder asks whether to keep the notes inside.
 
 On an iPad or Mac, the library's sidebar stays beside a note while you work on it. The arrows next to **Favourites**, **Unsorted** and each folder show the notes inside, in order of name. Choose a note to open it in place of the one you have open, or choose a place to go back to the library there.
 
+The arrow next to **Databases** folds the list of them away.
+
 Drag notes and folders within the sidebar to move them. On an iPad, touch and hold one first, then drag before its menu opens.
 
 - Drop something on a folder, or on a note inside it, to put it in that folder. Hold it over a closed folder to open it.
@@ -91,6 +93,7 @@ The button in the top corner, or ⌃⌘S, shows and hides it. It's there from th
 
 - **Link two notes:** choose one, press **Link to a note**, then choose the other, or find it by name. Neither note's words change. The cross beside a link you made removes it. The rest go when you change what the note says.
 - **Move things:** drag a light, and it stays where you put it. Drag the background or scroll to move around, and pinch to zoom. **More (…) > Tidy up** lays everything out afresh. All of it can be undone. Where things are is kept on each device.
+- With a mouse or trackpad, lights tremble a little as the pointer goes by. **Reduce Motion** in the system's settings keeps them still.
 - **Colours** show the kind of note, or its folder. Press one underneath to hide what has it. **Steps away** is how many links from the chosen note stand out.
 - **List** has the same in words.
 

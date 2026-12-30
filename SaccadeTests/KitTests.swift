@@ -1,3 +1,5 @@
+import Forme
+import FormeModel
 import SwiftUI
 import Testing
 import UIKit
@@ -70,6 +72,12 @@ import UIKit
         check([("red", Theme.uiRed)], on: grounds + [("selected", Theme.uiSelected)], atLeast: 4.5)
         check([("onInk", Theme.uiOnInk)], on: [("ink", Theme.uiInk), ("redFill", Theme.uiRedFill)], atLeast: 4.5)
         check([("ink", Theme.uiInk)], on: [("highlight", Theme.uiHighlight)], atLeast: 4.5)
+    }
+
+    @Test func tagsCanBeReadInEveryColour() {
+        for color in BlockColor.allCases.map({ UIColor($0.tint) }) + FolderColor.allCases.map(\.uiColor) {
+            check([("words", KitTag.words(color))], on: [("tag", KitTag.fill(color))], atLeast: 4.5)
+        }
     }
 
     @Test func outlinesAndLightsCanBeSeen() {

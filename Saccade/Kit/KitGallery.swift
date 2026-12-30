@@ -203,7 +203,7 @@ struct KitGallery: View {
                 KitIconButton("Unavailable, on", "eraser", isOn: true) {}.disabled(true)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 16) {
-                ForEach(["doc.text", "book.closed", "scribble.variable", "doc.richtext", "tablecells", "folder", "folder.fill", "link", "magnifyingglass", "plus",
+                ForEach(["doc.text", "book.closed", "scribble.variable", "doc.richtext", "cylinder.split.1x2", "tablecells", "folder", "folder.fill", "link", "magnifyingglass", "plus",
                          "star", "tray", "trash", "sidebar.left", "slider.horizontal.3", "ellipsis", "character.cursor.ibeam", "pencil", "highlighter",
                          "eraser", "lasso", "textformat", "smallcircle.filled.circle", "arrow.uturn.backward", "play.fill", "pause.fill",
                          "backward.end.fill", "forward.end.fill", "list.bullet", "checkmark.square", "text.quote", "photo", "tag", "square.and.arrow.up",

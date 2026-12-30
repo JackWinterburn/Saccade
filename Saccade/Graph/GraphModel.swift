@@ -386,6 +386,8 @@ final class GraphModel {
 
     @ObservationIgnored private var held: Held?
     @ObservationIgnored private var speeds: [UUID: CGPoint] = [:]
+    /// Those the pointer has set trembling.
+    @ObservationIgnored private var stirred: Set<UUID> = []
     @ObservationIgnored private var trip: Trip?
     @ObservationIgnored private lazy var clock = FrameClock { [weak self] in self?.step() ?? false }
 
@@ -395,7 +397,35 @@ final class GraphModel {
         choose(id)
         held = Held(id: id, grip: place - inGraph(point))
         moved[id] = place
+        speeds[id] = nil
+        stirred.remove(id)
     }
+
+    /// Lights near the pointer tremble a little as it goes by, and soon come to rest. They never go further than a
+    /// few points, so they can still be hit, and nothing moves while the pointer rests.
+    func stir(at point: CGPoint, by move: CGPoint) {
+        let length = move.length
+        guard length > 0.5, held == nil, trip == nil, !reducesMotion() else { return }
+        for node in shown {
+            // One that's still on its way back from a lean is left to it.
+            guard let place = place(of: node.id), moved[node.id] == nil || stirred.contains(node.id) else { continue }
+            let near = 1 - (onScreen(place) - point).length / Self.nearby
+            guard near > 0 else { continue }
+            var speed = speeds[node.id, default: .zero] + move * (min(length * 0.15, 1.2) * near / length / scale)
+            if speed.length * scale > 1.2 { speed = speed * (1.2 / (speed.length * scale)) }
+            speeds[node.id] = speed
+            moved[node.id] = place
+            stirred.insert(node.id)
+        }
+        if !stirred.isEmpty { clock.start() }
+    }
+
+    /// How close the pointer has to be, and how far a light can tremble, in points on the screen.
+    private static let nearby: CGFloat = 70
+    static let tremble: CGFloat = 4
+
+    /// Where a note's name goes by. Names would swap sides, or come and go, if they went by a light that's trembling.
+    func restingPlace(of id: UUID) -> CGPoint? { stirred.contains(id) ? homes[id] : place(of: id) }
 
     func drag(to point: CGPoint) {
         guard let held else { return }
@@ -446,11 +476,17 @@ final class GraphModel {
         for id in pulled.union(moved.keys) where id != held?.id {
             guard let home = homes[id] else { moved[id] = nil; continue }
             let at = moved[id] ?? home, target = pulled.contains(id) ? home + pull : home
-            let speed = (speeds[id, default: .zero] + (target - at) * 0.09) * 0.74
-            if held == nil, speed.length < 0.05, (target - at).length < 0.5 {
+            if pulled.contains(id) { stirred.remove(id) }
+            let trembles = stirred.contains(id)
+            // Tighter and looser than a lean, which makes it tremble rather than swing.
+            let speed = (speeds[id, default: .zero] + (target - at) * (trembles ? 0.16 : 0.09)) * (trembles ? 0.9 : 0.74)
+            if held == nil || trembles, speed.length < 0.05, (target - at).length < (trembles ? 0.15 : 0.5) {
                 (moved[id], speeds[id]) = (nil, nil)
+                stirred.remove(id)
             } else {
-                (moved[id], speeds[id]) = (at + speed, speed)
+                var away = at + speed - home
+                if trembles, away.length * scale > Self.tremble { away = away * (Self.tremble / (away.length * scale)) }
+                (moved[id], speeds[id]) = (home + away, speed)
             }
         }
         if moved != self.moved { self.moved = moved }

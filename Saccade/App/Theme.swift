@@ -55,6 +55,16 @@ extension UIColor {
         let light = UIColor(hex: light), dark = UIColor(hex: dark)
         self.init { $0.userInterfaceStyle == .dark ? dark : light }
     }
+
+    /// Part of the way to another colour, in whichever appearance it's drawn in.
+    func mixed(with other: UIColor, by part: CGFloat) -> UIColor {
+        UIColor { traits in
+            var a: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0), b = a
+            self.resolvedColor(with: traits).getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3)
+            other.resolvedColor(with: traits).getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3)
+            return UIColor(red: a.0 + (b.0 - a.0) * part, green: a.1 + (b.1 - a.1) * part, blue: a.2 + (b.2 - a.2) * part, alpha: 1)
+        }
+    }
 }
 
 extension NoteKind {
