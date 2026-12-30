@@ -9,6 +9,25 @@ struct ItemTable: View {
 
     private static let row: CGFloat = 54
     @State private var height: CGFloat = 0
+    /// How far it's been scrolled sideways.
+    @State private var scrolled = Scrolled()
+
+    @Observable final class Scrolled { var x: CGFloat = 0 }
+
+    /// Holds the names where they are while the other columns pass under them.
+    private struct Pinned: ViewModifier {
+        let scrolled: Scrolled
+        let isOn: Bool
+        /// The space to their left, which is covered as well.
+        let margin: CGFloat
+
+        func body(content: Content) -> some View {
+            content
+                .background { if isOn { Theme.paper.padding(.leading, -margin).padding(.bottom, 1) } }
+                .offset(x: isOn ? scrolled.x : 0)
+                .zIndex(isOn ? 1 : 0)
+        }
+    }
 
     private var fields: [Field] { place.arrangement.fields(of: database) }
 
@@ -46,6 +65,7 @@ struct ItemTable: View {
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .onScrollGeometryChange(for: CGFloat.self) { max($0.contentOffset.x + $0.contentInsets.leading, 0) } action: { scrolled.x = $1 }
                 if items.isEmpty { NothingHere(place: place, database: database) }
                 ShowAll(place: place, count: items.count)
                 AddLine(place: place, database: database)
@@ -64,6 +84,7 @@ struct ItemTable: View {
                 .frame(minWidth: place.width, minHeight: height, alignment: .topLeading)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .onScrollGeometryChange(for: CGFloat.self) { max($0.contentOffset.x + $0.contentInsets.leading, 0) } action: { scrolled.x = $1 }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.topLeading)
@@ -103,6 +124,7 @@ struct ItemTable: View {
         .frame(minHeight: Self.row)
         .clipped()
         .overlay { if place.editing == .init(item: item.id, field: field.id) { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.ink, lineWidth: 2).allowsHitTesting(false) } }
+        .modifier(Pinned(scrolled: scrolled, isOn: field.isName, margin: margin))
     }
 
     // MARK: Headings
@@ -112,6 +134,7 @@ struct ItemTable: View {
             ForEach(fields) { field in
                 heading(field, widths[field.id])
                     .overlay(alignment: .trailing) { handle(field, widths[field.id] ?? 0) }
+                    .modifier(Pinned(scrolled: scrolled, isOn: field.isName, margin: margin))
             }
             KitMenu { AddFieldMenu(place: place) } label: { KitIcon("plus").foregroundStyle(Theme.inkThree).frame(width: 44, height: 44).contentShape(.rect) }
                 .buttonStyle(KitBareStyle(radius: 10))

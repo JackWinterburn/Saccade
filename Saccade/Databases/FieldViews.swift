@@ -22,7 +22,8 @@ struct FieldText: View {
     var body: some View {
         switch field.kind {
         case .choice, .choices:
-            HStack(spacing: 4) { ForEach(item[field.id].choiceIDs.compactMap(field.choice(id:))) { ChoiceChip(choice: $0) } }
+            // Onto another line rather than squeezed to dots.
+            FlowRow(spacing: 4) { ForEach(item[field.id].choiceIDs.compactMap(field.choice(id:))) { ChoiceChip(choice: $0) } }
         case .date:
             let isLate = !place.isDone(item) && item[field.id]?.string.flatMap(DateStamp.init).map { $0.dateOnly.stored < DateStamp(Date.now).stored } == true
             // Said by a sign as well as by VoiceOver, as red is kept for other things.

@@ -141,6 +141,9 @@ private struct InlineDatabase: View {
                 }
                 DatabaseContents(place: place)
             }
+            // Its own height, whatever it has been given, and a word if that isn't what was measured.
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { _ in place.resized() }
             .modifier(DatabaseSheets(place: place))
         } else {
             missing

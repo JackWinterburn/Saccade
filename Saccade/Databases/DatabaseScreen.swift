@@ -149,9 +149,12 @@ struct DatabaseScreen: View {
         .buttonStyle(.kit(.main))
         .accessibilityLabel("Add an item")
         .popover(isPresented: $adding) { AddPopover(place: place, database: database) { adding = false } }
-        historyButton(.undo, "Undo", keys: "⌘Z")
-        historyButton(.redo, "Redo", keys: "⇧⌘Z")
-        more
+        // Together, so that they wrap as one and take less room.
+        HStack(spacing: 0) {
+            historyButton(.undo, "Undo", keys: "⌘Z")
+            historyButton(.redo, "Redo", keys: "⇧⌘Z")
+            more
+        }
     }
 
     private func historyButton(_ action: AppAction, _ title: LocalizedStringKey, keys: String) -> some View {

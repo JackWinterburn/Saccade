@@ -67,10 +67,9 @@ struct ItemRow: View {
         VStack(alignment: .leading, spacing: 4) {
             name(isDone).lineLimit(2)
             if !details.isEmpty {
-                HStack(spacing: 8) { ForEach(details) { FieldText(place: place, item: item, field: $0) } }
+                FlowRow(spacing: 8) { ForEach(details) { FieldText(place: place, item: item, field: $0) } }
                     .font(.kit(.detail))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .clipped()
             }
         }
         .padding(.vertical, 8)
