@@ -157,7 +157,6 @@ struct PlaceView: View {
         @Bindable var preferences = AppState.shared.preferences
         ActionButton(.selectNotes)
         KitMenuChoice("View", selection: $layout, options: LibraryLayout.allCases, name: { $0.name }, icon: { $0.symbol })
-        Divider()
         KitSubmenu("Show", icon: "line.3.horizontal.decrease") {
             KitMenuChoice("Show", selection: $browser.kind, options: kinds, name: { $0?.plural ?? "Every kind" })
         }
