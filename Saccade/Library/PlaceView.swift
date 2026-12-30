@@ -29,6 +29,8 @@ struct PlaceView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.sidebarIsBeside) private var sidebarIsBeside
 
+    /// At the sides of the screen.
+    private var margin: CGFloat { sizeClass == .regular ? 32 : 20 }
     private var isSearching: Bool { !query.isEmpty }
     private var kind: NoteKind? { browser.kind }
 
@@ -123,7 +125,7 @@ struct PlaceView: View {
             }
             if canSearch, !isWide, sizeClass == .regular || showsSearch || isSearching { searchField }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, margin)
         .padding(.vertical, 12)
     }
 
@@ -216,7 +218,7 @@ struct PlaceView: View {
                 if showsFolders { folderGrid(folders) }
                 if layout == .list { list(notes) } else { grid(notes) }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, margin)
             .padding(.top, 4)
             .padding(.bottom, 20)
             // Only when something arrives or leaves. Searching and loading should be instant.
@@ -423,9 +425,10 @@ private struct Welcome: View {
                 VStack(spacing: 10) {
                     Button("Import a file") { actions.importFile() }.buttonStyle(.kit(.main, fills: true))
                     Button("Try the two-minute guide") { actions.openGuide() }.buttonStyle(.kit(.plain, fills: true))
+                    // Side by side each is only as wide as its word needs, as equal thirds cut the longest in two.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { starts }
-                        VStack(spacing: 8) { starts }
+                        HStack(spacing: 8) { starts(fills: false) }
+                        VStack(spacing: 8) { starts(fills: true) }
                     }
                 }
             }
@@ -434,10 +437,10 @@ private struct Welcome: View {
         }
     }
 
-    @ViewBuilder private var starts: some View {
-        Button("Notebook") { actions.newNotebook() }.buttonStyle(.kit(.quiet, fills: true)).accessibilityLabel("New notebook")
-        Button("Document") { actions.newDocument() }.buttonStyle(.kit(.quiet, fills: true)).accessibilityLabel("New document")
-        Button("Whiteboard") { actions.newWhiteboard() }.buttonStyle(.kit(.quiet, fills: true)).accessibilityLabel("New whiteboard")
+    @ViewBuilder private func starts(fills: Bool) -> some View {
+        Button("Notebook") { actions.newNotebook() }.buttonStyle(.kit(.quiet, fills: fills)).accessibilityLabel("New notebook")
+        Button("Document") { actions.newDocument() }.buttonStyle(.kit(.quiet, fills: fills)).accessibilityLabel("New document")
+        Button("Whiteboard") { actions.newWhiteboard() }.buttonStyle(.kit(.quiet, fills: fills)).accessibilityLabel("New whiteboard")
     }
 }
 
@@ -535,11 +538,14 @@ private struct NoteCard: View {
                 HStack(spacing: 5) {
                     if let icon = library.icon(of: note) { Text(icon).kitText(.body).accessibilityHidden(true) }
                     Text(note.title).font(.kit(.body, weight: .medium)).foregroundStyle(Theme.ink).multilineTextAlignment(.leading).lineLimit(2)
+                }
+                // Down here, as beside the title it pushes a name that would fit onto two lines.
+                HStack(spacing: 4) {
                     if note.favourite {
                         KitIcon("star.fill", size: 13).foregroundStyle(Theme.ink).accessibilityElement().accessibilityLabel("Favourite")
                     }
+                    Text(detail).kitText(.detail, color: Theme.inkThree).multilineTextAlignment(.leading)
                 }
-                Text(detail).kitText(.detail, color: Theme.inkThree).multilineTextAlignment(.leading)
                 if let folder {
                     HStack(spacing: 4) {
                         KitIcon("folder.fill", size: 13).foregroundStyle(folder.color.color)
@@ -550,8 +556,8 @@ private struct NoteCard: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
-            // Room for the … button.
-            .padding(.trailing, 36)
+            // Room for the … button, whose dots are in its middle.
+            .padding(.trailing, 28)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
@@ -609,6 +615,7 @@ private struct NoteLine: View {
 private struct TrashList: View {
     let library: Library
     @State private var deleting: Deleted?
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     /// Anything that can be put back.
     private struct Deleted: Identifiable {
@@ -645,7 +652,7 @@ private struct TrashList: View {
                     LazyVStack(spacing: 0) {
                         ForEach(all) { one in row(one) }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, sizeClass == .regular ? 32 : 20)
                     .padding(.bottom, 20)
                 }
                 .animation(.smooth(duration: 0.35), value: all.count)
