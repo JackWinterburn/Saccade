@@ -61,6 +61,8 @@ final class ShapeController {
     private var restingPlace = CGPoint.zero
     private var holdTask: Task<Void, Never>?
     private var held: Held?
+    /// A shape was made neat and the pen is still down, though PencilKit has given up the stroke.
+    var isHolding: Bool { held != nil }
     private var pens = PenMemory()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     private lazy var nudge = UISelectionFeedbackGenerator()

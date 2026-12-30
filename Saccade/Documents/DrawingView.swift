@@ -367,7 +367,8 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
     /// PencilKit says this a moment before it adds the stroke. Until it has, the ink on the canvas mustn't be touched, or the
     /// stroke would be lost from the screen.
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
-        drawings.barFade.ended()
+        // Not while a neat shape is still in hand: the lift brings the bars back.
+        if !shapes.isHolding { drawings.barFade.ended() }
         liftTask = Task { [weak self] in
             // Nothing changes when the eraser meets no ink.
             try? await Task.sleep(for: .milliseconds(150))

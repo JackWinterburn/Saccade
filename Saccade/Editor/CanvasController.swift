@@ -672,7 +672,8 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         usingTool = false
-        model.barFade.ended()
+        // Not while a neat shape is still in hand: the lift brings the bars back.
+        if !shapes.isHolding { model.barFade.ended() }
         inkChanged()
         returnEraserIfDone()
         if inkReloadPending { inkReplaced() }
