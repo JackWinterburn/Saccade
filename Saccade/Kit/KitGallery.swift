@@ -158,11 +158,11 @@ struct KitGallery: View {
             }
             .padding(.vertical, 24)
             HStack(spacing: 4) {
-                BarButton("Read and select", "character.cursor.ibeam") {}
+                KitIconButton("Read and select", "character.cursor.ibeam") {}
                 KitIconButton("Pen", "pencil.tip", isOn: true, showsName: true, shortcut: "P") {}
-                BarButton("Highlighter", "highlighter") {}
-                BarButton("Eraser", "eraser") {}
-                BarButton("Lasso", "lasso") {}
+                KitIconButton("Highlighter", "highlighter") {}
+                KitIconButton("Eraser", "eraser") {}
+                KitIconButton("Lasso", "lasso") {}
             }
             .padding(4)
             .floatingBar()

@@ -44,23 +44,6 @@ enum Theme {
     static let done = Color(uiDone)
     static let syncing = Color(uiSyncing)
     static let waiting = Color(uiWaiting)
-
-    // Goes in the sweep.
-    static let uiAccent = uiMark
-    // Goes in the sweep.
-    static let uiDesk = uiPaper
-    // Goes in the sweep.
-    static let uiFixation = uiRed
-    // Goes in the sweep.
-    static let accent = ink
-    // Goes in the sweep.
-    static let desk = paper
-    // Goes in the sweep.
-    static let surface = card
-    // Goes in the sweep.
-    static let quiet = inkThree
-    // Goes in the sweep.
-    static let fixation = red
 }
 
 extension UIColor {
@@ -106,32 +89,4 @@ extension FolderColor {
 extension View {
     /// The floating bars over the canvas.
     func floatingBar() -> some View { kitFloating(radius: 17) }
-}
-
-/// An icon button with a comfortable touch target.
-struct BarButton: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    var isOn = false
-    var size: CGFloat
-    let action: () -> Void
-
-    init(_ title: LocalizedStringKey, _ symbol: String, isOn: Bool = false, size: CGFloat = 44, action: @escaping () -> Void) {
-        self.title = title
-        self.symbol = symbol
-        self.isOn = isOn
-        self.size = size
-        self.action = action
-    }
-
-    var body: some View { KitIconButton(title, symbol, isOn: isOn, size: size, action: action) }
-}
-
-/// The face of a `BarButton`, for a menu that opens from the same bar.
-struct BarIcon: View {
-    let symbol: String
-    var isOn = false
-    var size: CGFloat = 44
-
-    var body: some View { KitIconFace(icon: symbol, isOn: isOn, size: size) }
 }
