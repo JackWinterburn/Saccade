@@ -6,7 +6,7 @@ extension BlockColor {
     var tint: Color { Color(BlockTheme().color(self)) }
 }
 
-/// A choice as a tag. The dot has its colour and the words are ink.
+/// A choice as a tag in its colour.
 struct ChoiceChip: View {
     let choice: Choice
 

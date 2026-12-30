@@ -114,6 +114,15 @@ Forme does the editing, merging and drawing. Saccade gives it files: `TextNote` 
 - **Template buttons.** `TextNote.template` is the draft being changed, with an editor of its own. Photos added there go with the note's others. Drawings in a template are shown but not drawn on, as `Drawings` belongs to one editor.
 - **Importing.** `MarkdownImport` takes the title from the file's front matter or first heading, and Forme reads the rest.
 
+## Graph
+
+`Library.graph` is worked out each time it's asked for, from what documents say, the databases they show, synced blocks, databases' fields, and `HandLink`, which is a link made in the graph. Only the last has a file. `GraphScreen` asks for it only once every document has been read, and not while a note covers it.
+
+- **`NoteGraph`** is a plain value: notes, and one line between any two that are linked, with all the reasons for it.
+- **`GraphLayout`** finds places. The same graph always comes out the same, and notes that have a place keep it, so a new note doesn't disturb the map someone knows. Only close pairs push each other apart, found by a grid, so a large library stays quick.
+- **`GraphModel`** has what's chosen, hidden and being dragged, and outlives the screen. Places are kept in user defaults, as a small screen and a large one want different ones, and dragging shouldn't write to the sync folder.
+- **`GraphCanvas`** draws everything in one `Canvas`. The model is read before drawing, because a change to something read only inside a `Canvas` isn't noticed. VoiceOver gets an element for each note through `accessibilityChildren`. Gestures are UIKit's, since SwiftUI can't tell a trackpad's scroll from a drag.
+
 ## Databases and AI access
 
 These have [a page of their own](databases.md): what's stored, how changes are merged and undone, and how AI apps and Shortcuts get in.
@@ -160,6 +169,7 @@ A library is a folder, with one folder per note and one file per library folder:
 ```
 <library>/folders/<folder id>.json   name, colour, parent
 <library>/synced/<id>.json          a synced block, with its files in synced/ink and synced/photos
+<library>/links/<id>_<id>.json      a link between two notes, made in the graph
 <library>/databases/<id>/           database.json, and a file for each item in items/
 <library>/<note id>/
     note.json             title, kind, page list, paper, folder
@@ -188,6 +198,7 @@ Saccade doesn't talk to iCloud itself. It keeps the library in a folder you choo
 - **Conflicts.** When iCloud reports two versions of a file, `Merge` combines them: strokes by creation date, items, highlights and shapes by id, and page lists by keeping every page. Because it is a union, something erased on one device can come back if the same page was edited on another while offline. That is deliberate: it never loses work.
 - **Documents.** Merged block by block, by version instead of as a union, so deleted blocks stay deleted. If both devices changed the same block, both copies are kept. Forme's [design notes](https://github.com/JackWinterburn/Forme/blob/main/docs/design.md#merging) have the rules.
 - **Folders.** The later change to a folder wins. A deleted folder leaves a marker behind, so a device that was offline can't bring it back. If two devices each move one folder into the other, both show at the top level. A note's folder is merged separately from its contents (`filedAt`), so writing on one device doesn't undo filing on another.
+- **Links made in the graph.** The file is named after both notes, so two devices that make the same link end up with one. The later change wins, and a removed link leaves a marker behind, as a folder does.
 - **Databases.** Each value has the date it was set, and the later one stands. Each item is a file of its own.
 - **Changing folder.** `LibraryDisk.absorb` carries notes across when you start or stop syncing. It records which versions have already been folded in, so a side with nothing new gives way to the other, and only real divergence is merged.
 - **Limits.** "Delete for good" removes a note from the current folder only. A copy left from before you started syncing comes back if you stop.

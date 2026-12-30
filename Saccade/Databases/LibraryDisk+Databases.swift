@@ -13,7 +13,7 @@ extension LibraryDisk {
     }
 
     /// Whether a file is as it was when this last said it wasn't.
-    private func isKnown(_ url: URL) -> Bool {
+    func isKnown(_ url: URL) -> Bool {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .ubiquitousItemHasUnresolvedConflictsKey])
         let stamp = Stamp(dates: [values?.contentModificationDate], sizes: [values?.fileSize])
         if values != nil, values?.ubiquitousItemHasUnresolvedConflicts != true, databasesAsOf[url.path] == stamp { return true }

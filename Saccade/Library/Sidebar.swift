@@ -43,6 +43,7 @@ struct Sidebar: View {
     private var rows: some View {
         List {
             row(.all)
+            row(.graph)
             unfolding(.favourites)
             unfolding(.unsorted)
             heading("Folders")
@@ -81,6 +82,8 @@ struct Sidebar: View {
         .toolbar(removing: .sidebarToggle)
         .kitHidesBar()
         .onChange(of: browser.place, initial: true) { reveal() }
+        // Only on the way to one, so that they stay folded away when the app opens again.
+        .onChange(of: browser.place) { _, place in if case .database = place { browser.showsDatabases = true } }
         .onChange(of: library.tree) { reveal() }
     }
 
@@ -115,10 +118,39 @@ struct Sidebar: View {
     }
 
     @ViewBuilder private var databases: some View {
-        heading("Databases").sidebarLine()
-        ForEach(library.databases.active) { database in row(.database(database.id)).contextMenu { DatabaseMenu(id: database.id) } }
-        quietRow("New database", icon: "plus") { actions.newDatabase() }
-            .modifier(SidebarRow(drops: browser.drops))
+        databasesHeading.sidebarLine()
+        if browser.showsDatabases {
+            ForEach(library.databases.active) { database in row(.database(database.id)).contextMenu { DatabaseMenu(id: database.id) } }
+            quietRow("New database", icon: "plus") { actions.newDatabase() }
+                .modifier(SidebarRow(drops: browser.drops))
+        }
+    }
+
+    /// Folds the databases away, as there can be many.
+    private var databasesHeading: some View {
+        let isOpen = browser.showsDatabases, count = library.databases.active.count
+        return Button { withAnimation(reducesMotion ? nil : .snappy(duration: 0.2)) { browser.showsDatabases.toggle() } } label: {
+            HStack(spacing: 0) {
+                KitIcon("chevron.right", size: 20)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .foregroundStyle(Theme.inkThree)
+                    .frame(width: 26)
+                Text("Databases").kitText(.label, color: Theme.inkThree)
+                Spacer(minLength: 8)
+                if !isOpen, count > 0 { Text("\(count)").kitText(.description, color: Theme.inkThree).monospacedDigit() }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 22)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(KitBareStyle(radius: 10))
+        .padding(.top, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Databases")
+        .accessibilityValue(isOpen ? "Open" : "Closed, \(count)")
+        .accessibilityAddTraits([.isHeader, .isButton])
+        .accessibilityAction { browser.showsDatabases.toggle() }
     }
 
     /// Something to do rather than somewhere to go. Its words line up with the places' names.
@@ -234,7 +266,7 @@ struct Sidebar: View {
         if !Task.isCancelled { withAnimation(.snappy(duration: 0.2)) { _ = browser.unfolded.insert(place) } }
     }
 
-    /// Unfolds the folders around the one on screen, so it can always be seen.
+    /// Unfolds the folders around the one on screen, or the databases, so it can always be seen.
     private func reveal() {
         if case .folder(let id) = browser.place { browser.unfolded.formUnion(library.tree.path(to: id).dropLast().map { .folder($0.id) }) }
     }

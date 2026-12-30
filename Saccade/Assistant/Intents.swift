@@ -18,7 +18,7 @@ struct DatabaseEntity: AppEntity {
     static let defaultQuery = DatabaseQuery()
     let id: UUID
     let name: String
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", image: .init(systemName: "tablecells")) }
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", image: .init(systemName: "cylinder.split.1x2")) }
 
     struct DatabaseQuery: EntityStringQuery {
         @MainActor private func all() async throws -> [DatabaseEntity] { try await tools().library.databases.active.map { DatabaseEntity(id: $0.id, name: $0.title) } }
@@ -100,7 +100,7 @@ struct SearchNotesIntent: AppIntent {
 
 struct SaccadeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: AddToDatabaseIntent(), phrases: ["Add to a database in \(.applicationName)", "Add to \(\.$database) in \(.applicationName)"], shortTitle: "Add to database", systemImageName: "tablecells")
+        AppShortcut(intent: AddToDatabaseIntent(), phrases: ["Add to a database in \(.applicationName)", "Add to \(\.$database) in \(.applicationName)"], shortTitle: "Add to database", systemImageName: "cylinder.split.1x2")
         AppShortcut(intent: AddToDocumentIntent(), phrases: ["Add to a document in \(.applicationName)", "Add to \(\.$document) in \(.applicationName)"], shortTitle: "Add to document", systemImageName: "text.alignleft")
         AppShortcut(intent: SearchNotesIntent(), phrases: ["Search \(.applicationName)"], shortTitle: "Search", systemImageName: "magnifyingglass")
     }

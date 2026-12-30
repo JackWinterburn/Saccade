@@ -93,6 +93,7 @@ struct NoteSection: View {
         Divider()
         ActionButton(.favourite)
         ActionButton(.move)
+        ActionButton(.showInGraph)
         LinkedFrom(library: library, note: note)
     }
 }

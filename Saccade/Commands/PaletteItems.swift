@@ -235,7 +235,7 @@ struct PaletteItems {
     }
 
     private static func filters(_ app: AppState) -> [PaletteItem] {
-        guard app.browser.place != .trash else { return [] }
+        guard app.browser.place != .trash, app.browser.place != .graph else { return [] }
         let kinds = ([nil] + NoteKind.allCases.map(Optional.init)).map { kind in
             PaletteItem(id: "show.\(kind?.rawValue ?? "all")", title: kind.map { "Show only \($0 == .pdf ? $0.plural : $0.plural.lowercased())" } ?? "Show every kind of note",
                         symbol: "line.3.horizontal.decrease", isOn: app.browser.kind == kind, words: "filter") { app.browser.kind = kind }

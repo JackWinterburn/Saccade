@@ -28,6 +28,10 @@ final class LibraryBrowser {
     var deleting: Folder?
     /// What the sidebar shows the insides of.
     var unfolded: Set<Place> = []
+    /// Whether the sidebar lists the databases, or only says how many there are.
+    var showsDatabases = UserDefaults.standard.object(forKey: "showsDatabases") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsDatabases, forKey: "showsDatabases") }
+    }
     /// Whether the sidebar is there, beside the library or an open note. Until someone chooses, it's there when there's plenty of room.
     var showsSidebar: Bool {
         get { chosenSidebar ?? (ProcessInfo.processInfo.isMacCatalystApp || width >= 1000) }
@@ -103,6 +107,7 @@ extension Place {
     @MainActor func title(in library: Library) -> String {
         switch self {
         case .all: "All notes"
+        case .graph: "Graph"
         case .favourites: "Favourites"
         case .unsorted: "Unsorted"
         case .trash: "Recently deleted"
@@ -114,11 +119,12 @@ extension Place {
     var symbol: String {
         switch self {
         case .all: "doc.text"
+        case .graph: "point.3.connected.trianglepath.dotted"
         case .favourites: "star"
         case .unsorted: "tray"
         case .trash: "trash"
         case .folder: "folder.fill"
-        case .database: "tablecells"
+        case .database: "cylinder.split.1x2"
         }
     }
 }

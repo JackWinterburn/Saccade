@@ -45,6 +45,8 @@ struct DatabaseLink: Hashable {
 extension BlockDocument {
     /// The notes this links to.
     var noteLinks: [NoteLink] { blocks.flatMap(\.texts).flatMap(\.runs).compactMap(\.link).compactMap(NoteLink.init) }
+    /// The databases its words link to, leaving out those it shows.
+    var databaseLinks: [DatabaseLink] { blocks.flatMap(\.texts).flatMap(\.runs).compactMap(\.link).compactMap(DatabaseLink.init) }
 }
 
 // MARK: - Highlights

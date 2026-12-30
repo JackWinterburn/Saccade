@@ -18,6 +18,7 @@ Four rules settle most questions:
 | `well` | F1F1ED | 2A2A27 | tags, segmented track, disabled buttons, code |
 | `selected` | ECECE7 | 33332F | the current, hovered or pressed row |
 | `hairline` | E3E3DD | 34342F | dividers, card edges |
+| `line` | C6C6BF | 4A4A44 | links in the graph that aren't the chosen note's |
 | `edge` | 85857E | 8A8A82 | outlines of controls |
 | `ink` | 1C1C1A | F2F2EC | words, icons, solid buttons |
 | `inkTwo` | 53534D | C4C4BD | descriptions |
@@ -58,7 +59,7 @@ Numbers that change in place are `.monospacedDigit()`. Documents: title 34 semib
 - **Flat**: 1 pt hairline and no shadow. Used for cards.
 - **Paper**: a faint ring and a 1 pt shadow. Used for pictures of pages only.
 - **Floating**: ring, 0/2/4 at 5%, 0/16/36 at 16% (dark: white ring at 14%, black at 70%). Used for menus, the tool bar and notices.
-- No glass, blur or gradients.
+- No glass, blur or gradients, apart from the lights in the graph.
 - Pressing scales to 0.97 in 150 ms. Opening and closing take 200 ms on `cubic-bezier(0.23, 1, 0.32, 1)`. With Reduce Motion, things only fade.
 
 ## Parts
@@ -76,7 +77,7 @@ All in `Saccade/Kit`. See each file for how to call it.
 | `KitForm`, `KitSection`, `KitRow` | Settings and editors |
 | `KitHeader`, `KitSheet` | The top of a screen; a sheet with a title and its buttons |
 | `.kitDialog(…)` | Instead of an alert. Its full-width buttons are stacked. |
-| `KitNotice`, `KitProgress`, `KitEmpty`, `KitTag` | Messages |
+| `KitNotice`, `KitProgress`, `KitEmpty`, `KitTag` | Messages. A tag with a colour is in that colour all over: 28% of it behind the words, and the words 45% of the way from it to ink. |
 
 ## What stays Apple's
 

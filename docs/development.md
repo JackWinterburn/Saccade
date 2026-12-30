@@ -49,6 +49,7 @@ Xcode picks up files from the folders automatically, so adding a Swift file to `
 | `MediaTests.swift` | Fetching pages for bookmarks, without a network; adding, moving, pasting, syncing and exporting files |
 | `CommandTests.swift` | Shortcuts that clash, with each other or the system; which commands are available; what the palette finds and in what order; preferences |
 | `DatabaseTests.swift` | Fields and values, reading a typed line, filters and order, merging two devices, undo, databases in documents, their screens, printing |
+| `GraphTests.swift` | What counts as a link, links made by hand and merging them, where notes go, choosing, dragging, zooming and undoing in the graph |
 | `AssistantTests.swift` | What AI apps can see and change, undoing it, the server and its key, searching PDFs |
 | `StorageTests.swift` | Saving, undo, merging, changing sync folder, live updates, photo limit, import and export |
 
@@ -80,6 +81,7 @@ The simulator can't cover these. Try them on real devices after changing the can
 - [ ] Dragging a block by its dots with a pointer on the Mac, and clicking them for the menu
 - [ ] Drawing in a document with a Pencil, then typing, then scrolling past the drawing with a finger
 - [ ] Writing by hand into a document's text (Scribble) near a drawing or a table
+- [ ] The graph with a real library: dragging and pinching with fingers, a Mac trackpad and a mouse; VoiceOver from note to note
 - [ ] The same document changed on two devices while offline
 - [ ] The same note open on two devices through iCloud Drive
 - [ ] Choosing a sync folder on the Mac
