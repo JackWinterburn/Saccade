@@ -171,6 +171,7 @@ private struct GraphPicture {
         let lights = seen.map { ($0.id, CGRect(center: $0.at, side: $0.edge * 2)) }
         // The zoom buttons are over the corner.
         var taken = [CGRect(x: window.maxX - 68, y: window.maxY - 156, width: 68, height: 156)]
+        var placed: [(GraphicsContext.ResolvedText, CGRect)] = []
         for light in order.prefix(400) {
             let title = light.node.title.count > 30 ? light.node.title.prefix(29).trimmingCharacters(in: .whitespaces) + "…" : light.node.title
             let words = context.resolve(Text(title).font(.kit(.description, weight: light.isChosen ? .semibold : nil)).foregroundStyle(light.isLit ? Theme.ink : Theme.inkThree))
@@ -194,9 +195,14 @@ private struct GraphPicture {
             let free = sides.first { covered($0) == 0 } ?? (mustShow ? sides.min { covered($0) < covered($1) } : nil)
             guard let box = free, box.intersects(window) else { continue }
             taken.append(box)
-            context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(Theme.paper))
-            context.draw(words, at: box.center)
+            placed.append((words, box))
         }
+        // Soft at the edges, or it would cut straight across a glow.
+        context.drawLayer { layer in
+            layer.addFilter(.blur(radius: 3))
+            for (_, box) in placed { layer.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(Theme.paper)) }
+        }
+        for (words, box) in placed { context.draw(words, at: box.center) }
     }
 }
 
