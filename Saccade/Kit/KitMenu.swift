@@ -20,7 +20,7 @@ struct KitMenu<Content: View, MenuLabel: View>: View {
     }
 }
 
-extension KitMenu where MenuLabel == Label<Text, Image> {
+extension KitMenu where MenuLabel == Label<Text, KitLabelIcon> {
     init(_ title: LocalizedStringKey, icon: String, @ViewBuilder content: @escaping () -> Content) {
         self.init(content: content) { Label(title, kit: icon) }
     }
