@@ -176,8 +176,8 @@ private struct GraphPicture {
             let words = context.resolve(Text(title).font(.kit(.description, weight: light.isChosen ? .semibold : nil)).foregroundStyle(light.isLit ? Theme.ink : Theme.inkThree))
             let size = words.measure(in: CGSize(width: 1000, height: 200)), away = light.edge + 5 + size.height / 2
             let width = size.width + 10, mustShow = light.isChosen || light.isAimed
-            // One that has to be there can also go to the left or right.
-            let sides = (mustShow ? [0, -0.4, 0.4] : [0]).flatMap { along in
+            // One that has to be there can also go to the left or right, or right beside its light.
+            var sides = (mustShow ? [0, -0.4, 0.4] : [0]).flatMap { along in
                 (light.nameIsAbove ? [-away, away] : [away, -away]).map { down in
                     let left = light.at.x + width * (along - 0.5)
                     // Moved along rather than cut off at the side, as long as its light can be seen.
@@ -185,8 +185,14 @@ private struct GraphPicture {
                     return CGRect(x: x, y: light.at.y + down - size.height / 2, width: width, height: size.height)
                 }
             }
-            let free = sides.first { box in !taken.contains(where: box.intersects) && !lights.contains { $0.0 != light.id && $0.1.intersects(box) } }
-            guard let box = free ?? (mustShow ? sides[0] : nil), box.intersects(window) else { continue }
+            if mustShow {
+                let beside = [light.at.x + light.edge + 3, light.at.x - light.edge - 3 - width].map { CGRect(x: $0, y: light.at.y - size.height / 2, width: width, height: size.height) }
+                sides += beside.filter(window.contains)
+            }
+            func covered(_ box: CGRect) -> Int { taken.count(where: box.intersects) + lights.count { $0.0 != light.id && $0.1.intersects(box) } }
+            // Where there's no free place for it, it covers as little as it can.
+            let free = sides.first { covered($0) == 0 } ?? (mustShow ? sides.min { covered($0) < covered($1) } : nil)
+            guard let box = free, box.intersects(window) else { continue }
             taken.append(box)
             context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(Theme.paper))
             context.draw(words, at: box.center)
