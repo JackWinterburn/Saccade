@@ -87,11 +87,11 @@ The button in the top corner, or ⌃⌘S, shows and hides it. It's there from th
 
 ## The graph
 
-**Graph**, in the sidebar or on ⌘5, shows every note and database as a light, with a line between any two that are linked. The more links it has, the larger the light. Choose one to light up what it's linked to, and see at the side what each link is: a link in the words, a collected highlight, a synced block, a database that's shown or a field of one. **More (…) > Show in graph** in a note goes straight to it.
+**Graph**, in the sidebar or on ⌘5, shows every note and database as a light, with a line between any two that are linked. The more links it has, the larger the light. Choose one to make it and what it's linked to stand out, and see at the side what each link is: a link in the words, a collected highlight, a synced block, a database that's shown or a field of one. **More (…) > Show in graph** in a note goes straight to it.
 
 - **Link two notes:** choose one, press **Link to a note**, then choose the other, or find it by name. Neither note's words change. The cross beside a link you made removes it. The rest go when you change what the note says.
 - **Move things:** drag a light, and it stays where you put it. Drag the background or scroll to move around, and pinch to zoom. **More (…) > Tidy up** lays everything out afresh. All of it can be undone. Where things are is kept on each device.
-- **Colours** show the kind of note, or its folder. Press one underneath to hide what has it. **Steps away** is how many links from the chosen note stay lit.
+- **Colours** show the kind of note, or its folder. Press one underneath to hide what has it. **Steps away** is how many links from the chosen note stand out.
 - **List** has the same in words.
 
 With a keyboard, the arrow keys go from light to light and Return opens the note. If **Differentiate Without Colour** is on in the system's settings, each kind has a shape of its own.

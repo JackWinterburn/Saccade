@@ -111,7 +111,9 @@ private struct GraphPicture {
             places[node.id] = at
             let color = colors[group] ?? model.color(of: group)
             colors[group] = color
-            return Light(node: node, at: at, color: color, size: (12 + CGFloat(min(links, 8)) * 2) * min(max(model.scale, 0.5), 1.4), links: links,
+            // The chosen one swells a little.
+            let size = (12 + CGFloat(min(links, 8)) * 2) * min(max(model.scale, 0.5), 1.4) * (node.id == chosen ? 1.3 : 1)
+            return Light(node: node, at: at, color: color, size: size, links: links,
                          isLit: model.isLit(node.id), isChosen: node.id == chosen, isAimed: node.id == model.aim, isNear: near.contains(node.id), nameIsAbove: place.y < chosenY - 40)
         }
         lines = graph.lines.compactMap { ends in
@@ -132,13 +134,15 @@ private struct GraphPicture {
             let color = isHot ? Theme.inkTwo : hasMoreContrast ? Theme.edge : isLit ? Theme.line : Theme.hairline
             context.stroke(path, with: .color(color), lineWidth: isHot ? 2 : 1)
         }
-        if !usesShapes { for light in seen where light.isLit { glow(light, in: &context) } }
+        if !usesShapes { for light in seen { glow(light, in: &context) } }
         for light in seen { fill(light, in: &context) }
         names(of: seen, in: &context, window)
     }
 
+    /// Every light glows. Those linked to the chosen one are brighter, and it's the brightest.
     private func glow(_ light: Light, in context: inout GraphicsContext) {
-        let reach = light.size * 1.9, strength = isDark ? 0.55 : 0.38
+        let reach = light.size * (light.isChosen ? 2.8 : light.isNear ? 2.2 : 1.9)
+        let strength = (isDark ? 0.55 : 0.38) * (light.isChosen ? 1.6 : light.isNear ? 1.3 : 1)
         let stops = [(0.2, 1.0), (0.35, 0.55), (0.55, 0.22), (0.78, 0.06), (1, 0)].map { Gradient.Stop(color: light.color.opacity(strength * $0.1), location: $0.0) }
         context.fill(Path(ellipseIn: CGRect(center: light.at, side: reach * 2)), with: .radialGradient(Gradient(stops: stops), center: light.at, startRadius: 0, endRadius: reach))
     }
@@ -147,9 +151,7 @@ private struct GraphPicture {
         let shape = usesShapes ? light.node.kind.shape(center: light.at, size: light.size * 1.1) : Path(ellipseIn: CGRect(center: light.at, side: light.size))
         // So that no line is seen through it.
         context.fill(shape, with: .color(Theme.paper))
-        if !light.isLit {
-            context.fill(shape, with: .color(light.color.opacity(0.45)))
-        } else if usesShapes {
+        if usesShapes {
             context.fill(shape, with: .color(light.color))
         } else {
             let core = light.color.mix(with: .white, by: isDark ? 0.9 : 0.65)
