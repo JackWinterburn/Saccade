@@ -32,7 +32,7 @@ struct LibraryView: View {
                 .environment(\.sidebarIsBeside, sizeClass == .regular)
                 .accessibilityHidden(isCovered && sizeClass != .regular)
         } detail: {
-            NavigationStack(path: $path) {
+            NavigationStack(path: folders) {
                 Group {
                     if case .database(let id) = root { DatabaseScreen(id: id, library: library, browser: browser) } else { PlaceView(place: root, library: library, browser: browser, actions: actions) }
                 }
@@ -94,6 +94,15 @@ struct LibraryView: View {
         .onChange(of: library.databases.active.map(\.id)) { follow() }
         .onChange(of: path) { _, path in
             if let last = path.last { browser.place = .folder(last) } else if case .folder = browser.place { browser.place = .all }
+        }
+    }
+
+    /// The folders on screen, as the stack sees them. Only someone going back writes to it, and a swipe from the very
+    /// edge leaves the split view thinking it went to the folder list, which lights Browse under the notes.
+    private var folders: Binding<[UUID]> {
+        Binding { path } set: {
+            if $0.count < path.count { browser.column = .detail }
+            path = $0
         }
     }
 
