@@ -288,6 +288,7 @@ private struct SidebarLabel<Icon: View>: View {
     var isOn = false
     @ViewBuilder let icon: Icon
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 19
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: 10) {
@@ -296,7 +297,7 @@ private struct SidebarLabel<Icon: View>: View {
                 .font(.kit(.body, weight: isOn ? .semibold : nil))
                 .foregroundStyle(Theme.ink)
                 .multilineTextAlignment(.leading)
-                .lineLimit(2)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if count > 0 { Text("\(count)").kitText(.description, color: Theme.inkThree).monospacedDigit() }
         }

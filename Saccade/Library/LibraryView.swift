@@ -17,6 +17,7 @@ struct LibraryView: View {
     @State private var hasAppeared = false
     @State private var tabsHeight: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationSplitView(columnVisibility: columns, preferredCompactColumn: $browser.column) {
@@ -26,7 +27,8 @@ struct LibraryView: View {
                 .background(BarStyle())
                 // Both sides are paper, so only this says where one ends.
                 .overlay(alignment: .trailing) { if sizeClass == .regular { SidebarEdge() } }
-                .navigationSplitViewColumnWidth(min: 240, ideal: 250, max: 360)
+                // At the largest text sizes a 250 point column cuts "All notes" short.
+                .navigationSplitViewColumnWidth(min: 240, ideal: textSize.isAccessibilitySize ? 400 : 250, max: textSize.isAccessibilitySize ? 440 : 360)
                 .environment(\.sidebarIsBeside, sizeClass == .regular)
                 .accessibilityHidden(isCovered && sizeClass != .regular)
         } detail: {

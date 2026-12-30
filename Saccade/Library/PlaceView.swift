@@ -229,12 +229,14 @@ struct PlaceView: View {
 
     private var folderColumns: [GridItem] {
         if sizeClass == .compact { return Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2) }
-        return [GridItem(.adaptive(minimum: 240), spacing: 12)]
+        return [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 360 : 240), spacing: 12)]
     }
 
     private var noteColumns: [GridItem] {
         if sizeClass == .compact { return Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: textSize.isAccessibilitySize ? 1 : 2) }
-        return [GridItem(.adaptive(minimum: 152, maximum: 190), spacing: 28, alignment: .top)]
+        // Larger text needs wider cards, or names break in the middle of words.
+        let width: ClosedRange<CGFloat> = textSize.isAccessibilitySize ? 300...380 : 152...190
+        return [GridItem(.adaptive(minimum: width.lowerBound, maximum: width.upperBound), spacing: 28, alignment: .top)]
     }
 
     private func folderGrid(_ folders: [Folder]) -> some View {
@@ -509,6 +511,7 @@ private struct NoteCard: View {
     let library: Library
     @State private var cover: CGImage?
     @Environment(\.libraryIsCovered) private var isCovered
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var progress: Double? { library.progress(through: note) }
 
@@ -536,7 +539,8 @@ private struct NoteCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 5) {
                     if let icon = library.icon(of: note) { Text(icon).kitText(.body).accessibilityHidden(true) }
-                    Text(note.title).font(.kit(.body, weight: .medium)).foregroundStyle(Theme.ink).multilineTextAlignment(.leading).lineLimit(2)
+                    Text(note.title).font(.kit(.body, weight: .medium)).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 }
                 // Down here, as beside the title it pushes a name that would fit onto two lines.
                 HStack(spacing: 4) {
