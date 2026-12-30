@@ -75,23 +75,27 @@ struct ToolPalette: View {
             // Where the word doesn't fit beside the tools, a tick stands for it.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 2) {
-                    buttons
+                    buttons()
                     BarDone(action: onDone)
                 }
                 HStack(spacing: 2) {
-                    buttons
+                    buttons()
                     KitIconButton("Done", "checkmark", action: onDone)
                 }
             }
         } else {
-            HStack(spacing: 2) { buttons }
+            // The chosen tool goes without its name where there isn't room, as beside "Resume" with the sidebar open.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 2) { buttons() }
+                HStack(spacing: 2) { buttons(naming: false) }
+            }
         }
     }
 
-    @ViewBuilder private var buttons: some View {
+    @ViewBuilder private func buttons(naming: Bool = true) -> some View {
         ForEach(shown, id: \.tool) { entry in
             let isOn = tools.tool == entry.tool
-            KitIconButton(entry.title, entry.symbol, isOn: isOn, showsName: isOn && sizeClass == .regular) { pick(entry.tool) }
+            KitIconButton(entry.title, entry.symbol, isOn: isOn, showsName: naming && isOn && sizeClass == .regular) { pick(entry.tool) }
         }
         if !others.isEmpty { more }
     }

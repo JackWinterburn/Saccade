@@ -103,7 +103,8 @@ struct EditorView: View {
 
     /// One place for whatever is in hand: the tools, a selection, a highlight, or a photo or text box.
     @ViewBuilder private var bottomBar: some View {
-        let stacked = sizeClass != .regular && model.selection != nil
+        // On a narrow screen a selection, or the reading button once it has its chevron, needs a row of its own.
+        let stacked = sizeClass != .regular && (model.selection != nil || model.canRead && model.readingMode != nil)
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: sizeClass == .regular ? 12 : 8))
         layout {
             if model.canRead, !model.isFollowing, model.editingItem == nil, model.shapes == nil, model.activeMark == nil { ReadButton(model: model) }
