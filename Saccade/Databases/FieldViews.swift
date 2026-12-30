@@ -55,6 +55,8 @@ struct FieldCell: View {
     let field: Field
     /// Shown when there's no value, where it isn't obvious that there could be one.
     var prompt = ""
+    /// Kept clear above and below words and tags, so that those on two lines don't touch a row's lines. One line still fits in 44.
+    var inset: CGFloat = 0
     @State private var isPicking = false
 
     private var cell: DatabasePlace.Cell { .init(item: item.id, field: field.id) }
@@ -104,7 +106,7 @@ struct FieldCell: View {
 
     private func button(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Group { if isBlank { Text(prompt).foregroundStyle(Theme.inkThree) } else { FieldText(place: place, item: item, field: field) } }.fill()
+            Group { if isBlank { Text(prompt).foregroundStyle(Theme.inkThree) } else { FieldText(place: place, item: item, field: field) } }.padding(.vertical, inset).fill()
         }
         .buttonStyle(KitBareStyle(radius: 8))
     }

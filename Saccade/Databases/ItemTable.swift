@@ -117,7 +117,7 @@ struct ItemTable: View {
 
     private func cell(_ item: DatabaseItem, _ field: Field, _ width: CGFloat?) -> some View {
         HStack(spacing: 0) {
-            FieldCell(place: place, item: item, field: field, prompt: field.isName ? "Untitled" : "")
+            FieldCell(place: place, item: item, field: field, prompt: field.isName ? "Untitled" : "", inset: 8)
                 .font(.kit(.body, weight: field.isName ? .medium : nil))
             if field.isName {
                 Button { place.sheet = .item(item.id) } label: {
