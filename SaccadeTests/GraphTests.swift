@@ -258,6 +258,20 @@ struct NoteGraphTests {
         #expect(!model.canZoomOut && model.scale > 0)
     }
 
+    @Test func turningTheScreenFitsEverythingAgainUnlessItWasMoved() async throws {
+        let (model, notes) = try await model()
+        func isAllInView() throws -> Bool { try notes.allSatisfy { CGRect(origin: .zero, size: model.size).contains(model.onScreen(try #require(model.place(of: $0.id)))) } }
+        model.resize(CGSize(width: 300, height: 700))
+        #expect(try isAllInView())
+        // Only as tall as what's under it leaves, which mustn't make it jump.
+        let scale = model.scale
+        model.resize(CGSize(width: 300, height: 640))
+        #expect(model.scale == scale)
+        model.pan(by: CGPoint(x: 40, y: 0))
+        model.resize(CGSize(width: 800, height: 600))
+        #expect(model.scale == scale)
+    }
+
     @Test func arrowKeysGoToTheNextNote() async throws {
         let (model, notes) = try await model()
         var reached: Set<UUID> = []

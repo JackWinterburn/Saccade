@@ -67,6 +67,8 @@ final class GraphModel {
     @ObservationIgnored private(set) var size = CGSize.zero
     /// To be fitted to the screen once its size and everything's place are known.
     @ObservationIgnored private var needsFit = true
+    /// Everything was fitted to the screen, and it hasn't been moved since.
+    @ObservationIgnored private var isFitted = false
     /// To be brought into view as soon as there's somewhere to bring it.
     @ObservationIgnored private var showing: UUID?
 
@@ -144,7 +146,7 @@ final class GraphModel {
     private func arrive() {
         guard size.width > 0, size.height > 0, !isPlacing, !graph.nodes.isEmpty else { return }
         if needsFit {
-            needsFit = false
+            (needsFit, isFitted) = (false, true)
             (scale, offset) = fitted()
         }
         if let id = showing, homes[id] != nil {
@@ -287,7 +289,9 @@ final class GraphModel {
 
     func resize(_ new: CGSize) {
         guard new.width > 0, new.height > 0, new != size else { return }
-        // What was in the middle stays there.
+        // Turned round, or beside something else now.
+        if isFitted, size.width > 0, new.width != size.width { needsFit = true }
+        // Otherwise what was in the middle stays there.
         if size.width > 0 { offset = offset + CGPoint(x: (new.width - size.width) / 2, y: (new.height - size.height) / 2) }
         size = new
         arrive()
@@ -309,15 +313,17 @@ final class GraphModel {
         guard size.width > 0 else { return needsFit = true }
         let (scale, offset) = fitted()
         travel(to: scale, offset)
+        isFitted = true
     }
 
     func pan(by change: CGPoint) {
-        trip = nil
+        (trip, isFitted) = (nil, false)
         offset = offset + change
     }
 
     /// Zooms about a point on the screen, which stays where it is. The buttons zoom about the middle.
     func zoom(by factor: CGFloat, at point: CGPoint? = nil) {
+        isFitted = false
         let end = trip?.end ?? (scale: scale, offset: offset)
         let middle = point ?? CGPoint(x: size.width / 2, y: size.height / 2)
         let new = min(max(end.scale * factor, Self.zooms.lowerBound), Self.zooms.upperBound)
@@ -334,6 +340,7 @@ final class GraphModel {
         let end = trip?.end ?? (scale: scale, offset: offset)
         let room = CGRect(origin: .zero, size: size).insetBy(dx: min(70, size.width / 4), dy: min(50, size.height / 4))
         guard !room.contains(home * end.scale + end.offset) else { return }
+        isFitted = false
         travel(to: end.scale, CGPoint(x: size.width / 2, y: size.height / 2) - home * end.scale)
     }
 

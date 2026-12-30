@@ -161,22 +161,30 @@ private struct GraphPicture {
         }
     }
 
-    /// The chosen note's name, then its links', then the most linked. Any that would run into another waits until there's more room,
-    /// which zooming in makes.
+    /// The chosen note's name, then its links', then the most linked. Each goes on the other side of its light if there's something
+    /// in the way. Any that would still run into another waits until there's more room, which zooming in makes.
     private func names(of seen: [Light], in context: inout GraphicsContext, _ window: CGRect) {
         func rank(_ light: Light) -> Int { light.isChosen ? 0 : light.isAimed ? 1 : light.isNear ? 2 : light.isLit ? 3 : 4 }
         let order = seen.sorted { (rank($0), -$0.links, $0.id.uuidString) < (rank($1), -$1.links, $1.id.uuidString) }
-        let lights = seen.map { ($0.id, CGRect(center: $0.at, side: $0.size)) }
-        var taken: [CGRect] = []
+        let lights = seen.map { ($0.id, CGRect(center: $0.at, side: $0.edge * 2)) }
+        // The zoom buttons are over the corner.
+        var taken = [CGRect(x: window.maxX - 68, y: window.maxY - 156, width: 68, height: 156)]
         for light in order.prefix(400) {
             let title = light.node.title.count > 30 ? light.node.title.prefix(29).trimmingCharacters(in: .whitespaces) + "…" : light.node.title
             let words = context.resolve(Text(title).font(.kit(.description, weight: light.isChosen ? .semibold : nil)).foregroundStyle(light.isLit ? Theme.ink : Theme.inkThree))
             let size = words.measure(in: CGSize(width: 1000, height: 200)), away = light.edge + 5 + size.height / 2
-            let box = CGRect(x: light.at.x - size.width / 2 - 5, y: light.at.y + (light.nameIsAbove ? -away : away) - size.height / 2, width: size.width + 10, height: size.height)
-            guard box.intersects(window) else { continue }
-            if !light.isChosen, !light.isAimed {
-                guard !taken.contains(where: box.intersects), !lights.contains(where: { $0.0 != light.id && $0.1.intersects(box) }) else { continue }
+            let width = size.width + 10, mustShow = light.isChosen || light.isAimed
+            // One that has to be there can also go to the left or right.
+            let sides = (mustShow ? [0, -0.4, 0.4] : [0]).flatMap { along in
+                (light.nameIsAbove ? [-away, away] : [away, -away]).map { down in
+                    let left = light.at.x + width * (along - 0.5)
+                    // Moved along rather than cut off at the side, as long as its light can be seen.
+                    let x = window.contains(light.at) ? max(min(left, window.maxX - width - 2), window.minX + 2) : left
+                    return CGRect(x: x, y: light.at.y + down - size.height / 2, width: width, height: size.height)
+                }
             }
+            let free = sides.first { box in !taken.contains(where: box.intersects) && !lights.contains { $0.0 != light.id && $0.1.intersects(box) } }
+            guard let box = free ?? (mustShow ? sides[0] : nil), box.intersects(window) else { continue }
             taken.append(box)
             context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(Theme.paper))
             context.draw(words, at: box.center)
