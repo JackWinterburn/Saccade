@@ -79,8 +79,7 @@ struct CommandPalette: View {
             KitIcon("magnifyingglass").foregroundStyle(Theme.inkThree)
             TextField(text: search, prompt: Text("Search notes and commands").foregroundStyle(Theme.inkThree)) { Text("Search notes and commands") }
                 .textFieldStyle(.plain)
-                // Larger than any of the kit's styles, as it's the one thing to do here.
-                .font(.custom("Inter-Regular", size: 20, relativeTo: .title3))
+                .font(.kit(.field))
                 .foregroundStyle(Theme.ink)
                 .focused($isFocused)
                 .autocorrectionDisabled()
