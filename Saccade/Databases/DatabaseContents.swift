@@ -292,7 +292,8 @@ struct FlowRow: SwiftUI.Layout {
         func level() { for index in start..<points.count { points[index].y += (line - heights[index]) / 2 } }
         for view in subviews {
             let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if x > 0, x + size.width > width {
+            // A point to spare: placed in the very width it asked for, rounded to pixels, it mustn't wrap once more than it was measured.
+            if x > 0, x + size.width > width + 1 {
                 level()
                 (x, y, line, start) = (0, y + line + spacing, 0, points.count)
             }
