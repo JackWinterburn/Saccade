@@ -59,7 +59,7 @@ struct SettingsView: View {
 
     var body: some View {
         Group {
-            if isWide == true { wide } else if isWide == false { narrow } else { Theme.desk.ignoresSafeArea() }
+            if isWide == true { wide } else if isWide == false { narrow } else { Theme.paper.ignoresSafeArea() }
         }
         // A sheet always calls itself compact, so its real width decides.
         .onGeometryChange(for: Bool.self) { $0.size.width >= 600 } action: { isWide = $0 }
@@ -69,56 +69,59 @@ struct SettingsView: View {
 
     private var narrow: some View {
         NavigationStack(path: path) {
-            List(SettingsTab.shown) { tab in
-                NavigationLink(value: tab) { label(tab) }
+            KitSheet("Settings", done: ("Done", true, { dismiss() })) {
+                KitForm {
+                    KitSection {
+                        ForEach(SettingsTab.shown) { tab in
+                            KitRow(tab.title, icon: tab.symbol, chevron: true) { app.settingsTab = tab }
+                        }
+                    }
+                }
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { done }
-            .navigationDestination(for: SettingsTab.self) { tab in
-                pane(tab).navigationTitle(tab.title).navigationBarTitleDisplayMode(.inline).toolbar { done }
-            }
+            .kitHidesBar()
+            .navigationDestination(for: SettingsTab.self) { tab in destination(tab).kitHidesBar() }
         }
+    }
+
+    /// A pane on a screen of its own, with the way back.
+    private func destination(_ tab: SettingsTab) -> some View {
+        VStack(spacing: 0) {
+            KitHeader(tab.title, back: ("Settings", { app.settingsTab = nil })) {
+                Button("Done") { dismiss() }.buttonStyle(.kit(.main)).keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            pane(tab)
+        }
+        .background(Theme.paper)
+        .accessibilityAction(.escape) { app.settingsTab = nil }
     }
 
     private var wide: some View {
         let shown = app.settingsTab ?? .appearance
-        return NavigationStack {
+        return KitSheet("Settings", done: ("Done", true, { dismiss() })) {
             HStack(spacing: 0) {
-                VStack(spacing: 2) {
-                    ForEach(SettingsTab.shown) { tab in
-                        Button { app.settingsTab = tab } label: {
-                            label(tab)
-                                .fontWeight(tab == shown ? .semibold : .regular)
-                                .lineLimit(1)
-                                .padding(.horizontal, 12)
-                                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
-                                .background(tab == shown ? Theme.accent.opacity(0.15) : .clear, in: .rect(cornerRadius: 10))
-                                .contentShape(.rect(cornerRadius: 10))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(tab == shown ? .isSelected : [])
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(12)
-                .frame(width: 230)
-                Divider().ignoresSafeArea(edges: .bottom)
+                // Scrolls when very large text makes the list taller than the sheet.
+                ScrollView { tabs(shown: shown) }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(width: 230)
+                Theme.hairline.frame(width: 1).ignoresSafeArea(edges: .bottom).accessibilityHidden(true)
                 // Each starts at its own top.
                 pane(shown).id(shown).frame(maxWidth: .infinity)
             }
-            .background(Theme.desk)
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { done }
         }
     }
 
-    private func label(_ tab: SettingsTab) -> some View {
-        Label { Text(tab.title).foregroundStyle(Theme.ink) } icon: { Image(systemName: tab.symbol).foregroundStyle(Theme.accent).frame(width: 26) }
+    private func tabs(shown: SettingsTab) -> some View {
+        VStack(spacing: 2) {
+            ForEach(SettingsTab.shown) { tab in
+                Button { app.settingsTab = tab } label: { TabFace(tab: tab, isShown: tab == shown) }
+                    .buttonStyle(KitBareStyle(radius: 10))
+                    .accessibilityAddTraits(tab == shown ? .isSelected : [])
+            }
+        }
+        .padding(12)
     }
-
-    private var done: some ToolbarContent { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
 
     @ViewBuilder private func pane(_ tab: SettingsTab) -> some View {
         switch tab {
@@ -134,31 +137,77 @@ struct SettingsView: View {
     }
 }
 
+private struct TabFace: View {
+    let tab: SettingsTab
+    let isShown: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            KitIcon(tab.symbol)
+            Text(tab.title)
+                .font(.kit(.body, weight: isShown ? .semibold : .regular))
+                .multilineTextAlignment(.leading)
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(isShown ? Theme.selected : .clear, in: .rect(cornerRadius: 10))
+        .contentShape(.rect(cornerRadius: 10))
+    }
+}
+
+/// Segments with their name above, as they show none of their own.
+private struct NamedSegments<Value: Hashable>: View {
+    private let title: LocalizedStringKey
+    @Binding private var selection: Value
+    private let options: [Value]
+    private let name: (Value) -> String
+
+    init(_ title: LocalizedStringKey, selection: Binding<Value>, options: [Value], name: @escaping (Value) -> String) {
+        (self.title, self.options, self.name) = (title, options, name)
+        _selection = selection
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).kitText(.body).accessibilityHidden(true)
+            KitSegments(title, selection: $selection, options: options, name: name)
+        }
+    }
+}
+
 // MARK: - Appearance
 
 private struct AppearanceSettings: View {
     @Bindable var preferences: Preferences
     @Bindable var library: Library
     let documentIsOpen: Bool
+    @AppStorage("toolNames") private var toolNames = false
 
-    var body: some View {
-        Form {
-            Section("App") {
-                Picker("Theme", selection: $preferences.theme) { ForEach(AppTheme.allCases, id: \.self) { Text($0.label) } }
-            }
-            Section {
-                Picker("Documents", selection: $preferences.documentTheme) { choices }
-                Picker("New notebooks and whiteboards", selection: $library.paperTheme) { choices }
-                Picker("Text size in documents", selection: $preferences.documentSize) { ForEach(DocumentSize.allCases, id: \.self) { Text($0.label) } }
-                Toggle("Contents at the side of documents", isOn: $preferences.floatingContents)
-            } header: { Text("Notes") } footer: {
-                Text("Notebooks and whiteboards you already have keep their paper, which you can change from a note’s More menu. PDFs keep their own colours."
-                     + (documentIsOpen ? " The document you have open changes size the next time you open it." : ""))
-            }
-        }
+    private var footer: String {
+        "Notebooks and whiteboards you already have keep their paper, which you can change from a note’s More menu. PDFs keep their own colours."
+            + (documentIsOpen ? " The document you have open changes size the next time you open it." : "")
     }
 
-    private var choices: some View { ForEach(NoteTheme.allCases, id: \.self) { Text($0.label) } }
+    var body: some View {
+        KitForm {
+            KitSection("App") {
+                NamedSegments("Theme", selection: $preferences.theme, options: AppTheme.allCases) { $0.label }
+                Toggle(isOn: $toolNames) {
+                    Text("Names on tools")
+                    Text("Shows each tool’s name under its icon")
+                }
+            }
+            KitSection("Notes", footer: LocalizedStringKey(footer)) {
+                NamedSegments("Documents", selection: $preferences.documentTheme, options: NoteTheme.allCases) { $0.label }
+                NamedSegments("New notebooks and whiteboards", selection: $library.paperTheme, options: NoteTheme.allCases) { $0.label }
+                NamedSegments("Text size in documents", selection: $preferences.documentSize, options: DocumentSize.allCases) { $0.label }
+                Toggle("Contents at the side of documents", isOn: $preferences.floatingContents)
+            }
+        }
+        .toggleStyle(.kit)
+    }
 }
 
 // MARK: - New notes
@@ -167,31 +216,31 @@ private struct NewNoteSettings: View {
     @Bindable var library: Library
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Font", selection: $library.pageStyle.font) { ForEach(DocumentFont.allCases, id: \.self) { Text($0.title) } }
+        KitForm {
+            KitSection("Documents", footer: "Full width shows in windows with room for longer lines. Documents you already have keep their style, which you can change from a document’s More menu.") {
+                NamedSegments("Font", selection: $library.pageStyle.font, options: DocumentFont.allCases) { $0.title }
                 Toggle("Small text", isOn: $library.pageStyle.isSmall)
                 Toggle("Full width", isOn: $library.pageStyle.isWide)
-            } header: { Text("Documents") } footer: {
-                Text("Full width shows in windows with room for longer lines. Documents you already have keep their style, which you can change from a document’s More menu.")
             }
-            Section("Paper") {
-                Picker("Notebooks", selection: $library.paper.notebook) { papers }
-                Picker("Whiteboards", selection: $library.paper.whiteboard) { papers }
+            KitSection("Paper") {
+                KitChoice("Notebooks", selection: $library.paper.notebook, options: Paper.allCases) { $0.label }
+                KitChoice("Whiteboards", selection: $library.paper.whiteboard, options: Paper.allCases) { $0.label }
             }
-            Section {
-                ForEach(Paper.allCases.filter { $0 != .plain }, id: \.self) { paper in
-                    SpacingSlider(paper: paper, spacing: Binding { library.paper.spacing(paper) } set: { library.paper.setSpacing($0, for: paper) })
-                }
-                Button("Use the standard spacing") { for paper in Paper.allCases { library.paper.setSpacing(paper.standardSpacing, for: paper) } }
-                    .disabled(Paper.allCases.allSatisfy { abs(library.paper.spacing($0) - $0.standardSpacing) < 0.05 })
-            } header: { Text("Spacing") } footer: {
-                Text("Sizes are those of an A4 page. Notes you already have never change by themselves.")
-            }
+            spacing
         }
+        .toggleStyle(.kit)
     }
 
-    private var papers: some View { ForEach(Paper.allCases, id: \.self) { Text($0.label) } }
+    private var spacing: some View {
+        KitSection("Spacing", footer: "Sizes are those of an A4 page. Notes you already have never change by themselves.") {
+            ForEach(Paper.allCases.filter { $0 != .plain }, id: \.self) { paper in
+                SpacingSlider(paper: paper, spacing: Binding { library.paper.spacing(paper) } set: { library.paper.setSpacing($0, for: paper) })
+            }
+            Button("Use the standard spacing") { for paper in Paper.allCases { library.paper.setSpacing(paper.standardSpacing, for: paper) } }
+                .buttonStyle(.kit())
+                .disabled(Paper.allCases.allSatisfy { abs(library.paper.spacing($0) - $0.standardSpacing) < 0.05 })
+        }
+    }
 }
 
 // MARK: - Drawing
@@ -200,27 +249,21 @@ private struct DrawingSettings: View {
     @Bindable var tools: ToolState
 
     var body: some View {
-        Form {
+        KitForm {
             if !EditorModel.isMac {
-                Section {
+                KitSection(footer: tools.fingerDraws ? "Scroll with two fingers while drawing." : "Only Apple Pencil draws. Your palm and fingers won’t leave marks.") {
                     Toggle("Draw with finger", isOn: $tools.fingerDraws)
-                } footer: {
-                    Text(tools.fingerDraws ? "Scroll with two fingers while drawing." : "Only Apple Pencil draws. Your palm and fingers won’t leave marks.")
                 }
             }
-            Section {
+            KitSection(footer: "Draw a shape, then keep still before lifting.") {
                 Toggle("Hold to neaten shapes", isOn: $tools.neatShapes)
-            } footer: { Text("Draw a shape, then keep still before lifting.") }
-            Section {
-                Picker("Eraser removes", selection: $tools.erasesWholeStrokes) {
-                    Text("Part of a stroke").tag(false)
-                    Text("Whole strokes").tag(true)
-                }
-                Picker("Laser pointer fades after", selection: $tools.laserTime) {
-                    ForEach(ToolState.laserTimes, id: \.self) { Text($0 == 1 ? "1 second" : "\(Int($0)) seconds").tag($0) }
-                }
-            } header: { Text("Tools") } footer: { Text("Tap a tool twice while drawing to change its colour and width.") }
+            }
+            KitSection("Tools", footer: "Tap a tool twice while drawing to change its colour and width.") {
+                NamedSegments("Eraser removes", selection: $tools.erasesWholeStrokes, options: [false, true]) { $0 ? "Whole strokes" : "Part of a stroke" }
+                NamedSegments("Laser pointer fades after", selection: $tools.laserTime, options: ToolState.laserTimes) { $0 == 1 ? "1 second" : "\(Int($0)) seconds" }
+            }
         }
+        .toggleStyle(.kit)
     }
 }
 
@@ -228,63 +271,74 @@ private struct DrawingSettings: View {
 
 private struct ReadingSettings: View {
     @AppStorage("readingMode") private var mode = ""
-    @AppStorage("wpm") private var wordPace = 300
+    @AppStorage("wpm") private var wordPace = 200
     @AppStorage("followPace") private var followPace = 220
     @AppStorage("skipsFurniture") private var skipsFurniture = true
     @AppStorage("readerFont") private var font = ReaderFont.sans
     @AppStorage("readerSize") private var size = 46.0
+    @AppStorage("letterMark") private var letterMark = LetterMark.both
+    @AppStorage("showsSentence") private var showsSentence = true
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColour
+
+    /// Empty is reading normally.
+    private static let modes = [""] + ReadingMode.allCases.map(\.rawValue)
+
+    private var footer: String {
+        ReadingMode(rawValue: mode).map { "\($0.summary). It starts when you press the reading button." } ?? "Read the page at your own pace."
+    }
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Reading mode", selection: $mode) {
-                    Text("Normal").tag("")
-                    ForEach(ReadingMode.allCases, id: \.self) { Text($0.name).tag($0.rawValue) }
-                }
+        KitForm {
+            KitSection("PDFs", footer: LocalizedStringKey(footer)) {
+                NamedSegments("Reading mode", selection: $mode, options: Self.modes) { ReadingMode(rawValue: $0)?.name ?? "Normal" }
                 Toggle("Skip headers and page numbers", isOn: $skipsFurniture)
-            } header: { Text("PDFs") } footer: {
-                Text(ReadingMode(rawValue: mode).map { "\($0.summary). It starts when you press the reading button." } ?? "Read the page at your own pace.")
             }
-            Section("Speed") {
+            KitSection("Speed") {
                 pace("Word by word", $wordPace)
                 pace("Follow along", $followPace)
             }
-            Section("Word by word") {
-                sample
-                Picker("Typeface", selection: $font) {
-                    Text("Sans").tag(ReaderFont.sans)
-                    Text("Serif").tag(ReaderFont.serif)
-                }
-                LabeledContent("Size") { Slider(value: $size, in: 28...84) { Text("Size") }.frame(maxWidth: 220) }
-            }
+            wordByWord
+        }
+        .toggleStyle(.kit)
+    }
+
+    private var wordByWord: some View {
+        KitSection("Word by word") {
+            sample
+            NamedSegments("Typeface", selection: $font, options: ReaderFont.allCases) { $0 == .sans ? "Sans" : "Serif" }
+            KitSlider("Word size", value: $size, in: 28...84, step: 1) { "\(Int($0.rounded())) pt" }
+            NamedSegments("Show the letter with", selection: $letterMark, options: LetterMark.allCases) { $0.label }
+            Toggle("Show the sentence", isOn: $showsSentence)
         }
     }
 
-    private func pace(_ title: String, _ wpm: Binding<Int>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text("\(wpm.wrappedValue) words a minute").monospacedDigit().foregroundStyle(Theme.quiet)
-            }
-            Slider(value: Binding { Double(wpm.wrappedValue) } set: { wpm.wrappedValue = Int($0 / 10) * 10 },
-                   in: Double(Pacing.wpmRange.lowerBound)...Double(Pacing.wpmRange.upperBound)) { Text(title) }
-        }
+    private func pace(_ title: LocalizedStringKey, _ wpm: Binding<Int>) -> some View {
+        let value: Binding<Double> = Binding { Double(wpm.wrappedValue) } set: { wpm.wrappedValue = Int($0 / 10) * 10 }
+        let range = Double(Pacing.wpmRange.lowerBound)...Double(Pacing.wpmRange.upperBound)
+        return KitSlider(title, value: value, in: range, step: 10) { "\(Int($0)) words a minute" }
     }
 
-    /// A word as it will look, with its fixed letter in red.
+    /// A word as it will look, with its fixed letter marked.
     private var sample: some View {
         let parts = Pacing.split("reading")
+        let colour = letterMark == .line ? Theme.ink : Theme.red
+        // The line is there too for anyone who can't go by colour, as in the reader.
+        let isUnderlined = letterMark != .red || withoutColour
+        let drop = CGFloat(size) * 0.08
         return HStack(spacing: 0) {
             Text(parts.before)
-            Text(parts.focus).foregroundStyle(Theme.fixation)
+            Text(parts.focus)
+                .foregroundStyle(colour)
+                .overlay(alignment: Alignment(horizontal: .center, vertical: .firstTextBaseline)) {
+                    if isUnderlined { colour.frame(height: 3).alignmentGuide(.firstTextBaseline) { _ in -drop } }
+                }
             Text(parts.after)
         }
         .font(Font(font.uiFont(size)))
+        .foregroundStyle(Theme.ink)
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .frame(maxWidth: .infinity)
-        .frame(height: 104)
+        .frame(maxWidth: .infinity, minHeight: 104)
         .accessibilityHidden(true)
     }
 }
@@ -292,29 +346,24 @@ private struct ReadingSettings: View {
 // MARK: - Shortcuts
 
 private struct ShortcutSettings: View {
-    private struct Row: Identifiable {
-        let title: String, keys: String
-        var id: String { title + keys }
-    }
-
     private static let groups: [AppAction.Group] = [.app, .create, .go, .note, .page, .tools, .reading, .document]
 
     var body: some View {
-        Form {
-            Section {
+        KitForm {
+            KitSection(footer: EditorModel.isMac ? "Finds any note, folder or command by name, so it’s the only shortcut you need to remember."
+                       : "Finds any note, folder or command by name. Shortcuts need a keyboard. Hold ⌘ to see the ones you can use.") {
                 KeyRow(title: "Search and commands", keys: AppAction.palette.shortcut?.label ?? "")
-            } footer: {
-                Text(EditorModel.isMac ? "Finds any note, folder or command by name, so it’s the only shortcut you need to remember."
-                     : "Finds any note, folder or command by name. Shortcuts need a keyboard. Hold ⌘ to see the ones you can use.")
             }
-            ForEach(Self.groups, id: \.self) { group in
-                Section(group.rawValue) {
-                    ForEach(AppAction.all(in: group).filter { $0 != .palette && $0.shortcut != nil }, id: \.self) { KeyRow(title: $0.title, keys: $0.shortcut?.label ?? "") }
-                }
-            }
-            Section("Writing a document") {
+            ForEach(Self.groups, id: \.self) { group in actions(group) }
+            KitSection("Writing a document") {
                 ForEach(FormatMenu.entries.filter { $0.shortcut != nil }, id: \.shortcut) { KeyRow(title: $0.title, keys: $0.shortcut?.label ?? "") }
             }
+        }
+    }
+
+    private func actions(_ group: AppAction.Group) -> some View {
+        KitSection(LocalizedStringKey(group.rawValue)) {
+            ForEach(AppAction.all(in: group).filter { $0 != .palette && $0.shortcut != nil }, id: \.self) { KeyRow(title: $0.title, keys: $0.shortcut?.label ?? "") }
         }
     }
 }
@@ -323,8 +372,21 @@ private struct KeyRow: View {
     let title: String, keys: String
 
     var body: some View {
-        LabeledContent(title) { KeyCaps(label: keys) }.accessibilityElement(children: .combine)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                words.fixedSize()
+                Spacer(minLength: 0)
+                KeyCaps(label: keys)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                words
+                KeyCaps(label: keys)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
+
+    private var words: some View { Text(title).kitText(.body) }
 }
 
 // MARK: - Sync
@@ -337,27 +399,37 @@ private struct SyncSettings: View {
     @State private var working = false
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent("Notes are stored", value: library.usesChosenFolder ? "In your sync folder" : "On this device only")
-                if library.usesChosenFolder { LabeledContent("Folder", value: library.folderName) }
-                LabeledContent("Notes", value: library.active.count.formatted())
+        KitForm {
+            KitSection {
+                KitRow("Notes are stored", detail: library.usesChosenFolder ? "In your sync folder" : "On this device only")
+                if library.usesChosenFolder { KitRow("Folder", detail: library.folderName) }
+                KitRow("Notes", detail: library.active.count.formatted())
             }
-            Section {
-                Button(library.usesChosenFolder ? "Choose a different folder" : "Choose a sync folder") { picking = true }
-                if library.usesChosenFolder { Button("Stop syncing on this device") { run { await library.useThisDevice() } } }
-            } footer: {
-                Text(noteIsOpen ? "Close the note you have open to change where notes are stored."
-                     : "Pick iCloud Drive on each of your devices. Your notes are copied into a Saccade folder there and stay in step. Originals are left where they are.")
-            }
-            .disabled(noteIsOpen)
-            if working { ProgressView("Copying notes") }
+            folder.disabled(noteIsOpen)
+            if working { busy }
         }
         .disabled(working)
         .interactiveDismissDisabled(working)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { run { await library.useFolder(url) } }
         }
+    }
+
+    private var folder: some View {
+        KitSection(footer: noteIsOpen ? "Close the note you have open to change where notes are stored."
+                   : "Pick iCloud Drive on each of your devices. Your notes are copied into a Saccade folder there and stay in step. Originals are left where they are.") {
+            Button(library.usesChosenFolder ? "Choose a different folder" : "Choose a sync folder") { picking = true }
+                .buttonStyle(.kit())
+            if library.usesChosenFolder { Button("Stop syncing on this device") { run { await library.useThisDevice() } }.buttonStyle(.kit()) }
+        }
+    }
+
+    private var busy: some View {
+        HStack(spacing: 12) {
+            KitBusy().foregroundStyle(Theme.ink)
+            Text("Copying notes").kitText(.body)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func run(_ work: @escaping () async -> Void) {
@@ -380,14 +452,18 @@ private struct AboutSettings: View {
     }
 
     var body: some View {
-        Form {
-            Section { LabeledContent("Version", value: version) }
-            Section {
+        KitForm {
+            KitSection {
+                KitRow("Version", detail: version)
+                KitRow("Typefaces", detail: "Inter, Source Serif 4 and JetBrains Mono, under the SIL Open Font License 1.1")
+            }
+            KitSection(footer: "A short PDF to practise reading and marking up on. It’s added to your library.") {
                 Button("Open the two-minute guide") {
                     app.showsSettings = false
                     app.actions.openGuide()
                 }
-            } footer: { Text("A short PDF to practise reading and marking up on. It’s added to your library.") }
+                .buttonStyle(.kit())
+            }
         }
     }
 }

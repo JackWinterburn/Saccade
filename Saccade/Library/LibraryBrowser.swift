@@ -41,7 +41,7 @@ final class LibraryBrowser {
     /// Of the window.
     var width: CGFloat = 0
     /// Of the sidebar, when it's there.
-    var sidebarWidth: CGFloat = 290
+    var sidebarWidth: CGFloat = 250
     /// What was last picked up. A drop can't read what's in it until it's let go.
     @ObservationIgnored var dragging: LibraryItem?
     let drops = SidebarDrops()
@@ -113,29 +113,12 @@ extension Place {
 
     var symbol: String {
         switch self {
-        case .all: "square.grid.2x2"
+        case .all: "doc.text"
         case .favourites: "star"
         case .unsorted: "tray"
         case .trash: "trash"
         case .folder: "folder.fill"
         case .database: "tablecells"
-        }
-    }
-}
-
-extension FolderColor {
-    var color: Color {
-        switch self {
-        case .blue: .blue
-        case .indigo: .indigo
-        case .purple: .purple
-        case .pink: .pink
-        case .red: .red
-        case .orange: .orange
-        case .yellow: .yellow
-        case .green: .green
-        case .teal: .teal
-        case .gray: .gray
         }
     }
 }

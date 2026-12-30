@@ -3,9 +3,9 @@
 Notes and PDFs for iPad, iPhone and Mac, with optional paced reading. One native app, one codebase.
 
 <p>
-  <img src="docs/images/library.png" width="32%" alt="The library, with coloured folders above a grid of notes">
+  <img src="docs/images/library.png" width="32%" alt="The library: a sidebar, then coloured folders above a grid of notes">
   <img src="docs/images/page.png" width="32%" alt="Following along: a PDF page filling the screen, with a red marker on the current word">
-  <img src="docs/images/reading.png" width="32%" alt="Word by word, paused: the current word in full black with the rest of its sentence faded around it">
+  <img src="docs/images/reading.png" width="32%" alt="Word by word, paused: the current word in the middle, one letter red and underlined, and its sentence below">
 </p>
 
 - **Mark up PDFs.** Highlight, draw, type, add photos, and put blank note pages between PDF pages. The original file is never changed.
@@ -215,7 +215,7 @@ To start at a particular word, double-tap it, or select it and press **Read from
 
 | To | Word by word | Follow along |
 | --- | --- | --- |
-| Pause or carry on | Tap anywhere | Tap the page to pause, then the blue button to carry on |
+| Pause or carry on | Tap anywhere | Tap the page to pause, then the play button to carry on |
 | Move to another word | Go back to the page first | While paused, tap the word |
 | Stop | Swipe, or **Back to page** | **✕** |
 

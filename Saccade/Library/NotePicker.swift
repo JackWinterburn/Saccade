@@ -33,42 +33,32 @@ struct NotePicker: View {
     }
 
     var body: some View {
-        NavigationStack {
+        KitSheet(title, cancel: { dismiss() }) {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.quiet)
-                    TextField("Search, or name a new document", text: $query)
-                        .textFieldStyle(.plain)
-                        .autocorrectionDisabled()
-                        .focused($isSearching)
-                        .onSubmit { if !typed.isEmpty { pickFirst() } }
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 44)
-                .background(Color(UIColor.tertiarySystemFill), in: .capsule)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                List {
-                    if typed.isEmpty { create }
-                    ForEach(found) { note in
-                        row(note.title, NoteIcon(note: note, library: library), library.tree[note.folder]?.name) { onPick(note) }
+                KitSearchField("Search, or name a new document", text: $query, focused: $isSearching)
+                    .autocorrectionDisabled()
+                    .onSubmit { if !typed.isEmpty { pickFirst() } }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if typed.isEmpty { create }
+                        ForEach(found) { note in
+                            row(note.title, NoteIcon(note: note, library: library), library.tree[note.folder]?.name) { onPick(note) }
+                        }
+                        if !typed.isEmpty { create }
                     }
-                    if !typed.isEmpty { create }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
             }
-            .background(Theme.desk)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .onAppear { isSearching = true }
         .presentationDetents([.medium, .large])
     }
 
     @ViewBuilder private var create: some View {
-        if let newName { row("New document “\(newName)”", Image(systemName: "plus"), nil) { onCreate(newName) } }
+        if let newName { row("New document “\(newName)”", KitIcon("plus"), nil) { onCreate(newName) } }
     }
 
     private func pickFirst() {
@@ -77,18 +67,20 @@ struct NotePicker: View {
     }
 
     private func row(_ title: String, _ icon: some View, _ folder: String?, action: @escaping () -> Void) -> some View {
-        Button { action(); dismiss() } label: {
-            HStack(spacing: 12) {
-                icon.font(.subheadline).foregroundStyle(Theme.quiet).frame(width: 22)
-                Text(title).foregroundStyle(Theme.ink).lineLimit(1)
-                Spacer(minLength: 8)
-                if let folder { Text(folder).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(1) }
+        VStack(spacing: 0) {
+            Button { action(); dismiss() } label: {
+                HStack(spacing: 12) {
+                    icon.foregroundStyle(Theme.ink).frame(minWidth: 22)
+                    Text(title).kitText(.body).multilineTextAlignment(.leading).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    if let folder { Text(folder).kitText(.detail, color: Theme.inkThree).lineLimit(1) }
+                }
+                .padding(.vertical, 6)
+                .frame(minHeight: 52)
+                .contentShape(.rect)
             }
-            .frame(minHeight: 30)
-            .contentShape(.rect)
+            .buttonStyle(KitBareStyle(radius: 10))
+            Theme.hairline.frame(height: 1).accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .listRowBackground(Color.clear)
     }
 }
 
@@ -109,17 +101,27 @@ struct NoteSection: View {
 private struct LinkedFrom: View {
     let library: Library
     let note: Note
+    /// Set in the kit's menu, where a system submenu would do nothing.
+    @Environment(KitMenuModel.self) private var menu: KitMenuModel?
 
     var body: some View {
         let notes = library.linking(to: note.id)
         if !notes.isEmpty {
-            Menu("Linked from", systemImage: "link") {
-                ForEach(notes) { note in
-                    Button { AppState.shared.actions.open(note) } label: {
-                        Label { Text(note.title) } icon: {
-                            if let emoji = library.icon(of: note).flatMap(UIImage.init(emoji:)) { Image(uiImage: emoji).renderingMode(.original) } else { Image(systemName: note.kind.symbol) }
-                        }
-                    }
+            if menu != nil {
+                KitSubmenu("Linked from", icon: "link") { buttons(notes) }
+            } else {
+                Menu { buttons(notes) } label: { Label("Linked from", kit: "link") }
+            }
+        }
+    }
+
+    private func buttons(_ notes: [Note]) -> some View {
+        ForEach(notes) { note in
+            Button { AppState.shared.actions.open(note) } label: {
+                if let emoji = library.icon(of: note).flatMap(UIImage.init(emoji:)) {
+                    Label { Text(note.title) } icon: { Image(uiImage: emoji).renderingMode(.original) }
+                } else {
+                    Label(note.title, kit: note.kind.symbol)
                 }
             }
         }

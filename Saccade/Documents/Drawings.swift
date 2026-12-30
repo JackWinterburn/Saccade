@@ -15,6 +15,7 @@ final class Drawings {
     /// Choosing the paper of the one being drawn on.
     var choosesPaper = false
     @ObservationIgnored let tools = ToolState()
+    let barFade = BarFade()
     @ObservationIgnored weak var editor: BlockEditor?
     @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private var ink: [UUID: PKDrawing] = [:]
@@ -272,17 +273,21 @@ struct DrawingEmbed: BlockEmbed {
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: rect.width / Self.width, y: rect.width / Self.width)
-        Self.draw(block, ink, in: context) { image($0) ?? URL(filePath: "/dev/null") }
+        Self.draw(block, ink, isDark: theme.isDark, in: context) { image($0) ?? URL(filePath: "/dev/null") }
         context.restoreGState()
     }
 
     /// In its own measurements. Whatever is on it but has been left outside by making it shorter doesn't show.
-    private static func draw(_ block: Block, _ ink: PKDrawing?, in context: CGContext, photo: (String) -> URL) {
-        // What's printed is on white, whatever the screen is.
-        let page = block.drawingPage(), area = CGRect(origin: .zero, size: page.size)
+    private static func draw(_ block: Block, _ ink: PKDrawing?, isDark: Bool = false, in context: CGContext, photo: (String) -> URL) {
+        // What's printed is on white, whatever the screen is. A dark cover has the paper and ink the document shows.
+        let page = block.drawingPage(isDark: isDark), area = CGRect(origin: .zero, size: page.size)
         context.clip(to: area)
         PageRenderer.drawLines(page, clip: area, in: context)
-        PageRenderer.drawContent(block.drawn, ink, on: page, clip: area, inkScale: 3, photo: photo, in: context)
+        PageRenderer.drawContent(block.drawn, isDark ? nil : ink, on: page, clip: area, inkScale: 3, photo: photo, in: context)
+        // PencilKit turns ink for the dark itself, as it does on the document's canvas, over the document's own paper.
+        if isDark, let ink, !ink.strokes.isEmpty {
+            UITraitCollection(userInterfaceStyle: .dark).performAsCurrent { ink.image(from: area, scale: 3).draw(in: area) }
+        }
     }
 
     /// For apps that can't read ink.

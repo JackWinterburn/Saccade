@@ -15,25 +15,17 @@ struct PaperSettings: View {
     }
 
     var body: some View {
-        let paper = page.paper
-        VStack(alignment: .leading, spacing: 16) {
-            Picker("Paper", selection: Binding { paper } set: { model.setPaper($0) }) {
-                ForEach(Paper.allCases, id: \.self) { Text($0.label).tag($0) }
+        let paper = page.paper, kind = isBoard ? "whiteboards" : "notebooks"
+        PopoverForm {
+            KitSection("Paper", footer: isBoard ? "Changing this moves the pattern, not your writing." : "Changes every note page here, but doesn’t move your writing.") {
+                KitSegments("Paper", selection: Binding { paper } set: { model.setPaper($0) }, options: Paper.allCases) { $0.label }
+                if paper != .plain { SpacingSlider(paper: paper, spacing: Binding { page.a4Spacing } set: { model.setSpacing($0) }) }
+                Toggle("Dark paper", isOn: Binding { model.usesDarkPaper } set: { model.setDarkPaper($0) }).toggleStyle(.kit)
             }
-            .pickerStyle(.segmented)
-            if paper != .plain { SpacingSlider(paper: paper, spacing: Binding { page.a4Spacing } set: { model.setSpacing($0) }) }
-            Text(isBoard ? "Changing this moves the pattern, not your writing." : "Changes every note page here, but doesn’t move your writing.")
-                .font(.footnote)
-                .foregroundStyle(Theme.quiet)
-                .fixedSize(horizontal: false, vertical: true)
-            Toggle("Dark paper", isOn: Binding { model.usesDarkPaper } set: { model.setDarkPaper($0) })
-            Divider()
-            Button(isDefault ? "New \(isBoard ? "whiteboards" : "notebooks") look like this" : "Use for new \(isBoard ? "whiteboards" : "notebooks")", action: makeDefault)
+            Button(isDefault ? "New \(kind) look like this" : "Use for new \(kind)", action: makeDefault)
+                .buttonStyle(.kit(fills: true))
                 .disabled(isDefault)
         }
-        .font(.subheadline)
-        .padding(20)
-        .frame(width: 330)
     }
 
     private func makeDefault() {
@@ -53,16 +45,37 @@ struct DrawingPaper: View {
         // Read here, as the block itself isn't observed.
         let _ = drawings.editor?.state
         let page = drawings.paper ?? .blank(.plain), paper = page.paper
-        VStack(alignment: .leading, spacing: 16) {
-            Picker("Paper", selection: Binding { paper } set: { new in drawings.setPaper { $0.setPaper(new, spacing: library.paper.spacing(new)) } }) {
-                ForEach(Paper.allCases, id: \.self) { Text($0.label).tag($0) }
+        PopoverForm {
+            KitSection("Paper") {
+                KitSegments("Paper", selection: Binding { paper } set: { new in drawings.setPaper { $0.setPaper(new, spacing: library.paper.spacing(new)) } },
+                            options: Paper.allCases) { $0.label }
+                if paper != .plain { SpacingSlider(paper: paper, spacing: Binding { page.a4Spacing } set: { spacing in drawings.setPaper { $0.a4Spacing = spacing } }) }
             }
-            .pickerStyle(.segmented)
-            if paper != .plain { SpacingSlider(paper: paper, spacing: Binding { page.a4Spacing } set: { spacing in drawings.setPaper { $0.a4Spacing = spacing } }) }
         }
-        .font(.subheadline)
-        .padding(20)
-        .frame(width: 330)
+    }
+}
+
+/// Settings in a popover: as tall as they are, and scrolling only where the screen can't hold them.
+struct PopoverForm<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            column
+            ScrollView { column }
+        }
+        // Less where the screen is narrower.
+        .frame(idealWidth: 340, maxWidth: 340)
+        .background(Theme.paper)
+        .presentationBackground(Theme.paper)
+    }
+
+    private var column: some View {
+        VStack(alignment: .leading, spacing: 20) { content }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -75,22 +88,16 @@ struct SpacingSlider: View {
     private static let millimetre: CGFloat = 72 / 25.4
     private static let range: ClosedRange<CGFloat> = 4...20
 
-    private var name: String { "\(Double(spacing / Self.millimetre).formatted(.number.precision(.fractionLength(0...1)))) mm" }
+    private var millimetres: Binding<Double> {
+        Binding { Double(min(max(spacing / Self.millimetre, Self.range.lowerBound), Self.range.upperBound)) }
+        set: { if abs(CGFloat($0) * Self.millimetre - spacing) > 0.01 { spacing = CGFloat($0) * Self.millimetre } }
+    }
 
     var body: some View {
         if let title = paper.spacingTitle {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(title)
-                    Spacer()
-                    Text(name).monospacedDigit().foregroundStyle(Theme.quiet)
-                }
-                Slider(value: Binding { min(max(spacing / Self.millimetre, Self.range.lowerBound), Self.range.upperBound) }
-                       set: { if abs($0 * Self.millimetre - spacing) > 0.01 { spacing = $0 * Self.millimetre } },
-                       in: Self.range, step: 0.5) { Text(title) }
-                    .accessibilityValue(name)
-                    .accessibilityIdentifier("paperSpacing")
-            }
+            KitSlider(title, value: millimetres, in: Double(Self.range.lowerBound)...Double(Self.range.upperBound), step: 0.5,
+                      text: { "\($0.formatted(.number.precision(.fractionLength(0...1)))) mm" })
+                .accessibilityIdentifier("paperSpacing")
         }
     }
 }

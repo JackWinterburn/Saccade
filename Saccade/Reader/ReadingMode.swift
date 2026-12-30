@@ -10,7 +10,20 @@ enum ReadingMode: String, CaseIterable {
     var paceKey: String { self == .words ? "wpm" : "followPace" }
 }
 
-/// Starts reading in the chosen way. Before one is chosen a tap shows the choices; afterwards, holding does.
+/// How the letter the eye rests on is picked out in word-by-word reading.
+enum LetterMark: String, CaseIterable {
+    case red, line, both
+
+    var label: String {
+        switch self {
+        case .red: "Red"
+        case .line: "Line"
+        case .both: "Both"
+        }
+    }
+}
+
+/// Starts reading in the chosen way. Before one is chosen a tap shows the choices; afterwards, the chevron or a hold does.
 struct ReadButton: View {
     let model: EditorModel
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -25,34 +38,61 @@ struct ReadButton: View {
         }
     }
 
+    /// The word beside the book. A narrow screen only has room when it says something particular.
+    private var word: LocalizedStringKey? {
+        if let label { return label }
+        return sizeClass == .regular ? "Read" : nil
+    }
+
     var body: some View {
         Group {
             if let mode = model.readingMode {
-                Menu { choices } label: { face(mode.symbol) } primaryAction: { model.toggleReading() }
-                    .accessibilityLabel(mode.name)
-                    .accessibilityHint("Starts reading. Hold to change how.")
+                HStack(spacing: 0) {
+                    Button { model.toggleReading() } label: { face }
+                        .buttonStyle(KitBareStyle(radius: 17))
+                        .contextMenu { choices }
+                        .accessibilityLabel(mode.name)
+                        .accessibilityHint("Starts reading. Hold to change how.")
+                        .accessibilityIdentifier("reading")
+                    Theme.hairline.frame(width: 1, height: 24).accessibilityHidden(true)
+                    KitMenu { choices } label: { chevron }
+                        .buttonStyle(KitBareStyle(radius: 17))
+                        .accessibilityLabel("Reading mode")
+                        .help("Reading mode")
+                }
             } else {
-                Menu { choices } label: { face("book") }
+                KitMenu { choices } label: { face }
+                    .buttonStyle(KitBareStyle(radius: 17))
                     .accessibilityLabel("Reading mode")
+                    .accessibilityIdentifier("reading")
             }
         }
         .menuOrder(.fixed)
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("reading")
+        .floatingBar()
     }
 
-    private func face(_ symbol: String) -> some View {
+    private var face: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 17, weight: .medium))
-                .foregroundStyle(model.readingMode == nil ? Theme.ink : Theme.accent)
-            if let label { Text(label).font(.subheadline.weight(.medium)) }
+            KitIcon("book", size: word == nil ? 22 : 19)
+            if let word { Text(word).font(.kit(.button)) }
         }
         .foregroundStyle(Theme.ink)
-        .padding(.horizontal, label == nil ? 0 : 16)
-        .frame(minWidth: 48)
-        .frame(height: 48)
-        .floatingBar()
-        .contentShape(.capsule)
+        .padding(.horizontal, word == nil ? 0 : 16)
+        .frame(minWidth: 48, minHeight: 48)
+        .contentShape(.rect)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityShowsLargeContentViewer {
+            KitIcon("book", size: 22)
+            Text(word ?? "Read")
+        }
+    }
+
+    private var chevron: some View {
+        KitIcon("chevron.up", size: 16)
+            .foregroundStyle(Theme.ink)
+            .frame(minWidth: 44, minHeight: 48)
+            .contentShape(.rect)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     @ViewBuilder private var choices: some View {
@@ -61,15 +101,14 @@ struct ReadButton: View {
             ForEach(ReadingMode.allCases, id: \.self) { choice($0, $0.name, $0.summary, $0.symbol) }
         }
         if model.readingMode != nil, let marker = model.marker, !model.markerIsVisible {
-            Button("Go back to page \(marker.page + 1)", systemImage: "arrow.uturn.left") { model.showMarker() }
+            Button("Go back to page \(marker.page + 1)", kit: "arrow.uturn.left") { model.showMarker() }
         }
     }
 
     private func choice(_ mode: ReadingMode?, _ name: String, _ summary: String, _ symbol: String) -> some View {
         Toggle(isOn: Binding { model.readingMode == mode } set: { _ in model.choose(mode) }) {
-            Text(name)
+            Label(name, kit: symbol)
             Text(summary)
-            Image(systemName: symbol)
         }
     }
 }
@@ -77,31 +116,54 @@ struct ReadButton: View {
 /// The controls while following along on the page. Everything else gets out of the way.
 struct FollowBar: View {
     let model: EditorModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private var player: RSVPPlayer { model.player }
 
     var body: some View {
-        HStack(spacing: 0) {
-            BarButton("Stop following", "xmark") { model.stopReading() }
-            BarButton("Highlight this sentence", "highlighter") { model.highlightCurrentSentence() }
-                .symbolEffect(.bounce, value: model.highlightCount)
-            Divider().frame(height: 22).padding(.horizontal, 4)
-            BarButton("Previous sentence", "backward.end.fill") { player.step(-1) }
-            BarButton(model.isPaused ? "Carry on" : "Pause", model.isPaused ? "play.fill" : "pause.fill", isOn: true) { model.togglePause() }
-                .contentTransition(.symbolEffect(.replace))
-                .accessibilityIdentifier("pauseFollowing")
-            BarButton("Next sentence", "forward.end.fill") { player.step(1) }
-            Divider().frame(height: 22).padding(.horizontal, 4)
-            BarButton("Slower", "minus") { player.wpm -= 10 }
-            VStack(spacing: 0) {
-                Text("\(player.wpm)").font(.subheadline.weight(.semibold).monospacedDigit())
-                Text("wpm").font(.caption2).foregroundStyle(Theme.quiet)
+        // On an iPhone the pace goes on a second line.
+        let layout = sizeClass == .regular ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 4))
+        layout {
+            HStack(spacing: 0) {
+                transport
+                if sizeClass == .regular { divider }
             }
-            .foregroundStyle(Theme.ink)
-            .frame(width: 36)
-            .accessibilityElement(children: .combine)
-            BarButton("Faster", "plus") { player.wpm += 10 }
+            pace
         }
         .padding(4)
         .floatingBar()
+    }
+
+    @ViewBuilder private var transport: some View {
+        KitIconButton("Stop following", "xmark") { model.stopReading() }
+        KitIconButton("Highlight this sentence", "highlighter") { model.highlightCurrentSentence() }
+            // A blink, to say the sentence was marked.
+            .phaseAnimator([1.0, 0.3], trigger: model.highlightCount) { button, strength in
+                button.opacity(strength)
+            } animation: { _ in .kitPress }
+        divider
+        KitIconButton("Previous sentence", "backward.end.fill") { player.step(-1) }
+        KitIconButton(model.isPaused ? "Carry on" : "Pause", model.isPaused ? "play.fill" : "pause.fill", isOn: true) { model.togglePause() }
+            .contentTransition(.opacity)
+            .animation(.kitOpen, value: model.isPaused)
+            .accessibilityIdentifier("pauseFollowing")
+        KitIconButton("Next sentence", "forward.end.fill") { player.step(1) }
+    }
+
+    private var divider: some View {
+        Theme.hairline.frame(width: 1, height: 22).padding(.horizontal, 4).accessibilityHidden(true)
+    }
+
+    private var pace: some View {
+        HStack(spacing: 0) {
+            KitIconButton("Slower", "minus") { player.wpm -= 10 }
+            VStack(spacing: 0) {
+                Text("\(player.wpm)").kitText(.section).monospacedDigit()
+                Text("words a minute").kitText(.detail, color: Theme.inkThree)
+            }
+            .padding(.horizontal, 4)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityElement(children: .combine)
+            KitIconButton("Faster", "plus") { player.wpm += 10 }
+        }
     }
 }

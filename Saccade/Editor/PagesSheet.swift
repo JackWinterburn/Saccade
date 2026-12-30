@@ -18,52 +18,61 @@ struct PagesSheet: View {
     private var marks: [(page: Int, mark: Mark)] { model.doc.highlights.map { ($0.number - 1, $0.mark) } }
 
     var body: some View {
-        NavigationStack {
-            Group {
+        panel
+            .sheet(isPresented: $choosesDocument) {
+                NotePicker(library: model.library, title: "Add highlights to", suggestion: "Notes on \(model.doc.note.title)") { $0.kind.isText } onPick: { note in
+                    send { note }
+                } onCreate: { title in
+                    send { try await model.library.createDocument(titled: title, in: model.doc.note.folder) }
+                }
+            }
+            .kitDialog(addedTitle, isPresented: Binding { added != nil } set: { if !$0 { added = nil } }, presenting: added) { added in
+                Button("Open document") {
+                    dismiss()
+                    AppState.shared.actions.open(added.note)
+                }
+                Button("Done", role: .cancel) {}
+            } message: { added in
+                Text(message(count: added.count, title: added.note.title))
+            }
+            .kitDialog("Delete page \((deleting ?? 0) + 1)?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { index in
+                Button("Delete page", role: .destructive) { model.deletePage(index) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Everything on it goes too. This can’t be undone.")
+            }
+    }
+
+    private var panel: some View {
+        KitSheet(tab.rawValue, done: ("Done", true, { dismiss() })) {
+            VStack(spacing: 8) {
+                if tabs.count > 1 || (tab == .highlights && !marks.isEmpty) { switcher }
                 switch tab {
                 case .pages: grid
                 case .contents: contents
                 case .highlights: highlights
                 }
             }
-            .background(Theme.desk)
-            .navigationTitle(tab.rawValue)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if tabs.count > 1 {
-                    ToolbarItem(placement: .principal) {
-                        Picker("Show", selection: $tab) { ForEach(tabs, id: \.self) { Text($0.rawValue) } }
-                            .pickerStyle(.segmented)
-                            .frame(maxWidth: 320)
-                    }
-                }
-                if tab == .highlights, !marks.isEmpty {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Add to a document", systemImage: "text.badge.plus") { choosesDocument = true }.labelStyle(.iconOnly)
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        }
+    }
+
+    private var switcher: some View {
+        HStack(spacing: 8) {
+            if tabs.count > 1 {
+                KitSegments("Show", selection: $tab, options: tabs) { $0.rawValue }.frame(maxWidth: 360)
+            }
+            if tab == .highlights, !marks.isEmpty {
+                KitIconButton("Add to a document", "text.badge.plus") { choosesDocument = true }
             }
         }
-        .sheet(isPresented: $choosesDocument) {
-            NotePicker(library: model.library, title: "Add highlights to", suggestion: "Notes on \(model.doc.note.title)") { $0.kind.isText } onPick: { note in
-                send { note }
-            } onCreate: { title in
-                send { try await model.library.createDocument(titled: title, in: model.doc.note.folder) }
-            }
-        }
-        .alert(added?.count == 0 ? "Nothing new to add" : "Highlights added", isPresented: Binding { added != nil } set: { if !$0 { added = nil } }, presenting: added) { added in
-            Button("Open document") {
-                dismiss()
-                AppState.shared.actions.open(added.note)
-            }
-            Button("Done", role: .cancel) {}
-        } message: { added in
-            Text(added.count == 0 ? "“\(added.note.title)” has all of these already." : "\(added.count) highlight\(added.count == 1 ? " is" : "s are") now in “\(added.note.title)”.")
-        }
-        .confirmationDialog("Delete page \((deleting ?? 0) + 1)?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, titleVisibility: .visible) {
-            Button("Delete page", role: .destructive) { if let deleting { model.deletePage(deleting) } }
-        } message: { Text("Everything on it goes too. This can’t be undone.") }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+    }
+
+    private var addedTitle: LocalizedStringKey { added?.count == 0 ? "Nothing new to add" : "Highlights added" }
+
+    private func message(count: Int, title: String) -> String {
+        count == 0 ? "“\(title)” has all of these already." : "\(count) highlight\(count == 1 ? " is" : "s are") now in “\(title)”."
     }
 
     private func send(to target: @escaping () async throws -> Note) {
@@ -92,16 +101,17 @@ struct PagesSheet: View {
                         Button { jump(to: index) } label: {
                             VStack(spacing: 6) {
                                 PageThumbnail(doc: model.doc, page: page)
-                                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(index == model.currentPage ? Theme.accent : .clear, lineWidth: 2.5))
-                                Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(Theme.quiet)
+                                    .overlay { if index == model.currentPage { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.ink, lineWidth: 2).padding(-5) } }
+                                Text("\(index + 1)").kitText(.detail, color: Theme.inkThree).monospacedDigit()
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(KitBareStyle(radius: 8))
                         .accessibilityLabel("Page \(index + 1)")
+                        .accessibilityAddTraits(index == model.currentPage ? .isSelected : [])
                         .contextMenu {
                             // PDF pages belong to the document; only pages added here can go.
                             if page.pdfIndex == nil, model.doc.note.pages.count > 1 {
-                                Button("Delete page", systemImage: "trash", role: .destructive) { deleting = index }
+                                Button("Delete page", kit: "trash", role: .destructive) { deleting = index }
                             }
                         }
                     }
@@ -120,19 +130,22 @@ struct PagesSheet: View {
                 if let page = model.doc.note.pages.firstIndex(where: { $0.pdfIndex == entry.pdfIndex }) { jump(to: page) }
             } label: {
                 HStack {
-                    Text(entry.title).foregroundStyle(Theme.ink).padding(.leading, CGFloat(entry.depth) * 16)
+                    Text(entry.title).kitText(.body).padding(.leading, CGFloat(entry.depth) * 16)
                     Spacer()
-                    Text("\(entry.pdfIndex + 1)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.quiet)
+                    Text("\(entry.pdfIndex + 1)").kitText(.detail, color: Theme.inkThree).monospacedDigit()
                 }
+                .frame(minHeight: 44)
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparatorTint(Theme.hairline)
         }
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
     }
 
     @ViewBuilder private var highlights: some View {
         if marks.isEmpty {
-            ContentUnavailableView("No highlights yet", systemImage: "highlighter",
-                                   description: Text("Select text on a page, or use the highlighter while a reading mode is on."))
+            KitEmpty("No highlights yet", icon: "highlighter", text: "Select text on a page, or use the highlighter while a reading mode is on.")
         } else {
             List(marks, id: \.mark.id) { entry in
                 Button {
@@ -142,13 +155,16 @@ struct PagesSheet: View {
                     HStack(alignment: .top, spacing: 12) {
                         Capsule().fill(Color(UIColor(hex: entry.mark.color.hex))).frame(width: 4)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(entry.mark.text).foregroundStyle(Theme.ink).lineLimit(5)
-                            if !entry.mark.note.isEmpty { Text(entry.mark.note).font(.subheadline).foregroundStyle(Theme.accent) }
-                            Text("Page \(entry.page + 1)").font(.caption).foregroundStyle(Theme.quiet)
+                            Text(entry.mark.text).kitText(.body).lineLimit(5)
+                            if !entry.mark.note.isEmpty { Text(entry.mark.note).kitText(.description, color: Theme.inkTwo) }
+                            Text("Page \(entry.page + 1)").kitText(.detail, color: Theme.inkThree)
                         }
                     }
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparatorTint(Theme.hairline)
             }
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }
     }
@@ -163,9 +179,8 @@ private struct PageThumbnail: View {
         Rectangle().fill(Color(page.paperColor))
             .aspectRatio(page.width / page.height, contentMode: .fit)
             .overlay { if let image { Image(decorative: image, scale: 1).resizable() } }
-            .clipShape(.rect(cornerRadius: 3))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.hairline, lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
+            .clipShape(.rect(cornerRadius: 8))
+            .kitPaper(radius: 8)
             .task(id: page) {
                 let folder = doc.disk, id = doc.note.id
                 image = await doc.renderer.snapshot(page, doc.content(page.id), doc.drawings[page.id], width: 300) { folder.photoURL(id, $0) }
@@ -188,33 +203,28 @@ struct MarkNoteEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
-                    Capsule().fill(Color(UIColor(hex: reference.mark.color.hex))).frame(width: 4)
-                    Text(reference.mark.text).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(4)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                TextField("Write a note", text: $text, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    .accessibilityIdentifier("noteField")
-                Spacer(minLength: 0)
-            }
-            .padding(20)
-            .navigationTitle("Note")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        model.update(reference) { $0.note = text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        dismiss()
+        KitSheet("Note", cancel: { dismiss() }, done: ("Save", true, { save() })) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        Capsule().fill(Color(UIColor(hex: reference.mark.color.hex))).frame(width: 4)
+                        Text(reference.mark.text).kitText(.description, color: Theme.inkTwo).lineLimit(4)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
+                    TextField("Write a note", text: $text, axis: .vertical)
+                        .focused($focused)
+                        .kitFieldLook(isFocused: focused)
+                        .accessibilityIdentifier("noteField")
                 }
+                .padding(20)
             }
         }
         .onAppear { focused = true }
         .presentationDetents([.medium])
+    }
+
+    private func save() {
+        model.update(reference) { $0.note = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        dismiss()
     }
 }

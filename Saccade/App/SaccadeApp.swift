@@ -9,10 +9,23 @@ struct SaccadeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(app: app)
-                .tint(Theme.accent)
-                .onOpenURL { url in if let link = NoteLink(url.absoluteString) { app.actions.follow(link) } else if let link = DatabaseLink(url.absoluteString) { app.actions.follow(link) } else if url.isFileURL { app.actions.receive(url) } }
+            screen
+                .font(.kit(.body))
+                .tint(Theme.ink)
         }
+    }
+
+    @ViewBuilder private var screen: some View {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "kitGallery") { KitGallery() } else { root }
+        #else
+        root
+        #endif
+    }
+
+    private var root: some View {
+        RootView(app: app)
+            .onOpenURL { url in if let link = NoteLink(url.absoluteString) { app.actions.follow(link) } else if let link = DatabaseLink(url.absoluteString) { app.actions.follow(link) } else if url.isFileURL { app.actions.receive(url) } }
     }
 }
 
@@ -65,7 +78,7 @@ enum OpenNote {
     var paper: Color {
         switch self {
         case .pages(let model): Color(model.doc.note.pages.last?.paperColor ?? .systemBackground)
-        case .text: Color(.systemBackground)
+        case .text: Theme.paper
         }
     }
 
@@ -551,7 +564,7 @@ private struct RootView: View {
             .environment(\.notesSidebar, canShowSidebar ? Binding { app.browser.showsSidebar } set: { _ in app.toggleSidebar() } : nil)
             .accessibilityHidden(app.showsPalette)
             if app.showsPalette { CommandPalette(app: app).transition(.opacity) }
-            if app.isSlow { ProgressView().controlSize(.large).padding(28).background(.regularMaterial, in: .rect(cornerRadius: 16)).transition(.opacity) }
+            if app.isSlow { opening.transition(.opacity) }
         }
         .background(ScrollHandover(isSettled: app.open == nil ? app.screens.isEmpty : app.isCovered))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { (app.browser.width, app.height) = ($0.width, $0.height) }
@@ -565,13 +578,24 @@ private struct RootView: View {
             if case .success(let url) = result { app.actions.importFile(url, into: app.currentFolder) }
         }
         .libraryErrors(app.library, shown: !app.showsSettings)
-        .alert("Added to your library", isPresented: Binding { app.addedTitle != nil } set: { if !$0 { app.addedTitle = nil } }) {
+        .kitDialog("Added to your library", isPresented: Binding { app.addedTitle != nil } set: { if !$0 { app.addedTitle = nil } }) {
             Button("OK") {}
         } message: { Text("“\(app.addedTitle ?? "")” is in Unsorted, ready when you close this note.") }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // On Mac the window is often inactive but still in view, so only a true background stops the watch.
             if phase == .background { app.library.stopWatching() } else { app.library.startWatching() }
         }
+    }
+
+    /// A note that's taking its time.
+    private var opening: some View {
+        HStack(spacing: 12) {
+            KitBusy()
+            Text("Opening").kitText(.body)
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(24)
+        .kitFloating(radius: 16)
     }
 
     private var documentScheme: ColorScheme { app.preferences.documentTheme.isDark(appIsDark: colorScheme == .dark) ? .dark : .light }
@@ -586,10 +610,8 @@ private struct RootView: View {
 
 /// The line where the sidebar ends.
 struct SidebarEdge: View {
-    @Environment(\.displayScale) private var scale
-
     var body: some View {
-        Rectangle().fill(Theme.hairline).frame(width: 1 / scale).ignoresSafeArea(edges: .vertical).allowsHitTesting(false).accessibilityHidden(true)
+        Rectangle().fill(Theme.hairline).frame(width: 1).ignoresSafeArea(edges: .vertical).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -610,7 +632,7 @@ private struct Growth: GeometryEffect {
 extension View {
     /// Alerts can't appear from behind a sheet, so a sheet that can cause errors shows them itself.
     func libraryErrors(_ library: Library, shown: Bool = true) -> some View {
-        alert("Something went wrong", isPresented: Binding { shown && library.errorMessage != nil } set: { if !$0 { library.errorMessage = nil } }) {
+        kitDialog("Something went wrong", isPresented: Binding { shown && library.errorMessage != nil } set: { if !$0 { library.errorMessage = nil } }) {
             Button("OK") {}
         } message: { Text(library.errorMessage ?? "") }
     }

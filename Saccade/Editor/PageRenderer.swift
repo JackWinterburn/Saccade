@@ -46,7 +46,11 @@ actor PageRenderer {
     /// A small picture of a page with everything on it.
     func snapshot(_ page: Page, _ content: PageContent, _ drawing: PKDrawing?, width: CGFloat,
                   photo: @Sendable (String) -> URL) -> CGImage? {
-        let rect = Self.snapshotRect(page, content, drawing)
+        var rect = Self.snapshotRect(page, content, drawing)
+        // A board's picture is the shape of the library's cards, which would otherwise cut its sides off.
+        if page.size.width >= Page.board.width {
+            rect = rect.insetBy(dx: -max(0, rect.height * 0.8 - rect.width) / 2, dy: -max(0, rect.width / 0.8 - rect.height) / 2)
+        }
         let scale = width / rect.width
         return Self.bitmap(size: rect.size * scale) { context in
             context.scaleBy(x: scale, y: scale)

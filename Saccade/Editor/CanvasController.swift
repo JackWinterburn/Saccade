@@ -88,17 +88,17 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
         canvas.insertSubview(underlay, at: 0)
         topFill.isHidden = isBoard
         underlay.addSubview(topFill)
-        selectionLayer.fillColor = Theme.uiAccent.withAlphaComponent(0.28).cgColor
+        selectionLayer.fillColor = Theme.uiMark.withAlphaComponent(0.28).cgColor
         selectionLayer.zPosition = 10
         selectionLayer.actions = ["path": NSNull()]
         underlay.layer.addSublayer(selectionLayer)
 
-        marker.backgroundColor = Theme.uiFixation.withAlphaComponent(0.16)
+        marker.backgroundColor = Theme.uiRed.withAlphaComponent(0.16)
         marker.layer.cornerRadius = 2
         marker.layer.zPosition = 11
         marker.isHidden = true
         let rule = UIView()
-        rule.backgroundColor = Theme.uiFixation
+        rule.backgroundColor = Theme.uiRed
         rule.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
         rule.frame = CGRect(x: 0, y: -1.6, width: 0, height: 1.6)
         marker.addSubview(rule)
@@ -196,9 +196,13 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
     /// The view's own changes with every frame while the note is scaled in or out.
     var safeArea = UIEdgeInsets.zero { didSet { if safeArea != oldValue { viewIfLoaded?.setNeedsLayout() } } }
 
+    /// Of the tool bar, with its settings when they show, or whatever else is at the bottom.
+    var barHeight: CGFloat = 54 { didSet { if barHeight != oldValue, laidOut != nil { updateInsets() } } }
+
+    /// Room for the bars: the one at the top, and whatever is at the bottom with a margin above it.
     private var baseInsets: UIEdgeInsets {
         let safe = safeArea
-        return UIEdgeInsets(top: safe.top + (isBoard ? 0 : 62), left: 0, bottom: max(safe.bottom + 92, keyboardHeight + 60), right: 0)
+        return UIEdgeInsets(top: safe.top + (isBoard ? 0 : 62), left: 0, bottom: max(safe.bottom + barHeight + 38, keyboardHeight + 60), right: 0)
     }
 
     /// Pages always reach both sides of the screen, and can't be made smaller than that.
@@ -653,6 +657,7 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         usingTool = true
+        model.barFade.began()
         inkBeforeErasing = tools.eraserIsBorrowed ? Self.signature(canvas.drawing.strokes) : nil
     }
 
@@ -667,6 +672,8 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         usingTool = false
+        // Not while a neat shape is still in hand: the lift brings the bars back.
+        if !shapes.isHolding { model.barFade.ended() }
         inkChanged()
         returnEraserIfDone()
         if inkReloadPending { inkReplaced() }
@@ -796,6 +803,8 @@ final class CanvasController: UIViewController, InkEditing, PKCanvasViewDelegate
     private func touchMoved(_ touch: UITouch?, trail: [UITouch]) {
         // A finger that only scrolls draws nothing.
         let touch = touch.flatMap { $0.type != .direct || tools.fingerDraws ? $0 : nil }
+        // PencilKit doesn't promise to say that a stroke it gave up on has ended, so the lift says so too.
+        if touch == nil { model.barFade.ended() }
         let points = trail.map { $0.preciseLocation(in: canvas) / canvas.zoomScale }
         placeEraser(at: touch?.preciseLocation(in: view))
         if let touch, tools.tool == .eraser, !tools.erasesWholeStrokes {
@@ -1189,6 +1198,7 @@ struct CanvasView: UIViewControllerRepresentable {
     let model: EditorModel
     var besideNotes = false
     let safeArea: EdgeInsets
+    let barHeight: CGFloat
 
     func makeUIViewController(context: Context) -> CanvasController {
         let controller = CanvasController(model: model)
@@ -1200,6 +1210,7 @@ struct CanvasView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: CanvasController, context: Context) {
         controller.besideNotes = besideNotes
         controller.safeArea = insets
+        controller.barHeight = barHeight
     }
 
     private var insets: UIEdgeInsets { UIEdgeInsets(top: safeArea.top, left: safeArea.leading, bottom: safeArea.bottom, right: safeArea.trailing) }

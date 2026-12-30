@@ -10,7 +10,7 @@ extension EnvironmentValues {
     @Entry var noteSlide: CGFloat = 0
 }
 
-/// The way back to the library, and the note's title. Used by every kind of note.
+/// The way back to the library, and the note's title, which is pressed to rename it. Used by every kind of note.
 struct TitleBar: View {
     let title: String
     let rename: (String) -> Void
@@ -18,39 +18,151 @@ struct TitleBar: View {
     let onDone: () -> Void
     let onBack: () -> Void
     @State private var typed = ""
+    @State private var isRenaming = false
     @FocusState private var isFocused: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.notesSidebar) private var sidebar
 
     var body: some View {
         HStack(spacing: 2) {
-            BarButton("Library", "chevron.left") {
+            KitIconButton("Library", "chevron.left") {
                 rename(typed)
                 isFocused = false
                 onBack()
             }
             // Once it's there, it has a button of its own.
-            if let sidebar, !sidebar.wrappedValue { BarButton("Show sidebar", "sidebar.left") { sidebar.wrappedValue = true }.padding(.trailing, 6) }
-            TextField("Title", text: $typed)
-                .textFieldStyle(.plain)
-                .font(.subheadline.weight(.semibold))
-                .focused($isFocused)
-                .submitLabel(.done)
-                .onSubmit { isFocused = false }
-                .onChange(of: isFocused) { _, focused in
-                    guard !focused else { return }
-                    rename(typed)
-                    typed = title
-                    onDone()
-                }
-                .frame(maxWidth: 260)
-                .fixedSize(horizontal: sizeClass == .regular, vertical: false)
-                .padding(.trailing, 14)
+            if let sidebar, !sidebar.wrappedValue { KitIconButton("Show sidebar", "sidebar.left") { sidebar.wrappedValue = true }.padding(.trailing, 6) }
+            if isRenaming { field } else { name }
         }
         .padding(4)
         .floatingBar()
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .onChange(of: isFocused) { _, focused in
+            guard !focused, isRenaming else { return }
+            isRenaming = false
+            rename(typed)
+            typed = title
+            onDone()
+        }
         // It can also change on another device.
         .onChange(of: title, initial: true) { if !isFocused { typed = title } }
+    }
+
+    private var name: some View {
+        TitleWidth(hugs: sizeClass == .regular) {
+            Button {
+                typed = title
+                isRenaming = true
+            } label: {
+                Text(title)
+                    .kitText(.section)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(KitBareStyle(radius: 12))
+            .accessibilityHint("Renames the note")
+        }
+    }
+
+    private var field: some View {
+        TitleWidth(hugs: sizeClass == .regular) {
+            TextField("Title", text: $typed)
+                .focused($isFocused)
+                .submitLabel(.done)
+                .onSubmit { isFocused = false }
+                .kitFieldLook(isFocused: isFocused)
+                .onAppear { isFocused = true }
+        }
+    }
+}
+
+/// The width of a title in a bar: its own where it hugs, never much, and less where the buttons beside it need the room.
+/// A title of a fixed size pushed the bar, and the whole screen with it, past the window's edges.
+struct TitleWidth: Layout {
+    var hugs: Bool
+
+    private func width(_ proposal: ProposedViewSize, _ view: LayoutSubview) -> CGFloat {
+        let ideal = hugs ? view.sizeThatFits(.unspecified).width : .infinity
+        return min(ideal, proposal.width ?? 260, 260)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        return view.sizeThatFits(ProposedViewSize(width: width(proposal, view), height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// Fades the tool bars out of the way of the pen, and brings them back a moment after it lifts.
+@MainActor @Observable final class BarFade {
+    private(set) var isFaded = false
+    @ObservationIgnored private var unfading: Task<Void, Never>?
+
+    func began() {
+        unfading?.cancel()
+        unfading = nil
+        isFaded = true
+    }
+
+    /// The bars come back a moment later, so they don't flicker between letters. Safe to call more than once.
+    func ended() {
+        guard isFaded, unfading == nil else { return }
+        unfading = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            isFaded = false
+            unfading = nil
+        }
+    }
+}
+
+extension View {
+    /// Faint while a stroke is drawn, but still taking taps. Not with VoiceOver or Reduce Motion on.
+    func fadesWhileDrawing(_ fade: BarFade) -> some View { modifier(FadesWhileDrawing(fade: fade)) }
+}
+
+private struct FadesWhileDrawing: ViewModifier {
+    let fade: BarFade
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var usesVoiceOver
+
+    func body(content: Content) -> some View {
+        let isFaded = fade.isFaded && !reducesMotion && !usesVoiceOver
+        content.opacity(isFaded ? 0.25 : 1).animation(.easeOut(duration: 0.15), value: isFaded)
+    }
+}
+
+/// The line between groups of things in a bar.
+struct BarDivider: View {
+    var body: some View { Theme.hairline.frame(width: 1, height: 24).padding(.horizontal, 4).accessibilityHidden(true) }
+}
+
+/// Puts down what's in hand.
+struct BarDone: View {
+    let action: () -> Void
+
+    var body: some View { Button("Done", action: action).buttonStyle(.kit(.main)) }
+}
+
+/// A button in a bar that says what it does in words.
+struct BarWord: View {
+    let title: LocalizedStringKey
+    let icon: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                KitIcon(icon)
+                Text(title)
+            }
+        }
+        .buttonStyle(.kit(.quiet))
     }
 }
 
@@ -60,11 +172,13 @@ struct PhotoMenu: View {
     @Binding var source: PhotoSource?
 
     var body: some View {
-        Menu {
-            Button("Photo library", systemImage: "photo.on.rectangle") { source = .library }
-            Button("Choose a file", systemImage: "folder") { source = .file }
-        } label: { BarIcon(symbol: "photo.badge.plus") }
+        KitMenu {
+            Button("Photo library", kit: "photo.on.rectangle") { source = .library }
+            Button("Choose a file", kit: "folder") { source = .file }
+        } label: { KitIconFace(icon: "photo.badge.plus") }
+            .buttonStyle(KitBareStyle(radius: 12))
             .accessibilityLabel("Add a photo")
+            .help("Add a photo")
     }
 }
 

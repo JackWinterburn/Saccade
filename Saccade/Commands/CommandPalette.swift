@@ -13,6 +13,7 @@ struct CommandPalette: View {
     @State private var pointer = CGPoint.zero
     @State private var showsKeys = Shortcut.hasKeyboard
     @FocusState private var isFocused: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     init(app: AppState) {
         self.app = app
@@ -61,36 +62,40 @@ struct CommandPalette: View {
 
     private var panel: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.quiet).accessibilityHidden(true)
-                TextField("Search notes and commands", text: search)
-                    .textFieldStyle(.plain)
-                    .font(.title3)
-                    .focused($isFocused)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.go)
-                    .onSubmit { if let item = rows.first(where: { $0.id == chosen }) { run(item) } else { isFocused = true } }
-                    .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in step(1) }
-                    .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in step(-1) }
-                    .onKeyPress(.escape) { app.closePalette(); return .handled }
-                    .accessibilityIdentifier("paletteField")
-                BarButton("Close", "xmark.circle.fill", size: 34) { app.closePalette() }.foregroundStyle(Theme.quiet)
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 10)
-            .frame(height: 54)
-            Divider()
+            field
+            Theme.hairline.frame(height: 1).accessibilityHidden(true)
             if rows.isEmpty {
-                Text("Nothing found").foregroundStyle(Theme.quiet).frame(maxWidth: .infinity).padding(28)
+                Text("Nothing found").kitText(.description, color: Theme.inkThree).frame(maxWidth: .infinity).padding(28)
             } else {
                 list
             }
         }
-        .background(.regularMaterial, in: .rect(cornerRadius: 18))
         .clipShape(.rect(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.hairline.opacity(0.6), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.2), radius: 30, y: 12)
+        .kitFloating(radius: 18)
+    }
+
+    private var field: some View {
+        HStack(spacing: 14) {
+            KitIcon("magnifyingglass").foregroundStyle(Theme.inkThree)
+            TextField(text: search, prompt: Text("Search notes and commands").foregroundStyle(Theme.inkThree)) { Text("Search notes and commands") }
+                .textFieldStyle(.plain)
+                .font(.kit(.field))
+                .foregroundStyle(Theme.ink)
+                .focused($isFocused)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.go)
+                .onSubmit { if let item = rows.first(where: { $0.id == chosen }) { run(item) } else { isFocused = true } }
+                .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in step(1) }
+                .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in step(-1) }
+                .onKeyPress(.escape) { app.closePalette(); return .handled }
+                .accessibilityIdentifier("paletteField")
+            KitIconButton("Close", "xmark.circle.fill") { app.closePalette() }
+        }
+        .padding(.leading, 24)
+        .padding(.trailing, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 68)
     }
 
     private var list: some View {
@@ -101,10 +106,9 @@ struct CommandPalette: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(sections) { section in
                         Text(section.title)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.quiet)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 12)
+                            .kitText(.label, color: Theme.inkThree)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 16)
                             .padding(.bottom, 4)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(section.items) { row($0, isChosen: $0.id == chosen) }
@@ -121,20 +125,11 @@ struct CommandPalette: View {
 
     private func row(_ item: PaletteItem, isChosen: Bool) -> some View {
         Button { run(item) } label: {
-            HStack(spacing: 12) {
-                Group { if let emoji = item.emoji { Text(emoji) } else { Image(systemName: item.symbol).foregroundStyle(item.tint) } }.font(.body).frame(width: 24).accessibilityHidden(true)
-                Text(item.title).foregroundStyle(Theme.ink).lineLimit(1).layoutPriority(1)
-                if let detail = item.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.quiet).lineLimit(1) }
-                Spacer(minLength: 4)
-                if item.isOn { Image(systemName: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent).accessibilityLabel("On") }
-                if showsKeys, let shortcut = item.shortcut { KeyCaps(label: shortcut.label) }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 42)
-            .background(isChosen ? Theme.accent.opacity(0.15) : .clear, in: .rect(cornerRadius: 10))
-            .contentShape(.rect(cornerRadius: 10))
+            face(item)
+                .background(isChosen ? Theme.selected : .clear, in: .rect(cornerRadius: 12))
+                .contentShape(.rect(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KitBareStyle(radius: 12))
         .id(item.id)
         .onContinuousHover(coordinateSpace: .global) { phase in
             guard case .active(let point) = phase, point != pointer else { return }
@@ -148,6 +143,47 @@ struct CommandPalette: View {
             }
         }
         .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .accessibilityValue(item.isOn ? "On" : "")
+    }
+
+    /// What a row shows: the detail at the far side, or under the title when the words are very large.
+    private func face(_ item: PaletteItem) -> some View {
+        let isLarge = textSize.isAccessibilitySize
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
+        return HStack(spacing: 14) {
+            icon(item)
+            layout {
+                Text(marked(item.title, style: .body)).kitText(.body).lineLimit(isLarge ? nil : 1).layoutPriority(1)
+                if !isLarge { Spacer(minLength: 0) }
+                if let detail = item.detail { Text(marked(detail, style: .detail)).kitText(.detail, color: Theme.inkThree).lineLimit(isLarge ? 2 : 1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if item.isOn { KitIcon("checkmark", size: 17).foregroundStyle(Theme.ink) }
+            if showsKeys, let shortcut = item.shortcut { Text(shortcut.label).kitText(.detail, color: Theme.inkThree) }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .frame(minHeight: 52)
+    }
+
+    @ViewBuilder private func icon(_ item: PaletteItem) -> some View {
+        if let emoji = item.emoji {
+            Text(emoji).kitText(.body).accessibilityHidden(true)
+        } else {
+            KitIcon(item.symbol).foregroundStyle(item.tint)
+        }
+    }
+
+    /// The words with what was typed in semibold, to show why they're here.
+    private func marked(_ words: String, style: KitText) -> AttributedString {
+        var marked = AttributedString(words)
+        for typed in query.split(whereSeparator: \.isWhitespace) {
+            if let range = marked.range(of: typed, options: [.caseInsensitive, .diacriticInsensitive]) {
+                marked[range].font = Font.kit(style, weight: .semibold)
+            }
+        }
+        return marked
     }
 
     private func step(_ by: Int) -> KeyPress.Result {

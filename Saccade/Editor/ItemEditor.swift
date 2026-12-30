@@ -37,7 +37,7 @@ final class ItemEditor: UIView, UITextViewDelegate {
         self.photoURL = photoURL
         super.init(frame: .zero)
         layer.borderWidth = 1.5
-        layer.borderColor = Theme.uiAccent.cgColor
+        layer.borderColor = Theme.uiMark.cgColor
         if item.kind == .photo {
             addSubview(photo)
             addGestureRecognizer(movePan)
@@ -72,7 +72,7 @@ final class ItemEditor: UIView, UITextViewDelegate {
         textView.attributedText = NSAttributedString(string: item.text, attributes: attributes)
         textView.typingAttributes = attributes
         textView.selectedRange = selection
-        textView.tintColor = Theme.uiAccent
+        textView.tintColor = Theme.uiMark
     }
 
     func setFontSize(_ size: CGFloat) {
@@ -149,10 +149,10 @@ private final class HandleView: UIView {
         super.init(frame: .zero)
         isAccessibilityElement = true
         accessibilityTraits = .button
-        let dot = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)))
+        let dot = UIImageView(image: UIImage.kit(symbol, size: 14))
         dot.contentMode = .center
-        dot.tintColor = .white
-        dot.backgroundColor = Theme.uiAccent
+        dot.tintColor = Theme.uiOnInk
+        dot.backgroundColor = Theme.uiMark
         dot.layer.cornerRadius = 11
         dot.translatesAutoresizingMaskIntoConstraints = false
         addSubview(dot)

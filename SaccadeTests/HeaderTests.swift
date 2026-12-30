@@ -59,6 +59,31 @@ import UIKit
         #expect(text.errorMessage != nil && text.editor.cover?.source == name)
     }
 
+    @Test func aDocumentsCoverFollowsTheAppearanceAndAPDFsDoesnt() async throws {
+        let library = library(), text = try await TextNote.open(library.createDocument(titled: "Garden", in: nil), in: library)
+        text.editor.insert(markdown: "Pears")
+        await text.flush()
+        let light = try #require(await Thumbnails.shared.cover(text.note, in: library.disk))
+        let dark = try #require(await Thumbnails.shared.cover(text.note, in: library.disk, dark: true))
+        #expect(png(light) != png(dark))
+        #expect(Thumbnails.lastShown(text.note.id, dark: false) === light && Thumbnails.lastShown(text.note.id, dark: true) === dark)
+        // Each is read back from its own file.
+        let again = try #require(await Thumbnails.shared.cover(text.note, in: library.disk))
+        let night = try #require(await Thumbnails.shared.cover(text.note, in: library.disk, dark: true))
+        #expect(png(again) != png(night))
+
+        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+        try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 200, height: 300)).writePDF(to: file) { $0.beginPage() }
+        let pdf = try await library.importPDF(file)
+        // Once to draw it, so that both of those compared are read back from its file.
+        _ = await Thumbnails.shared.cover(pdf, in: library.disk)
+        let day = try #require(await Thumbnails.shared.cover(pdf, in: library.disk))
+        let same = try #require(await Thumbnails.shared.cover(pdf, in: library.disk, dark: true))
+        #expect(png(day) == png(same))
+    }
+
+    private func png(_ image: CGImage) -> Data? { UIImage(cgImage: image).pngData() }
+
     @Test func aTemplatesFilesFollowTheRulesOfAnyOthers() async throws {
         let library = library(), text = try await TextNote.open(library.createDocument(), in: library)
         let button = Block.template("New", [Block(.todo)])

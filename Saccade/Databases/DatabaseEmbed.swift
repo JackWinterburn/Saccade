@@ -14,7 +14,7 @@ final class DocumentDatabases {
 
         init(_ place: DatabasePlace) {
             self.place = place
-            host = UIHostingController(rootView: AnyView(InlineDatabase(place: place).tint(Theme.accent)))
+            host = UIHostingController(rootView: AnyView(InlineDatabase(place: place).tint(Theme.ink)))
             host.view.backgroundColor = .clear
             // The document sees to the keyboard and the edges of the screen.
             host.safeAreaRegions = []
@@ -132,45 +132,61 @@ private struct InlineDatabase: View {
     var body: some View {
         if let database = place.database, !database.isDeleted {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Button { AppState.shared.actions.go(to: .database(place.id)) } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: Place.database(place.id).symbol).foregroundStyle(Theme.accent)
-                            Text(database.title).font(.headline).foregroundStyle(Theme.ink).lineLimit(1)
-                        }
-                        .frame(height: 36)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens the database")
+                HStack(spacing: 4) {
+                    title(database)
                     Spacer(minLength: 4)
                     LayoutPicker(place: place)
                     FilterButton(place: place)
-                    Menu {
-                        Button("Open database", systemImage: "arrow.up.right") { AppState.shared.actions.go(to: .database(place.id)) }
-                        Button("Fields…", systemImage: "slider.horizontal.3") { place.sheet = .fields }
-                    } label: { Image(systemName: "ellipsis").foregroundStyle(Theme.ink).frame(width: 36, height: 36).contentShape(.rect) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("More")
+                    more
                 }
                 DatabaseContents(place: place)
             }
+            // Its own height, whatever it has been given, and a word if that isn't what was measured.
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { _ in place.resized() }
             .modifier(DatabaseSheets(place: place))
         } else {
-            HStack(spacing: 10) {
-                Image(systemName: Place.database(place.id).symbol)
-                if let database = place.database {
-                    Text("“\(database.title)” has been deleted").frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Put it back") { place.change("Restore Database") { $0.setDeleted(false) } }.buttonStyle(.bordered)
-                } else {
-                    Text(place.databases.isLoaded ? "This database isn’t here. It may still be on its way from another device." : "Loading…").frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .font(.subheadline)
-            .foregroundStyle(Theme.quiet)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 56)
-            .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
+            missing
         }
+    }
+
+    private func title(_ database: Database) -> some View {
+        Button { AppState.shared.actions.go(to: .database(place.id)) } label: {
+            HStack(spacing: 8) {
+                KitIcon(Place.database(place.id).symbol)
+                Text(database.title).kitText(.section).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            .foregroundStyle(Theme.ink)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(KitBareStyle(radius: 10))
+        .accessibilityHint("Opens the database")
+    }
+
+    private var more: some View {
+        KitMenu {
+            Button("Open database", kit: "arrow.up.right") { AppState.shared.actions.go(to: .database(place.id)) }
+            Button("Fields…", kit: "slider.horizontal.3") { place.sheet = .fields }
+        } label: { KitIconFace(icon: "ellipsis") }
+        .buttonStyle(KitBareStyle(radius: 12))
+        .accessibilityLabel("More")
+    }
+
+    private var missing: some View {
+        HStack(spacing: 10) {
+            KitIcon(Place.database(place.id).symbol)
+            if let database = place.database {
+                Text("“\(database.title)” has been deleted").frame(maxWidth: .infinity, alignment: .leading)
+                Button("Put it back") { place.change("Restore Database") { $0.setDeleted(false) } }.buttonStyle(.kit())
+            } else {
+                Text(place.databases.isLoaded ? "This database isn’t here. It may still be on its way from another device." : "Loading…").frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .kitText(.description, color: Theme.inkTwo)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .frame(minHeight: 56)
+        .background(Theme.well, in: .rect(cornerRadius: 12))
     }
 }

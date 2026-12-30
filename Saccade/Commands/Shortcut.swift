@@ -38,12 +38,12 @@ struct KeyCaps: View {
 
     var body: some View {
         Text(label)
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(Theme.quiet)
+            .kitText(.label)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 7)
-            .frame(minWidth: 24, minHeight: 22)
-            .background(Color(UIColor.tertiarySystemFill), in: .rect(cornerRadius: 6))
+            .padding(.horizontal, 8)
+            .frame(minWidth: 28, minHeight: 28)
+            .background(Theme.card, in: .rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.edge))
     }
 }

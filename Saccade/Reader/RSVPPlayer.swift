@@ -41,7 +41,7 @@ final class RSVPPlayer {
     init(index: TextIndex, pages: @escaping () -> [Page]) {
         self.index = index
         self.pages = pages
-        UserDefaults.standard.register(defaults: ["wpm": 300, "followPace": 220, "skipsFurniture": true])
+        UserDefaults.standard.register(defaults: ["wpm": 200, "followPace": 220, "skipsFurniture": true])
         wpm = UserDefaults.standard.integer(forKey: "wpm")
         skipsFurniture = UserDefaults.standard.bool(forKey: "skipsFurniture")
     }

@@ -47,7 +47,7 @@ struct NoteAlert: ViewModifier {
     var isCovered = false
 
     func body(content: Content) -> some View {
-        content.alert("Something went wrong", isPresented: Binding { note.errorMessage != nil && !isCovered } set: { if !$0 { note.errorMessage = nil } }) {
+        content.kitDialog("Something went wrong", isPresented: Binding { note.errorMessage != nil && !isCovered } set: { if !$0 { note.errorMessage = nil } }) {
             Button("OK") {}
         } message: { Text(note.errorMessage ?? "") }
     }

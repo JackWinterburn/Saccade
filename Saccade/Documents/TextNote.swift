@@ -35,13 +35,17 @@ final class TextNote {
     /// Looks pages up for bookmarks.
     @ObservationIgnored var fetcher: any LinkFetching = WebLinkFetcher()
     /// Asks whether a very large file should be added.
-    @ObservationIgnored var confirmsLarge: (_ name: String, _ bytes: Int) async -> Bool = TextNote.askAboutLarge
+    @ObservationIgnored var confirmsLarge: (_ name: String, _ bytes: Int) async -> Bool = { _, _ in false }
     /// Choosing a picture for the cover.
     var coverSource: PhotoSource?
     /// The template button being changed, and choosing a photo to go in it.
     var template: TemplateDraft?
     var templatePhotoSource: PhotoSource?
     private(set) var isExporting = false
+    /// While changes are being written, for the header to say so.
+    private(set) var isSaving = false
+    /// What the document has to ask, on its screen.
+    @ObservationIgnored let prompts = DocumentPrompts()
     @ObservationIgnored private var textDirty = false
     @ObservationIgnored private var noteDirty = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -57,8 +61,7 @@ final class TextNote {
         self.library = library
         disk = library.disk
         synced = library.synced
-        var theme = BlockTheme()
-        theme.accent = Theme.uiAccent
+        var theme = BlockTheme.app
         theme.size = AppState.shared.preferences.documentSize.rawValue
         let disk = disk, id = note.id, drawings = Drawings(disk, note: id)
         self.drawings = drawings
@@ -69,7 +72,7 @@ final class TextNote {
         synced.onNeeds = { [weak library] id in Task { await library?.readSynced([id]) } }
         editor.syncedActions = { [weak library] synced in
             library?.showing(synced: synced, besides: id).map { note in
-                UIAction(title: note.title, image: UIImage(systemName: "doc.text")) { _ in AppState.shared.actions.follow(NoteLink(note: note.id)) }
+                UIAction(title: note.title, image: UIImage.kit(note.kind.symbol)) { _ in AppState.shared.actions.follow(NoteLink(note: note.id)) }
             } ?? []
         }
         drawings.editor = editor
@@ -111,6 +114,7 @@ final class TextNote {
         editor.onImageData = { [weak self] data in Task { await self?.addPhoto(data) } }
         editor.onImageFile = { [weak self] source, data in Task { await self?.keep(data, as: source) } }
         setUpMedia()
+        confirmsLarge = { [weak prompts = self.prompts] name, bytes in await prompts?.askAboutLarge(name, bytes) ?? false }
         offerHeader()
         if let database = note.database { showFields(of: database) }
     }
@@ -160,7 +164,7 @@ final class TextNote {
         let id = note.id, place = DatabasePlace(database, in: library, isInline: true)
         item = place
         place.recordUndo = { [weak self] name, undo, redo in self?.editor.recordUndo(name, undo: undo, redo: redo) }
-        let host = UIHostingController(rootView: FieldRows(place: place, id: id).modifier(DatabaseSheets(place: place)).tint(Theme.accent))
+        let host = UIHostingController(rootView: FieldRows(place: place, id: id).modifier(DatabaseSheets(place: place)).tint(Theme.ink))
         host.view.backgroundColor = .clear
         host.safeAreaRegions = []
         fields = host
@@ -254,6 +258,8 @@ final class TextNote {
         await shareFiles()
         // Saved already, while the files were being copied.
         guard noteDirty else { return }
+        isSaving = true
+        defer { isSaving = false }
         let savesText = textDirty, document = editor.document
         (textDirty, noteDirty) = (false, false)
         note.modifiedAt = Date()
@@ -365,7 +371,7 @@ final class TextNote {
         // Drawings are read from their files.
         try await drawings.save()
         let url = Exporter.file(note.title, "pdf"), page = BlockRenderer.a4
-        try BlockRenderer(printed, width: page.width - 112, embeds: [Drawings.kind: DrawingEmbed(drawings: nil), .database: PrintedDatabase(library: library)], image: editor.image).pdf(title: note.title, page: page).write(to: url)
+        try BlockRenderer(printed, width: page.width - 112, theme: .printed, embeds: [Drawings.kind: DrawingEmbed(drawings: nil), .database: PrintedDatabase(library: library)], image: editor.image).pdf(title: note.title, page: page).write(to: url)
         return url
     }
 

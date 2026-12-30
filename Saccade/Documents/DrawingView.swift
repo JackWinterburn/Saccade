@@ -60,7 +60,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         underlay.layer.anchorPoint = .zero
         underlay.isUserInteractionEnabled = false
         addSubview(underlay)
-        layer.cornerRadius = 8
+        layer.cornerRadius = 12
         layer.borderWidth = 1
         canvas.delegate = self
         canvas.backgroundColor = .clear
@@ -79,8 +79,8 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         }
         addSubview(canvas)
         message.text = "Waiting for this drawing"
-        message.font = .preferredFont(forTextStyle: .footnote)
-        message.textColor = .secondaryLabel
+        message.font = .kit(.detail)
+        message.textColor = Theme.uiInkTwo
         message.textAlignment = .center
         addSubview(message)
         canvas.addSubview(laser)
@@ -89,7 +89,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         grip.isAccessibilityElement = true
         grip.accessibilityLabel = "Resize drawing"
         let bar = UIView(frame: CGRect(x: 32, y: 10, width: 36, height: 5))
-        bar.backgroundColor = .tertiaryLabel
+        bar.backgroundColor = Theme.uiEdge
         bar.layer.cornerRadius = 2.5
         grip.addSubview(bar)
         grip.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(resized)))
@@ -299,7 +299,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
     }
 
     func activeChanged() {
-        let line = isActive ? Theme.uiAccent : UIColor.separator
+        let line = isActive ? Theme.uiMark : Theme.uiHairline
         layer.borderColor = line.resolvedColor(with: traitCollection).cgColor
         grip.isHidden = !isActive
         if !isActive {
@@ -359,6 +359,7 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
         liftTask?.cancel()
         liftTask = nil
         isDrawing = true
+        drawings.barFade.began()
         fitTask?.cancel()
         if drawings.tools.tool == .eraser { uncover() } else { canvas.alpha = 1 }
     }
@@ -366,6 +367,8 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
     /// PencilKit says this a moment before it adds the stroke. Until it has, the ink on the canvas mustn't be touched, or the
     /// stroke would be lost from the screen.
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        // Not while a neat shape is still in hand: the lift brings the bars back.
+        if !shapes.isHolding { drawings.barFade.ended() }
         liftTask = Task { [weak self] in
             // Nothing changes when the eraser meets no ink.
             try? await Task.sleep(for: .milliseconds(150))
@@ -474,6 +477,8 @@ final class DrawingView: UIView, InkEditing, InkPages, PKCanvasViewDelegate, UIP
     private func moved(_ touch: UITouch?, trail: [UITouch]) {
         let tools = drawings.tools, zoom = canvas.zoomScale
         guard zoom > 0 else { return }
+        // PencilKit doesn't promise to say that a stroke it gave up on has ended, so the lift says so too.
+        if touch.map(draws) != true { drawings.barFade.ended() }
         let touch = touch.flatMap { draws($0) ? $0 : nil }, points = trail.map { $0.preciseLocation(in: canvas) / zoom }
         // Under the pen as it goes, and not only once it's lifted.
         if isDrawing, tools.tool != .eraser, let touch { makeRoom(below: touch.location(in: self).y / zoom) }

@@ -9,7 +9,7 @@ struct PaletteItem: Identifiable {
     let symbol: String
     /// In place of the symbol, for a document with one of its own.
     var emoji: String?
-    var tint = Theme.quiet
+    var tint = Theme.ink
     var detail: String?
     var shortcut: Shortcut?
     var isOn = false
@@ -57,7 +57,7 @@ struct PaletteItems {
         sections.append(PaletteSection(title: "Inside documents", items: inside(query, except: named)))
         if !notes.contains(where: { $0.title.localizedCaseInsensitiveCompare(query) == .orderedSame }) {
             sections.append(PaletteSection(title: "New", items: [
-                PaletteItem(id: "create", title: "New document “\(query)”", symbol: "plus", tint: Theme.accent) { [app] in app.actions.newDocument(titled: query) },
+                PaletteItem(id: "create", title: "Make a document called “\(query)”", symbol: "plus") { [app] in app.actions.newDocument(titled: query) },
             ]))
         }
         return sections.filter { !$0.items.isEmpty }
@@ -97,7 +97,7 @@ struct PaletteItems {
 
     private var databases: [PaletteItem] {
         app.library.databases.active.map { database in
-            PaletteItem(id: database.id.uuidString, title: database.title, symbol: Place.database(database.id).symbol, tint: Theme.accent, words: "database") { [app] in app.actions.go(to: .database(database.id)) }
+            PaletteItem(id: database.id.uuidString, title: database.title, symbol: Place.database(database.id).symbol, words: "database") { [app] in app.actions.go(to: .database(database.id)) }
         }
     }
 
@@ -112,7 +112,7 @@ struct PaletteItems {
     /// A number goes to that page.
     private func pageItem(_ query: String) -> PaletteItem? {
         guard let model = app.model, !model.isReading, model.doc.note.kind != .whiteboard, let page = Int(query), model.doc.note.pages.indices.contains(page - 1) else { return nil }
-        return PaletteItem(id: "page", title: "Go to page \(page)", symbol: "arrow.right.doc.on.clipboard", tint: Theme.accent) { model.canvas?.scroll(toPage: page - 1) }
+        return PaletteItem(id: "page", title: "Go to page \(page)", symbol: "arrow.right.doc.on.clipboard") { model.canvas?.scroll(toPage: page - 1) }
     }
 
     // MARK: Commands
@@ -201,7 +201,7 @@ struct PaletteItems {
         items += (ColorChoice.all(background: false) + ColorChoice.all(background: true)).map { choice in
             let isOn = choice.color != nil && (choice.isBackground ? editor.state.background : editor.state.color) == choice.color
             let title = choice.isBackground || choice.color == nil ? choice.title : "\(choice.title) text"
-            return PaletteItem(id: "text.color.\(title)", title: title, symbol: "paintpalette", tint: choice.color.map { Color(editor.theme.color($0)) } ?? Theme.quiet, isOn: isOn, words: "colour color format", waits: true) { editor.run(.color(choice)) }
+            return PaletteItem(id: "text.color.\(title)", title: title, symbol: "paintpalette", tint: choice.color.map { Color(editor.theme.color($0)) } ?? Theme.ink, isOn: isOn, words: "colour color format", waits: true) { editor.run(.color(choice)) }
         }
         items.append(item(.link, "Add a web link", words: "url address"))
         items += BlockCommand.kinds.map { kind in

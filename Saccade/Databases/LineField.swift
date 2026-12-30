@@ -16,15 +16,18 @@ struct LineField: UIViewRepresentable {
     var onEnd: () -> Void = {}
     /// Only Return with nothing typed, or Escape.
     var onDone: () -> Void = {}
+    /// Whether the caret is in it, for whoever draws its focus ring.
+    var onFocus: (Bool) -> Void = { _ in }
 
     func makeUIView(context: Context) -> Field {
         let field = Field()
         field.delegate = context.coordinator
         field.coordinator = context.coordinator
-        field.font = .preferredFont(forTextStyle: .body)
+        field.font = .kit(.body)
+        field.textColor = Theme.uiInk
         field.adjustsFontForContentSizeCategory = true
         field.returnKeyType = .done
-        field.placeholder = prompt
+        field.attributedPlaceholder = NSAttributedString(string: prompt, attributes: [.foregroundColor: Theme.uiInkThree])
         field.accessibilityLabel = label ?? prompt
         if !corrects { field.autocorrectionType = .no }
         field.focusesAtOnce = focusesAtOnce
@@ -76,7 +79,12 @@ struct LineField: UIViewRepresentable {
             return false
         }
 
-        func textFieldDidEndEditing(_ field: UITextField) { if field.text?.isEmpty != false { parent.onEnd() } }
+        func textFieldDidBeginEditing(_ field: UITextField) { parent.onFocus(true) }
+
+        func textFieldDidEndEditing(_ field: UITextField) {
+            parent.onFocus(false)
+            if field.text?.isEmpty != false { parent.onEnd() }
+        }
 
         func escape(_ field: UITextField) {
             empty(field)

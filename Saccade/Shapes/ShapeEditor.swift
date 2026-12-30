@@ -29,7 +29,7 @@ final class ShapeEditor: UIView, UIGestureRecognizerDelegate, UITextViewDelegate
         super.init(frame: .zero)
         layer.zPosition = 30
         for (halo, strength) in [(others, 0.25), (glow, 0.55)] {
-            halo.fillColor = Theme.uiAccent.withAlphaComponent(strength).cgColor
+            halo.fillColor = Theme.uiMark.withAlphaComponent(strength).cgColor
             layer.addSublayer(halo)
         }
         // Corners that meet share one handle.
@@ -104,7 +104,7 @@ final class ShapeEditor: UIView, UIGestureRecognizerDelegate, UITextViewDelegate
         field.textContainer.lineFragmentPadding = 0
         field.isScrollEnabled = false
         field.clipsToBounds = false
-        field.tintColor = Theme.uiAccent
+        field.tintColor = Theme.uiMark
         field.accessibilityLabel = "Text in \(shapes[0].geometry.name.lowercased())"
         field.text = shapes[0].record.text
         field.delegate = self
@@ -198,7 +198,7 @@ private final class HandleDot: UIView {
         backgroundColor = .white
         layer.cornerRadius = 7
         layer.borderWidth = 2
-        layer.borderColor = Theme.uiAccent.cgColor
+        layer.borderColor = Theme.uiMark.cgColor
         layer.shadowOpacity = 0.2
         layer.shadowRadius = 2
         layer.shadowOffset = CGSize(width: 0, height: 1)
