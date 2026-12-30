@@ -70,6 +70,10 @@ struct PromptDialog: ViewModifier {
             .keyboardType(field.keyboard)
             .textInputAutocapitalization(field.capitalization == UITextAutocapitalizationType.none ? .never : .sentences)
             .autocorrectionDisabled(field.correction == .no)
+            // The alert this stands in for could empty such a field in one touch.
+            .overlay(alignment: .trailing) {
+                if field.clears, !text.wrappedValue.isEmpty { KitIconButton("Clear text", "xmark") { text.wrappedValue = "" } }
+            }
     }
 
     private func button(_ button: BlockPrompt.Button) -> some View {

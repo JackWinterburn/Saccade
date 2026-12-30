@@ -49,31 +49,52 @@ struct TitleBar: View {
     }
 
     private var name: some View {
-        Button {
-            typed = title
-            isRenaming = true
-        } label: {
-            Text(title)
-                .kitText(.section)
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: 260, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
+        TitleWidth(hugs: sizeClass == .regular) {
+            Button {
+                typed = title
+                isRenaming = true
+            } label: {
+                Text(title)
+                    .kitText(.section)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(KitBareStyle(radius: 12))
+            .accessibilityHint("Renames the note")
         }
-        .buttonStyle(KitBareStyle(radius: 12))
-        .fixedSize(horizontal: sizeClass == .regular, vertical: false)
-        .accessibilityHint("Renames the note")
     }
 
     private var field: some View {
-        TextField("Title", text: $typed)
-            .focused($isFocused)
-            .submitLabel(.done)
-            .onSubmit { isFocused = false }
-            .kitFieldLook(isFocused: isFocused)
-            .frame(maxWidth: 260)
-            .fixedSize(horizontal: sizeClass == .regular, vertical: false)
-            .onAppear { isFocused = true }
+        TitleWidth(hugs: sizeClass == .regular) {
+            TextField("Title", text: $typed)
+                .focused($isFocused)
+                .submitLabel(.done)
+                .onSubmit { isFocused = false }
+                .kitFieldLook(isFocused: isFocused)
+                .onAppear { isFocused = true }
+        }
+    }
+}
+
+/// The width of a title in a bar: its own where it hugs, never much, and less where the buttons beside it need the room.
+/// A title of a fixed size pushed the bar, and the whole screen with it, past the window's edges.
+struct TitleWidth: Layout {
+    var hugs: Bool
+
+    private func width(_ proposal: ProposedViewSize, _ view: LayoutSubview) -> CGFloat {
+        let ideal = hugs ? view.sizeThatFits(.unspecified).width : .infinity
+        return min(ideal, proposal.width ?? 260, 260)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        return view.sizeThatFits(ProposedViewSize(width: width(proposal, view), height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

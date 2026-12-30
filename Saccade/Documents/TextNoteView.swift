@@ -102,17 +102,25 @@ private struct DocumentHeader: View {
     @FocusState private var isFocused: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.notesSidebar) private var sidebar
+    /// What the window, less any sidebar, gives the header.
+    @State private var width: CGFloat = 0
 
+    /// Room for the folder's name and every button. A phone hasn't, and nor has a narrow window or one beside the sidebar.
+    private var isRoomy: Bool { sizeClass == .regular && width >= 640 }
     private var editor: BlockEditor { note.editor }
     private var title: String { note.note.title }
     private var folder: String { note.library.tree[note.note.folder]?.name ?? "Library" }
 
     var body: some View {
-        HStack(spacing: 8) {
-            leading
-            Spacer(minLength: 0)
-            if note.isSaving { KitBusy().accessibilityLabel("Saving") }
-            buttons
+        VStack(spacing: 0) {
+            // Offered the screen's width, whatever the bars under it would like to be.
+            Color.clear.frame(height: 0).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            HStack(spacing: 8) {
+                leading
+                Spacer(minLength: 0)
+                if note.isSaving { KitBusy().accessibilityLabel("Saving") }
+                buttons
+            }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -145,7 +153,7 @@ private struct DocumentHeader: View {
             HStack(spacing: 6) {
                 KitIcon("chevron.left")
                 // A phone has room for the arrow only.
-                if sizeClass == .regular { Text(folder).lineLimit(1) }
+                if isRoomy { Text(folder).lineLimit(1) }
             }
             .frame(minWidth: 28)
         }
@@ -155,38 +163,39 @@ private struct DocumentHeader: View {
     }
 
     private var name: some View {
-        Button {
-            typed = title
-            isRenaming = true
-        } label: {
-            Text(title)
-                .kitText(.section)
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: 260, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
+        TitleWidth(hugs: sizeClass == .regular) {
+            Button {
+                typed = title
+                isRenaming = true
+            } label: {
+                Text(title)
+                    .kitText(.section)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(KitBareStyle(radius: 12))
+            .accessibilityHint("Renames the note")
         }
-        .buttonStyle(KitBareStyle(radius: 12))
-        .fixedSize(horizontal: sizeClass == .regular, vertical: false)
-        .accessibilityHint("Renames the note")
     }
 
     private var field: some View {
-        TextField("Title", text: $typed)
-            .focused($isFocused)
-            .submitLabel(.done)
-            .onSubmit { isFocused = false }
-            .kitFieldLook(isFocused: isFocused)
-            .frame(maxWidth: 260)
-            .fixedSize(horizontal: sizeClass == .regular, vertical: false)
-            .onAppear { isFocused = true }
+        TitleWidth(hugs: sizeClass == .regular) {
+            TextField("Title", text: $typed)
+                .focused($isFocused)
+                .submitLabel(.done)
+                .onSubmit { isFocused = false }
+                .kitFieldLook(isFocused: isFocused)
+                .onAppear { isFocused = true }
+        }
     }
 
     private var buttons: some View {
         HStack(spacing: 0) {
             KitIconButton("Undo", "arrow.uturn.backward") { note.undo() }.disabled(!editor.state.canUndo)
-            if sizeClass == .regular { KitIconButton("Redo", "arrow.uturn.forward") { note.redo() }.disabled(!editor.state.canRedo) }
-            if sizeClass == .regular { KitIconButton("Add a drawing", "scribble") { note.drawings.insert() } }
+            if isRoomy { KitIconButton("Redo", "arrow.uturn.forward") { note.redo() }.disabled(!editor.state.canRedo) }
+            if isRoomy { KitIconButton("Add a drawing", "scribble") { note.drawings.insert() } }
             KitIconButton("Contents", "list.bullet.indent") { note.showsOutline = true }
                 .popover(isPresented: $note.showsOutline) {
                     DocumentOutline(editor: editor).presentationCompactAdaptation(.popover).presentationBackground(Theme.card)
@@ -213,7 +222,7 @@ private struct DocumentHeader: View {
     }
 
     @ViewBuilder private var menuItems: some View {
-        if sizeClass != .regular {
+        if !isRoomy {
             ActionButton(.redo)
             ActionButton(.drawing)
         }
